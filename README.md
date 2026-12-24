@@ -22,4 +22,4 @@ The same files also run as a web version on GitHub Pages, served from the root o
 
 ## Releasing
 
-Raise `version` in `package.json`, commit, then push a matching tag such as `v1.0.1`. GitHub Actions tests it on Windows, builds the installer and publishes it. Installed copies update themselves.
+Raise `version` in `package.json`, commit, then publish a GitHub release (or push a tag) with the matching name, such as `v1.0.1`. GitHub Actions tests it on Windows, builds the installer and adds it to the release about five minutes later. Installed copies update themselves.
