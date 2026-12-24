@@ -36,3 +36,10 @@ jobs:
         run: |
           if ("v$((Get-Content package.json | ConvertFrom-Json).version)" -ne "${{ github.ref_name }}") { throw 'The tag does not match the version in package.json' }
           gh release create ${{ github.ref_name }} (Get-ChildItem dist/*.exe, dist/*.blockmap, dist/latest.yml) --title "Campaign Manager ${{ github.ref_name }}" --notes "Download Campaign-Manager-Setup and run it."
+      - name: Refresh the preview download
+        if: github.ref == 'refs/heads/desktop'
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete preview --yes --cleanup-tag 2>$null; $global:LASTEXITCODE = 0
+          gh release create preview (Get-ChildItem dist/*.exe, shots/windows-real.png) --target ${{ github.sha }} --prerelease --title "Preview" --notes "A test build of the Windows app."
