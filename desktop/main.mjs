@@ -1,0 +1,83 @@
+// The desktop program: its own window, menus, shortcuts and update check around the same app files.
+import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
+import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+const ROOT = path.resolve(import.meta.dirname, '..'), HOME = 'app://campaign/', data = f => path.join(app.getPath('userData'), f), TEST = !app.isPackaged && process.env.CM_TEST;
+if (TEST) app.setPath('userData', TEST);
+let win, recording = false, quitting = false, awake = null;
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.setAppUserModelId('io.github.doctorthor.campaignmanager');
+
+const readJson = f => fs.readFile(data(f), 'utf8').then(JSON.parse).catch(() => null), send = (c, ...a) => win?.webContents.send('command', c, ...a);
+const mine = e => { if (e.senderFrame?.origin !== 'app://campaign') throw new Error('refused'); };
+const handle = (name, f) => ipcMain.handle(name, (e, ...a) => { mine(e); return f(...a); });
+const outside = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
+
+async function open() {
+  const w = await readJson('window.json') || {};
+  win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0a4965', icon: path.join(ROOT, 'icons/icon-512.png'),
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a4965', symbolColor: '#ffffff', height: 44 },
+    webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
+  if (w.max) win.maximize();
+  win.once('ready-to-show', () => win.show());
+  win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith(HOME)) { e.preventDefault(); outside(url); } });
+  win.webContents.on('context-menu', (_, p) => {
+    const t = p.dictionarySuggestions.slice(0, 5).map(s => ({ label: s, click: () => win.webContents.replaceMisspelling(s) }));
+    if (p.misspelledWord) t.push({ label: 'Add to dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) }, { type: 'separator' });
+    if (p.isEditable) t.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }); else if (p.selectionText) t.push({ role: 'copy' });
+    if (t.length) Menu.buildFromTemplate(t).popup();
+  });
+  win.on('close', async e => {
+    if (quitting) return; e.preventDefault();
+    if (recording) { const { response } = await dialog.showMessageBox(win, { type: 'question', message: 'A session is still being recorded.', detail: 'Stop and save the recording, then close?', buttons: ['Stop, save and close', 'Keep recording'], defaultId: 1, cancelId: 1 }); if (response) return; }
+    const b = win.getNormalBounds(); await fs.writeFile(data('window.json'), JSON.stringify({ ...b, max: win.isMaximized() })).catch(() => {});
+    quitting = true; send('closing'); setTimeout(() => win?.destroy(), recording ? 15000 : 5000); // the app saves, then answers "closed"
+  });
+  win.on('closed', () => { win = null; app.quit(); });
+  win.loadURL(HOME + 'index.html');
+}
+
+handle('closed', () => win?.destroy());
+handle('recording', on => {
+  recording = !!on; if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension'); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
+  globalShortcut.unregisterAll(); const ok = on ? globalShortcut.register('CommandOrControl+Shift+M', () => send('mark')) : true; // works while another program is in front
+  win?.setProgressBar(on ? 1 : -1, { mode: on ? 'error' : 'none' }); return ok;
+});
+handle('secret-set', async v => { if (v === null) return fs.rm(data('token.bin'), { force: true }); if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer cannot store the token safely.'); await fs.writeFile(data('token.bin'), safeStorage.encryptString(String(v))); });
+handle('secret-get', () => fs.readFile(data('token.bin')).then(b => safeStorage.decryptString(b)).catch(() => null));
+const backups = () => path.join(TEST || app.getPath('documents'), 'Campaign Manager', 'Backups');
+handle('backup', async bytes => { // one a day, the last 14 kept
+  const d = new Date(), name = `Campaign backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`, dir = backups(); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, name + '.part'), Buffer.from(bytes)); await fs.rename(path.join(dir, name + '.part'), path.join(dir, name));
+  for (const f of (await fs.readdir(dir)).filter(f => /^Campaign backup \d{4}-\d\d-\d\d\.zip$/.test(f)).sort().slice(0, -14)) await fs.rm(path.join(dir, f)); return path.join(dir, name);
+});
+handle('show-backups', async () => { await fs.mkdir(backups(), { recursive: true }); return shell.openPath(backups()); });
+handle('update', () => { if (!recording) { quitting = true; updater.autoUpdater.quitAndInstall(); } });
+
+function menu() {
+  const go = (label, x, accelerator) => ({ label, accelerator, click: () => send('go', x) }), act = (label, x, accelerator) => ({ label, accelerator, click: () => send('act', x) });
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [act('New page', 'newMenu', 'Ctrl+N'), act('Start a session', 'newSess', 'Ctrl+Shift+N'), { type: 'separator' }, act('Save a backup…', 'backup'), act('Open a backup…', 'restore'), act('Import Markdown notes…', 'importMd'), { type: 'separator' }, go('Sync, backup and campaigns', 'options', 'Ctrl+,'), { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Search everything', 'search', 'Ctrl+K')] },
+    { label: 'Go', submenu: [act('Back', 'back', 'Alt+Left'), act('Forward', 'forward', 'Alt+Right'), { type: 'separator' }, ...['home', 'world', 'sessions', 'pcs', 'encs', 'maps', 'rules'].map((x, i) => go(['Home', 'World', 'Sessions', 'Party', 'Encounters', 'Maps', 'Rules'][i], x, 'Ctrl+' + (i + 1)))] },
+    { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
+    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+  ]));
+}
+handle('menu', (x, y) => Menu.getApplicationMenu()?.popup({ window: win, x: Math.round(x), y: Math.round(y) }));
+
+app.whenReady().then(() => {
+  protocol.handle('app', async r => {
+    const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^(index\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
+    return net.fetch(pathToFileURL(f).href);
+  });
+  const ok = (wc, p, o) => p === 'media' && (wc ? wc.getURL().startsWith(HOME) : o === 'app://campaign/');
+  session.defaultSession.setPermissionRequestHandler((wc, p, cb, d) => cb((ok(wc, p) && !(d.mediaTypes || []).includes('video')) || (p === 'clipboard-sanitized-write')));
+  session.defaultSession.setPermissionCheckHandler((wc, p, o) => ok(wc, p, o));
+  menu(); open();
+  if (app.isPackaged) { const a = updater.autoUpdater; a.on('update-downloaded', i => send('update', i.version)); a.on('error', () => {}); const look = () => a.checkForUpdates().catch(() => {}); setTimeout(look, 8000); setInterval(look, 4 * 3600e3); }
+});
+app.on('window-all-closed', () => app.quit());

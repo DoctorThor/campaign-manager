@@ -1,1 +1,28 @@
-{"type":"module","private":true,"scripts":{"test":"node --test test/unit.mjs"}}
+{
+  "name": "campaign-manager",
+  "productName": "Campaign Manager",
+  "version": "1.0.0",
+  "description": "Campaign and worldbuilding manager for D&D",
+  "author": "DoctorThor",
+  "private": true,
+  "type": "module",
+  "main": "desktop/main.mjs",
+  "repository": { "type": "git", "url": "https://github.com/DoctorThor/campaign-manager.git" },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/unit.mjs",
+    "test:web": "node test/e2e.mjs",
+    "test:desktop": "node test/desktop.mjs",
+    "dist": "electron-builder --win --publish never"
+  },
+  "dependencies": { "electron-updater": "6.8.11" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0", "playwright": "1.63.0" },
+  "build": {
+    "appId": "io.github.doctorthor.campaignmanager",
+    "productName": "Campaign Manager",
+    "files": ["index.html", "style.css", "manifest.webmanifest", "js/**", "data/**", "fonts/**", "icons/**", "desktop/**"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "icons/icon-512.png", "artifactName": "Campaign-Manager-Setup-${version}.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "createDesktopShortcut": true, "deleteAppDataOnUninstall": false },
+    "publish": [{ "provider": "github", "owner": "DoctorThor", "repo": "campaign-manager" }]
+  }
+}

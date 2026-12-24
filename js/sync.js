@@ -6,6 +6,8 @@ export const sync = { state: 'off', msg: '', at: 0, left: 0 };
 const subs = new Set(); export const onSync = f => subs.add(f);
 const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
+const desk = self.desktop; // the desktop program keeps the token in Windows' own encrypted storage
+const store = async () => { if (desk && cfg) { await desk.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (desk) await desk.setSecret(null); return S.setKV('sync', cfg); };
 const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -23,7 +25,7 @@ export async function gitSha(text) {
 }
 const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
 
-export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
+export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); if (desk && cfg) { cfg.token = await desk.getSecret(); if (!cfg.token) cfg = null; } media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
 export const config = () => cfg;
 export async function connect(repo, token) {
   const old = cfg; cfg = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: token.trim(), audio: true };
@@ -33,10 +35,10 @@ export async function connect(repo, token) {
     cfg.branch = r.default_branch;
   } catch (e) { cfg = old; throw new Error(e.status === 401 ? 'GitHub did not accept that token. Check that you copied all of it.' : e.status === 404 || e.status === 403 ? 'That token cannot open that repository. Check the name, and that the token was given access to it.' : e.status === 0 ? 'You need to be online to connect.' : e.message); }
   if (old && old.repo !== cfg.repo) { await S.markAllDirty(); for (const b of await S.idbAll('blobs')) await S.idbPut('blobs', { ...b, synced: false }); }
-  await S.setKV('sync', cfg); set({ state: 'ok', msg: '' }); return run();
+  await store(); set({ state: 'ok', msg: '' }); return run();
 }
-export async function setOpt(o) { cfg = { ...cfg, ...o }; await S.setKV('sync', cfg); schedule(500); }
-export async function disconnect() { cfg = null; await S.setKV('sync', null); set({ state: 'off', msg: '' }); }
+export async function setOpt(o) { cfg = { ...cfg, ...o }; await store(); schedule(500); }
+export async function disconnect() { cfg = null; await store(); set({ state: 'off', msg: '' }); }
 export const schedule = (ms = 15000) => { if (!cfg) return; clearTimeout(timer); timer = setTimeout(run, ms); };
 
 let running = null, again = false;
@@ -50,7 +52,7 @@ export function run() {
 async function attempt() {
   set({ state: 'syncing', msg: '' });
   for (let n = 0; ; n++) {
-    try { await once(); cfg = { ...cfg, at: Date.now() }; await S.setKV('sync', cfg); set({ state: 'ok', at: cfg.at, left: 0 }); return; }
+    try { await once(); cfg = { ...cfg, at: Date.now() }; await store(); set({ state: 'ok', at: cfg.at, left: 0 }); return; }
     catch (e) {
       if ([409, 422].includes(e.status) && n < 4) { await new Promise(r => setTimeout(r, 400 * (n + 1) * (1 + Math.random()))); continue; } // another device saved first
       if (e.status === 0) return set({ state: 'offline' });

@@ -9,7 +9,8 @@ import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
-const { rec, player } = Rec, sid = S.uid;
+const { rec, player } = Rec, sid = S.uid, desk = self.desktop;
+if (desk) document.documentElement.classList.add('desktop');
 
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
@@ -30,11 +31,11 @@ function draw() {
   if (['graph', 'timeline'].includes(tab)) tab = 'world';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
-  const keep = same ? ['#mscroll', '.side', '.pick', '.pane'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
+  const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   main.innerHTML = html;
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); } }
-  if (!same) { scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
+  if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
   pictures(); if (route === 'graph') graph();
 }
@@ -54,7 +55,7 @@ function drawList() { stale = false; const l = $('#plist'); if (l) l.innerHTML =
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
 S.onChange((id, why) => {
-  V.dirtyIndex(); if (why !== 'remote') Sync.schedule();
+  V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
   if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
@@ -62,6 +63,7 @@ S.onChange((id, why) => {
 });
 S.onFail(e => toast(e?.name === 'QuotaExceededError' ? 'This device is out of storage, so that change was not saved.' : 'That change could not be saved on this device.'));
 
+let changed = false; // since the last automatic backup
 // ---- fields: every change goes straight to the device
 let pend = null, ptimer;
 function setField(el, why) {
@@ -227,9 +229,11 @@ const A = {
   monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
   // sessions
   newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
-  async recStart(id) { flush(); if (!Rec.supported()) return toast('This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', `<p>${e.name === 'NotAllowedError' ? 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
+  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); go('d-' + s); refresh(); },
-  mark() { const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
+  back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
+  async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = live('sess').find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
+  mark() { if (!rec.on) return toast('Moments can be marked while a session is recording.'); const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
   rmMark(x) { const [s, m] = x.split(' '), old = S.docs.get(s).marks; S.patch(s, { marks: old.filter(y => y.id !== m) }); toast('Removed', 'Undo', () => S.patch(s, { marks: old })); },
   goMark(x) { const [s, m] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, S.docs.get(s).marks.find(y => y.id === m).t - 5000)); },
   play(id) { if (rec.on) return toast('Playback waits until recording stops.'); if (player.sess === id && !player.el.paused) { player.el.pause(); return refresh(); } const p = player.sess === id ? Rec.position() : 0; playAt(id, p >= Rec.audioEnd(S.docs.get(id)) - 500 ? 0 : p); },
@@ -249,14 +253,7 @@ const A = {
   // options
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
-  async backup(k) {
-    toast('Packing your backup…'); const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
-    const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); }
-    out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
-    for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
-    save(`Campaign backup ${Rec.localDate()}.zip`, await zip(out)); toast('Backup saved');
-  },
+  async backup(k = 'all') { toast('Packing your backup…'); save(`Campaign backup ${Rec.localDate()}.zip`, await pack(k)); if (!desk) toast('Backup saved'); },
   async restore() {
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()); let n = 0; const ok = x => /^[a-z0-9]{4,40}$/.test(x);
@@ -318,20 +315,47 @@ function graph() {
 // ---- recording bar and playback clock
 let barKey = ''; Rec.onRec(() => {
   const b = $('#bar'), k = rec.on ? `${rec.paused}${rec.warn}${rec.sess}` : ''; b.hidden = !rec.on; document.body.classList.toggle('taping', rec.on);
-  if (k !== barKey) { barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
+  if (k !== barKey) { if (!!barKey !== rec.on) desk?.recording(rec.on); barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
 });
 player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
 for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
-addEventListener('beforeunload', e => { flush(); if (rec.on) e.preventDefault(); });
+addEventListener('beforeunload', e => { flush(); if (rec.on && !desk) e.preventDefault(); });
+
+// ---- backups
+async function pack(k) {
+    const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
+    const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); }
+    out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
+    for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
+    return zip(out);
+}
+async function autoBackup() { // desktop only: a daily copy in Documents
+  if (!changed || !S.list('camp').length) return; changed = false;
+  try { await desk.backup(await (await pack('small')).arrayBuffer()); } catch { changed = true; }
+}
+
+// ---- the desktop program's menus, shortcuts and closing
+function desktop() {
+  setInterval(autoBackup, 20 * 60e3);
+  desk.onCommand(async (c, x) => {
+    if (c === 'go') return go(x);
+    if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
+    if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
+    if (c === 'update') return toast(`Version ${x} is ready`, 'Restart to update', () => rec.on ? toast('Stop recording first, then update.') : desk.update());
+    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); } finally { desk.closed(); } }
+  });
+}
 
 // ---- start
 let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
-  try { await S.open(); } catch { main.innerHTML = '<p class="empty">This browser will not let the app store anything, so it cannot run here. Private windows often cause this.</p>'; return; }
+  try { await S.open(); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
   await loadRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
   Sync.init(flush);
+  if (desk) return desktop();
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js').catch(() => null); if (!r) return; let re = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !rec.on) { re = true; flush(); location.reload(); } });

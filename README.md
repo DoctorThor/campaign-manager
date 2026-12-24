@@ -1,6 +1,6 @@
 # Campaign Manager
 
-An installable app for running and writing D&D campaigns. It works with no connection and records sessions on the device.
+A Windows program for running and writing D&D campaigns. It works with no connection and records sessions on the computer. Download it from [Releases](https://github.com/DoctorThor/campaign-manager/releases/latest).
 
 - **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, and secrets hidden in player view
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), difficulty, initiative and hit points
@@ -10,11 +10,16 @@ An installable app for running and writing D&D campaigns. It works with no conne
 
 ## How it is put together
 
-Plain HTML, CSS and JavaScript modules with no build step. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
+The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
 
-**When you change any file, raise `VERSION` in `sw.js`**, or installed copies will not pick the change up. New files also need adding to its list.
+The same files also run as a web version on GitHub Pages, served from the root of `main`. **When you change any file, raise `VERSION` in `sw.js`**, or installed web copies will not pick the change up. New files also need adding to its list.
 
-    npm test
-    PLAYWRIGHT=/path/to/playwright node test/e2e.mjs
+    npm install
+    npm start             # run the desktop program
+    npm test              # logic
+    npm run test:desktop  # drives the desktop program
+    npm run test:web      # drives the web version
 
-It is served by GitHub Pages from the root of `main`.
+## Releasing
+
+Raise `version` in `package.json`, commit, then push a matching tag such as `v1.0.1`. GitHub Actions tests it on Windows, builds the installer and publishes it. Installed copies update themselves.
