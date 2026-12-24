@@ -1,5 +1,5 @@
 // The desktop program: its own window, menus, shortcuts and update check around the same app files.
-import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, net, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
 import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 const ROOT = path.resolve(import.meta.dirname, '..'), HOME = 'app://campaign/', data = f => path.join(app.getPath('userData'), f), TEST = !app.isPackaged && process.env.CM_TEST;
 if (TEST) app.setPath('userData', TEST);
@@ -15,10 +15,12 @@ const mine = e => { if (e.senderFrame?.origin !== 'app://campaign') throw new Er
 const handle = (name, f) => ipcMain.handle(name, (e, ...a) => { mine(e); return f(...a); });
 const outside = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 
+const overlay = () => ({ color: nativeTheme.shouldUseDarkColors ? '#0a4965' : '#0e6a94', symbolColor: '#ffffff', height: 44 }); // matches --rock in style.css
+nativeTheme.on('updated', () => { if (process.platform === 'win32') win?.setTitleBarOverlay(overlay()); });
 async function open() {
   const w = await readJson('window.json') || {};
   win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0a4965', icon: path.join(ROOT, 'icons/icon-512.png'),
-    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0a4965', symbolColor: '#ffffff', height: 44 },
+    titleBarStyle: 'hidden', titleBarOverlay: overlay(),
     webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
   if (w.max) win.maximize();
   win.once('ready-to-show', () => win.show());
