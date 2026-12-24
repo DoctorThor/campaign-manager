@@ -15,11 +15,11 @@ const mine = e => { if (e.senderFrame?.origin !== 'app://campaign') throw new Er
 const handle = (name, f) => ipcMain.handle(name, (e, ...a) => { mine(e); return f(...a); });
 const outside = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 
-const overlay = () => ({ color: nativeTheme.shouldUseDarkColors ? '#0a4965' : '#0e6a94', symbolColor: '#ffffff', height: 44 }); // matches --rock in style.css
+const overlay = () => ({ color: nativeTheme.shouldUseDarkColors ? '#07151c' : '#0e6a94', symbolColor: '#ffffff', height: 43 }); // matches --frame in style.css
 nativeTheme.on('updated', () => { if (process.platform === 'win32') win?.setTitleBarOverlay(overlay()); });
 async function open() {
   const w = await readJson('window.json') || {};
-  win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0a4965', icon: path.join(ROOT, 'icons/icon-512.png'),
+  win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0b2029', icon: path.join(ROOT, 'icons/icon-512.png'),
     titleBarStyle: 'hidden', titleBarOverlay: overlay(),
     webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
   if (w.max) win.maximize();
@@ -66,12 +66,13 @@ function menu() {
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Search everything', 'search', 'Ctrl+K')] },
     { label: 'Go', submenu: [act('Back', 'back', 'Alt+Left'), act('Forward', 'forward', 'Alt+Right'), { type: 'separator' }, ...['home', 'world', 'sessions', 'pcs', 'encs', 'maps', 'rules'].map((x, i) => go(['Home', 'World', 'Sessions', 'Party', 'Encounters', 'Maps', 'Rules'][i], x, 'Ctrl+' + (i + 1)))] },
     { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Theme', submenu: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Same as Windows']].map(([k, label]) => ({ label, type: 'radio', checked: nativeTheme.themeSource === k, click: () => { nativeTheme.themeSource = k; fs.writeFile(data('theme.json'), JSON.stringify(k)).catch(() => {}); } })) }, { type: 'separator' }, { role: 'togglefullscreen' }] }
   ]));
 }
 handle('menu', (x, y) => Menu.getApplicationMenu()?.popup({ window: win, x: Math.round(x), y: Math.round(y) }));
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  const t = await readJson('theme.json'); nativeTheme.themeSource = ['dark', 'light', 'system'].includes(t) ? t : 'dark';
   protocol.handle('app', async r => {
     const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^(index\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(f).href);

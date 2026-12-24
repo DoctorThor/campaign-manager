@@ -1,5 +1,5 @@
 // Keeps the whole app on the device. Raise VERSION whenever any listed file changes.
-const VERSION = 'cm-2';
+const VERSION = 'cm-3';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/views.js', 'js/store.js', 'js/merge.js', 'js/md.js', 'js/dice.js', 'js/rec.js', 'js/sync.js', 'js/zip.js', 'js/rules.js', 'js/sample.js',
   'data/monsters.json', 'data/spells.json', 'data/items.json', 'data/conditions.json', 'fonts/jost-latin-wght-normal.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
