@@ -1,0 +1,122 @@
+// Sync through a private GitHub repository. Each document is data/<kind>/<id>.json and each
+// picture or recording is media/<id>. The access token stays on this device.
+import * as S from './store.js';
+import { merge, same } from './merge.js';
+export const sync = { state: 'off', msg: '', at: 0, left: 0 };
+const subs = new Set(); export const onSync = f => subs.add(f);
+const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
+let cfg = null, timer, flush = () => {}, media = {};
+const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map'];
+
+class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+async function api(path, o = {}) {
+  let r;
+  try { r = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, { ...o, cache: 'no-store', headers: { Accept: o.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, ...(o.body ? { 'Content-Type': 'application/json' } : {}) } }); }
+  catch { throw new ApiError(0, 'offline'); }
+  if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => ({}))).message || r.statusText);
+  return o.raw ? r.blob() : r.json();
+}
+const post = (p, b, method = 'POST') => api(p, { method, body: JSON.stringify(b) });
+export async function gitSha(text) {
+  const b = new TextEncoder().encode(text), h = new TextEncoder().encode(`blob ${b.length}\0`), a = new Uint8Array(h.length + b.length); a.set(h); a.set(b, h.length);
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', a)), x => x.toString(16).padStart(2, '0')).join('');
+}
+const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
+
+export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
+export const config = () => cfg;
+export async function connect(repo, token) {
+  const old = cfg; cfg = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: token.trim(), audio: true };
+  try {
+    const r = await api('');
+    if (!r.private) throw new Error('That repository is public, so anyone could read your campaign. Use a private one.');
+    cfg.branch = r.default_branch;
+  } catch (e) { cfg = old; throw new Error(e.status === 401 ? 'GitHub did not accept that token. Check that you copied all of it.' : e.status === 404 || e.status === 403 ? 'That token cannot open that repository. Check the name, and that the token was given access to it.' : e.status === 0 ? 'You need to be online to connect.' : e.message); }
+  if (old && old.repo !== cfg.repo) { await S.markAllDirty(); for (const b of await S.idbAll('blobs')) await S.idbPut('blobs', { ...b, synced: false }); }
+  await S.setKV('sync', cfg); set({ state: 'ok', msg: '' }); return run();
+}
+export async function setOpt(o) { cfg = { ...cfg, ...o }; await S.setKV('sync', cfg); schedule(500); }
+export async function disconnect() { cfg = null; await S.setKV('sync', null); set({ state: 'off', msg: '' }); }
+export const schedule = (ms = 15000) => { if (!cfg) return; clearTimeout(timer); timer = setTimeout(run, ms); };
+
+let running = null, again = false;
+export function run() {
+  if (!cfg) return Promise.resolve();
+  if (!navigator.onLine) { set({ state: 'offline' }); return Promise.resolve(); }
+  if (running) { again = true; return running; }
+  running = (navigator.locks ? navigator.locks.request('sync', () => attempt()) : attempt()).finally(() => { running = null; if (again) { again = false; schedule(1000); } });
+  return running;
+}
+async function attempt() {
+  set({ state: 'syncing', msg: '' });
+  for (let n = 0; ; n++) {
+    try { await once(); cfg = { ...cfg, at: Date.now() }; await S.setKV('sync', cfg); set({ state: 'ok', at: cfg.at, left: 0 }); return; }
+    catch (e) {
+      if ([409, 422].includes(e.status) && n < 4) { await new Promise(r => setTimeout(r, 400 * (n + 1) * (1 + Math.random()))); continue; } // another device saved first
+      if (e.status === 0) return set({ state: 'offline' });
+      return set({ state: 'error', msg: e.status === 401 ? 'GitHub no longer accepts the token. Connect again with a new one.' : e.status === 403 || e.status === 429 ? 'GitHub refused the request. If the token allows changes to Contents, wait a few minutes.' : e.status === 404 ? 'The data repository was not found, or the token cannot open it.' : 'Sync failed: ' + e.message });
+    }
+  }
+}
+async function commit(head, tree) {
+  const c = await post('/git/commits', { message: `Sync from ${cfg.device || 'a device'}`, tree: tree.sha, parents: [head] });
+  await post(`/git/refs/heads/${cfg.branch}`, { sha: c.sha }, 'PATCH'); return { head: c.sha, tree: tree.sha };
+}
+async function pool(items, n, fn) { const q = [...items]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) await fn(q.shift()); })); }
+
+async function once() {
+  let ref;
+  try { ref = await api(`/git/ref/heads/${cfg.branch}`); }
+  catch (e) { if (e.status !== 409 && e.status !== 404) throw e; await post('/contents/README.md', { message: 'Set up campaign data', content: btoa('# Campaign data\n'), branch: cfg.branch }, 'PUT'); ref = await api(`/git/ref/heads/${cfg.branch}`); }
+  let at = { head: ref.object.sha }; const c = await api(`/git/commits/${at.head}`); at.tree = c.tree.sha;
+  const t = await api(`/git/trees/${at.tree}?recursive=1`);
+  if (t.truncated) throw new Error('the data repository is too large to list.');
+  const files = new Map(t.tree.filter(f => f.type === 'blob').map(f => [f.path, f]));
+
+  // Take in what other devices saved
+  media = {}; const pull = [];
+  for (const [path, f] of files) {
+    let m = path.match(/^media\/([a-z0-9]{4,40})$/); if (m) { media[m[1]] = f.sha; continue; }
+    m = path.match(/^data\/([a-z]+)\/([a-z0-9]{4,40})\.json$/);
+    if (m && KINDS.includes(m[1]) && S.meta.get(m[2])?.sha !== f.sha) pull.push({ kind: m[1], id: m[2], sha: f.sha });
+  }
+  await S.setKV('media', media);
+  await pool(pull, 8, async p => {
+    const text = await (await api(`/git/blobs/${p.sha}`, { raw: true })).text(); let theirs; try { theirs = JSON.parse(text); } catch { return; }
+    if (theirs?.id !== p.id || theirs.kind !== p.kind) return;
+    flush(); const m = S.meta.get(p.id), mine = S.docs.get(p.id);
+    if (!mine || !m.dirty) return S.applySynced(p.id, theirs, theirs, p.sha, false);
+    const out = merge(m.base, mine, theirs); return S.applySynced(p.id, out, theirs, p.sha, !same(out, theirs));
+  });
+
+  // Save this device's changes
+  flush(); const path = d => `data/${d.kind}/${d.id}.json`, up = [], tree = [];
+  for (const [id, m] of S.meta) {
+    const d = S.docs.get(id); if (!m.dirty && files.has(path(d))) continue;
+    const text = JSON.stringify(d, null, 1), sha = await gitSha(text); up.push({ id, d, rev: m.rev, sha });
+    if (files.get(path(d))?.sha !== sha) tree.push({ path: path(d), mode: '100644', type: 'blob', content: text });
+  }
+  const gone = (await S.getKV('mediaDel') || []);
+  for (const id of gone) if (media[id]) { tree.push({ path: `media/${id}`, mode: '100644', type: 'blob', sha: null }); delete media[id]; }
+  if (tree.length) at = await commit(at.head, await post('/git/trees', { base_tree: at.tree, tree }));
+  for (const u of up) await S.markPushed(u.id, u.rev, u.d, u.sha);
+  await S.setKV('media', media);
+  if (gone.length) await S.setKV('mediaDel', (await S.getKV('mediaDel') || []).filter(x => !gone.includes(x)));
+
+  // Pictures and recordings go one at a time, so a dropped connection loses little
+  const refs = new Map([...S.docs.values()].flatMap(S.blobRefs).map(r => [r.blob, r])), here = new Set(await S.idbKeys('blobs'));
+  const isAudio = r => /^audio|^video/.test(r.type), send = [];
+  for (const [id, r] of refs) if (here.has(id) && !media[id] && (cfg.audio || !isAudio(r))) send.push(id);
+  for (const [n, id] of send.entries()) {
+    set({ left: send.length - n }); const row = await S.idbGet('blobs', id); if (!row || row.size > 70e6) continue;
+    const b = await post('/git/blobs', { content: await b64(row.blob), encoding: 'base64' });
+    at = await commit(at.head, await post('/git/trees', { base_tree: at.tree, tree: [{ path: `media/${id}`, mode: '100644', type: 'blob', sha: b.sha }] }));
+    media[id] = b.sha; await S.setKV('media', media); await S.idbPut('blobs', { ...row, synced: true });
+  }
+  for (const [id, r] of refs) if (!here.has(id) && media[id] && !isAudio(r)) { await fetchMedia(r); S.docs.size && subs.forEach(f => f('media')); }
+}
+export const available = id => !!media[id];
+export async function fetchMedia(r) { const b = await api(`/git/blobs/${media[r.blob]}`, { raw: true }); await S.saveBlob(new Blob([b], { type: r.type }), r.type, r.blob, true); }
+addEventListener('online', () => schedule(500)); addEventListener('offline', () => cfg && set({ state: 'offline' }));
+document.addEventListener('visibilitychange', () => { if (cfg) document.visibilityState === 'visible' ? schedule(800) : (flush(), run()); });
+setInterval(() => cfg && document.visibilityState === 'visible' && run(), 120e3);

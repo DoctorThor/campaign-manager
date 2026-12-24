@@ -1,0 +1,19 @@
+// An example campaign, added only when asked for.
+export function sample(uid, today) {
+  const camp = uid(), e = (type, title, fields, body, x = {}) => ({ id: uid(), kind: 'entry', camp, type, title, fields, body, tags: ['example'], ...x });
+  const pc = (name, player, species, cls, level, ab, hp, ac, x) => ({ id: uid(), kind: 'pc', camp, name, player, species, cls, level, ab, hp, max: hp, temp: 0, ac, speed: 30, active: true, ...x });
+  const docs = [{ id: camp, kind: 'camp', name: 'The Drowned Bell (example)', about: 'A harbour town, a bell under the water, and something that answers when it rings.' },
+    e('place', 'Saltmere', { Kind: 'Harbour town', Ruler: '[[Oda Venn]]', Population: 'About 900', 'Known for': 'Fog, eels and a bell nobody owns' }, '## Arriving\n\nThe road ends at a seawall. Below it, forty boats knock together in the fog, and somewhere past them **a bell is ringing under the water**.\n\n- [[The Lantern Eel]], the only inn\n- The chapel, shut since [[The Night of the Bell]]\n\n:::secret\nThe bell rings once for each person the [[Tidebound]] have taken. Tonight it rings 1d4 times.\n:::'),
+    e('place', 'The Lantern Eel', { Kind: 'Inn', Region: '[[Saltmere]]' }, 'Low beams, a tank of glowing eels behind the bar, and [[Bram Tolley]] pretending not to listen.'),
+    e('npc', 'Oda Venn', { Role: 'Harbourmaster', Home: '[[Saltmere]]', Wants: 'To keep the fleet working one more season', 'Voice and manner': 'Counts things while talking' }, 'Oda hired the party to [[Silence the bell]]. Her brother was on the boat that found it.\n\n:::secret\nShe has been paying the [[Tidebound]] to leave the fleet alone.\n:::'),
+    e('npc', 'Bram Tolley', { Role: 'Innkeeper', Home: '[[The Lantern Eel]]', Wants: 'Out of town, quietly' }, 'Knows who drinks with the [[Tidebound]]. Will say so for a berth on any ship going south.'),
+    e('faction', 'Tidebound', { Leader: 'Mother Silt', Headquarters: 'Under the chapel', Goal: 'Raise the bell' }, 'They wear knotted eelskin at the wrist. [[Bram Tolley]] has seen six of them.'),
+    e('quest', 'Silence the bell', { Status: 'Active', 'Given by': '[[Oda Venn]]', Where: '[[Saltmere]]', Reward: '400 gp and a boat' }, '- [x] Find out who dived for the bell\n- [ ] Get into the chapel\n- [ ] Decide what to do about [[Oda Venn]]'),
+    e('event', 'The Night of the Bell', { Year: '412', Date: 'First frost', Where: '[[Saltmere]]' }, 'Eleven boats went out. Ten came back, and the chapel closed its doors.'),
+    e('event', 'Saltmere is founded', { Year: '287', Where: '[[Saltmere]]' }, 'Salt panners build the first seawall.'),
+    pc('Ilsabet Crane', '', 'Human', 'Cleric', 3, { str: 12, dex: 10, con: 14, int: 10, wis: 17, cha: 13 }, 24, 18, { saves: { wis: 1, cha: 1 }, skills: { Insight: 1, Medicine: 1, Religion: 1 }, spAb: 'wis', slots: { 1: { max: 4, used: 1 }, 2: { max: 2, used: 0 } }, attacks: [{ id: uid(), n: 'Mace', b: '+3', d: '1d6+1' }], spells: [{ id: uid(), i: 'guiding-bolt', n: 'Guiding Bolt', lv: 1, prep: true }, { id: uid(), i: 'bless', n: 'Bless', lv: 1, prep: true }], notes: 'Hears the bell in her sleep since [[Saltmere]].' }),
+    pc('Dov', '', 'Halfling', 'Rogue', 3, { str: 8, dex: 17, con: 13, int: 14, wis: 12, cha: 12 }, 21, 14, { saves: { dex: 1, int: 1 }, skills: { Stealth: 2, 'Sleight of Hand': 1, Perception: 1, Deception: 1 }, attacks: [{ id: uid(), n: 'Shortsword', b: '+5', d: '1d6+3' }, { id: uid(), n: 'Sneak Attack', b: '', d: '2d6' }] }),
+    { id: uid(), kind: 'enc', camp, name: 'Under the chapel', round: 0, turn: null, list: [], want: [['cultist', 4], ['cultist-fanatic', 1]] },
+    { id: uid(), kind: 'sess', camp, title: 'The bell at Saltmere', date: today, num: 1, notes: 'The party reached [[Saltmere]] in fog and took the job from [[Oda Venn]].\n\nDov spotted eelskin on a dockhand’s wrist and followed him to [[The Lantern Eel]].', marks: [] }];
+  return docs;
+}

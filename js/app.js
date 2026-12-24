@@ -1,0 +1,342 @@
+import * as S from './store.js';
+import { R, TYPES, PLURAL, XP, CLASSES, loadRules, mod, slotsFor } from './rules.js';
+import * as V from './views.js';
+import { esc } from './md.js';
+import { roll, d as die } from './dice.js';
+import * as Rec from './rec.js';
+import * as Sync from './sync.js';
+import { zip, unzip } from './zip.js';
+import { sample } from './sample.js';
+
+const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
+const { rec, player } = Rec, sid = S.uid;
+
+// ---- routing and drawing
+let route = '', down = false, stale = false, lastRoute = null;
+const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, options: V.options };
+const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map] };
+
+function draw() {
+  stale = false; route = location.hash.slice(1) || 'home';
+  let html, tab = route;
+  if (route.startsWith('d-')) {
+    const d = S.docs.get(route.slice(2)), k = d && !d.deleted && KIND[d.kind];
+    if (k && d.camp !== st.camp) pick(d.camp);
+    tab = k ? k[0] : 'home'; html = k ? k[1](d) : '<p class="empty">This page was deleted. <a href="#home">Go home</a></p>';
+  } else if (route === 'options') html = V.options();
+  else if (!S.docs.get(st.camp)) html = V.welcome();
+  else html = (VIEWS[route] || V.home)();
+  if (['graph', 'timeline'].includes(tab)) tab = 'world';
+  $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
+  const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
+  const keep = same ? ['#mscroll', '.side', '.pick', '.pane'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
+  main.innerHTML = html;
+  keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
+  if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); } }
+  if (!same) { scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
+  document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
+  pictures(); if (route === 'graph') graph();
+}
+const safe = f => { try { return f(); } catch { return null; } };
+// Wait for a tap or a keystroke to finish before replacing what is under it
+function refresh() { stale = true; queueMicrotask(tryDraw); }
+function tryDraw() {
+  if (!stale || down) return; const a = document.activeElement;
+  if (a && main.contains(a) && a.dataset.live !== undefined) return drawList();
+  if (a && main.contains(a) && /TEXTAREA|INPUT/.test(a.tagName) && !['range', 'checkbox'].includes(a.type) && a.dataset.dirty) return;
+  draw();
+}
+addEventListener('pointerdown', () => { down = true; }, true);
+for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
+addEventListener('hashchange', () => { flush(); st.local.pin = null; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+function drawList() { stale = false; const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
+async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
+
+S.onChange((id, why) => {
+  V.dirtyIndex(); if (why !== 'remote') Sync.schedule();
+  if (why === 'typing') return;
+  const a = document.activeElement; // text being edited here takes in what another device sent
+  if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
+  refresh();
+});
+S.onFail(e => toast(e?.name === 'QuotaExceededError' ? 'This device is out of storage, so that change was not saved.' : 'That change could not be saved on this device.'));
+
+// ---- fields: every change goes straight to the device
+let pend = null, ptimer;
+function setField(el, why) {
+  const { doc, f, t } = el.dataset, d = S.docs.get(doc); if (!d || d.deleted) return;
+  let v = el.value; if (t === 'n') v = v === '' ? null : +v;
+  if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
+  if (f === 'active') v = v === 'true';
+  if (f === 'title' && d.kind === 'entry') return rename(d, v, why);
+  const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(); o = o[k] ??= {}; } o[ks[0]] = v;
+  S.patch(doc, { [f.split('.')[0]]: copy[f.split('.')[0]] }, why);
+}
+let oldTitle = {};
+function rename(d, v, why) { oldTitle[d.id] ??= d.title || ''; S.patch(d.id, { title: v }, why); }
+function relink(id) { // once a page has a new name, links to the old one follow it
+  const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; if (!was || !d || d.deleted || was === d.title || !d.title.trim() || V.find(was)) return; let n = 0;
+  const re = new RegExp('\\[\\[\\s*' + was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (_, a) => `[[${d.title}${a || ''}]]`) : s;
+  for (const x of ['entry', 'pc', 'sess', 'map'].flatMap(live)) { const o = {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
+  if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
+}
+function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null; delete e.dataset.dirty; setField(e, 'typing'); } }
+document.addEventListener('input', e => {
+  const t = e.target, L = t.dataset.live;
+  if (L === 'filter') { st.filter = t.value; return drawList(); } if (L === 'rq') { st.rules.q = t.value; return drawList(); }
+  if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows();
+  if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); if (t.tagName === 'TEXTAREA') autolink(t); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target, L = t.dataset.live;
+  if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); }
+  if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
+  if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
+  if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
+  if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
+  if (t.dataset.opt === 'audio') { await Sync.setOpt({ audio: t.checked }); return refresh(); }
+});
+addEventListener('pagehide', flush);
+document.addEventListener('focusout', () => setTimeout(tryDraw, 60));
+
+// ---- [[ autocomplete
+let acList = [], acI = 0;
+function autolink(t) {
+  const box = $('#ac'); if (!box) return; const m = t.value.slice(0, t.selectionStart).match(/\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
+  const q = m[1].toLowerCase(); acList = ['entry', 'pc', 'sess', 'map'].flatMap(live).map(titleOf).filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
+  if (m[1].trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[1].trim()); acI = 0; box.hidden = !acList.length; acShow();
+}
+const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
+function acPick(i) { const t = $('.ta textarea'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
+addEventListener('keydown', e => {
+  const box = $('#ac');
+  if (box && !box.hidden && e.target.tagName === 'TEXTAREA') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); A.mark(); }
+  if (e.target.id === 'pal' && e.key === 'Enter') { e.preventDefault(); dlg.querySelector('.pick a, .pick button')?.click(); }
+});
+
+// ---- messages and dialogs
+let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
+function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { dlg.innerHTML = ''; refresh(); });
+function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
+async function shrink(file, max) { // keep pictures small enough to sync
+  const b = await createImageBitmap(file).catch(() => null); if (!b) { toast('That file is not a picture this device can read.'); return null; }
+  const k = Math.min(1, max / Math.max(b.width, b.height)); if (k === 1 && file.size < 1.5e6 && /webp|jpeg|png/.test(file.type)) return file;
+  const c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', .86));
+}
+async function save(name, blob) {
+  const f = new File([blob], name, { type: blob.type });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+}
+const fileName = s => (s || 'Untitled').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Untitled';
+
+// ---- helpers
+function pick(id) { if (!id) return; st.camp = id; V.dirtyIndex(); S.setKV('camp', id); }
+const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
+function newEntry(type, title = '') { const d = make('entry', { type, title, fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
+const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
+const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, conds: [] });
+function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) c.init = die(20) + (c.im || 0); l.push(c); } S.patch(en, { list: l }); }
+function hurt(cur, max, temp, k, n) { if (k === 'temp') return { temp: Math.max(temp || 0, n) }; if (k === 'heal') return { hp: Math.min(max, Math.max(0, cur) + n) }; const t = Math.min(temp || 0, n); return { hp: Math.max(0, cur - n + t), temp: (temp || 0) - t }; }
+function doRoll(x, label, adv = 0) {
+  const r = roll(x, adv); if (!r) return toast('Try something like 2d6+3'); st.rolls.unshift({ ...r, x, label, at: Date.now() }); st.rolls.length = Math.min(st.rolls.length, 40);
+  if (dlg.open && $('#dlog')) $('#dlog').innerHTML = rollLog(); else { const t = $('#toast'); toast(''); t.className = 'on rolled' + (r.nat === 20 ? ' crit' : r.nat === 1 ? ' fumble' : ''); t.innerHTML = `<b>${r.total}</b><span>${esc(label || x)}<small>${esc(x)}: ${esc(r.detail)}</small></span>`; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, 6000); }
+  return r;
+}
+const rollLog = () => st.rolls.map(r => `<li><b class="${r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
+async function here() { st.here = new Set(await S.idbKeys('blobs')); const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
+async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast('That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
+
+// ---- the search palette and pickers
+function palette(q) {
+  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
+  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l)).slice(0, 4).map(x => [t, x])) : [];
+  $('#palr').innerHTML = hit.map(([d]) => `<li><a href="#d-${d.id}"><b>${esc(titleOf(d))}</b><small>${name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
+}
+let pk = null;
+function picker(title, tab, act, x) { pk = { tab, act, x }; modal(title, `<div class="tools"><input id="pq" data-live="pk" type="search" placeholder="Search" aria-label="Search" autocomplete="off">${V.ruleFilter(tab, '')}</div><ul class="pick" id="pkr"></ul>`); pickRows(); }
+function pickRows() {
+  const q = $('#pq').value, f = $('#dlg #rf')?.value || '', own = pk.tab === 'monsters' ? live('entry').filter(d => d.type === 'creature' && titleOf(d).toLowerCase().includes(q.toLowerCase()) && !f) : [];
+  $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x);
+}
+
+// ---- actions
+const A = {
+  close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
+  playerView() { flush(); st.playerView = !st.playerView; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
+  roll(x, el) { doRoll(x, el.dataset.l || ''); },
+  diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form><ul id="dlog" class="dlog">${rollLog()}</ul>`); },
+  dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
+  sample() { const l = sample(sid, Rec.localDate()), c = l[0].id; for (const d of l) { if (d.want) { d.list = d.want.flatMap(([i, n]) => { const m = R.monsters.find(x => x.i === i); return m ? Array.from({ length: n }, (_, k) => ({ ...foe(m), ...(n > 1 ? { base: m.n, n: `${m.n} ${k + 1}` } : {}) })) : []; }); d.list.push(...l.filter(x => x.kind === 'pc').map(p => ({ id: sid(), pc: p.id, n: p.name }))); delete d.want; } S.put(d); } pick(c); go('home'); },
+  pickCamp(id) { pick(id); go('home'); },
+  // pages
+  newMenu() { modal('New page', `<div class="types">${Object.entries(TYPES).map(([k, [t]]) => `<button data-act="newEntry" data-x="${k}">${t}</button>`).join('')}</div>`); },
+  newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
+  edit(id) { st.edit = id; draw(); $(`#f-${id}-body, #f-${id}-notes`)?.focus({ preventScroll: true }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
+  tag(t) { st.filter = '#' + t; go('world'); },
+  fmt(k) { const t = $('.ta textarea'), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
+    if (['head', 'list', 'task'].includes(k)) { const p = { head: '## ', list: '- ', task: '- [ ] ' }[k], block = t.value.slice(ls, b).split('\n').map(l => p + l).join('\n'); v = t.value.slice(0, ls) + block + t.value.slice(b); c = ls + block.length; }
+    else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }
+    t.value = v; t.focus(); t.setSelectionRange(c, c); t.dispatchEvent(new Event('input', { bubbles: true })); },
+  ac: i => acPick(+i),
+  async setImg(id) { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
+  rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
+  toggleGm: id => S.patch(id, { gm: !S.docs.get(id).gm }),
+  useConf(x) { const [id, c] = x.split(' '), d = S.docs.get(id), k = d.conflicts.find(y => y.id === c), old = d[k.key]; S.patch(id, { ...(k.key in d ? { [k.key]: k.text } : {}), conflicts: d.conflicts.filter(y => y.id !== c) }); toast('Switched to that version', 'Undo', () => S.patch(id, { [k.key]: old })); },
+  dropConf(x) { const [id, c] = x.split(' '); S.patch(id, { conflicts: S.docs.get(id).conflicts.filter(y => y.id !== c) }); },
+  del(id) {
+    const d = S.docs.get(id); if (rec.on && (rec.sess === id || d.kind === 'camp')) return toast('Stop recording first.');
+    if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
+    flush(); st.edit = null; S.remove(id); go(KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); go('d-' + id); });
+  },
+  // party
+  newPc() { const d = make('pc', { name: '', level: 1, ab: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hp: 10, max: 10, temp: 0, ac: 10, speed: 30, active: true, conds: [] }); st.open[d.id + 'ed'] = 1; go('d-' + d.id); setTimeout(() => $(`#f-${d.id}-name`)?.focus(), 50); },
+  togglePc(id) { flush(); st.open[id + 'ed'] = !st.open[id + 'ed']; draw(); }, openSec(k) { flush(); st.open[k] = !st.open[k]; draw(); },
+  classSetup(id) { const d = S.docs.get(id), c = CLASSES[d.cls]; if (!c) return toast('Choose a class first.'); const s = slotsFor(d.cls, d.level); S.patch(id, { saves: Object.fromEntries(c[2].split(' ').map(a => [a, 1])), slots: Object.fromEntries(Object.entries(s).map(([l, n]) => [l, { max: n, used: Math.min(n, d.slots?.[l]?.used || 0) }])) }); toast('Saves and spell slots set for ' + d.cls); },
+  prof(x) { const [id, k, ...n] = x.split(' '), key = n.join(' '), d = S.docs.get(id), v = ((d[k]?.[key] || 0) + 1) % (k === 'saves' ? 2 : 3); S.patch(id, { [k]: { ...d[k], [key]: v } }); },
+  insp: id => S.patch(id, { insp: !S.docs.get(id).insp }),
+  ds(x) { const [id, k, n] = x.split(' '), d = S.docs.get(id), v = +n; S.patch(id, { ds: { ...d.ds, [k]: d.ds?.[k] === v ? v - 1 : v } }); },
+  slot(x) { const [id, l, i] = x.split(' '), s = S.docs.get(id).slots, left = s[l].max - (s[l].used || 0); S.patch(id, { slots: { ...s, [l]: { ...s[l], used: (s[l].used || 0) + (+i < left ? 1 : -1) } } }); },
+  addItem(x) { const [id, k] = x.split(' '), n = { id: sid(), n: '', ...(k === 'inv' ? { q: 1 } : k === 'res' ? { max: 1, used: 0 } : {}) }; if (k === 'attacks') st.open[id + 'att'] = 1; const l = [...(S.docs.get(id)[k] || []), n]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
+  rmItem(x) { const [id, k, i] = x.split(' '), old = S.docs.get(id)[k]; S.patch(id, { [k]: old.filter(y => y.id !== i) }); toast('Removed', 'Undo', () => S.patch(id, { [k]: old })); },
+  resUse(x) { const [id, r] = x.split(' '); S.patch(id, { res: S.docs.get(id).res.map(y => y.id === r ? { ...y, used: ((y.used || 0) + 1) % ((+y.max || 1) + 1) } : y) }); },
+  hitDie(id) { const d = S.docs.get(id); if ((d.hd || 0) >= (d.level || 1)) return toast('No Hit Dice left.'); const m = mod(d.ab?.con), r = doRoll(`1d${CLASSES[d.cls]?.[0] || 8}${m < 0 ? '-' : '+'}${Math.abs(m)}`, `${d.name || 'Character'} Hit Die`); S.patch(id, { hd: (d.hd || 0) + 1, hp: Math.min(d.max, (d.hp || 0) + Math.max(1, r.total)) }); },
+  rest(x) { const [id, k] = x.split(' '), d = S.docs.get(id), all = k === 'long', pact = d.cls === 'Warlock'; S.patch(id, { ...(all ? { hp: d.max, temp: 0, hd: 0, ds: {}, exh: Math.max(0, (d.exh || 0) - 1), res: (d.res || []).map(r => ({ ...r, used: 0 })) } : {}), ...(all || pact ? { slots: Object.fromEntries(Object.entries(d.slots || {}).map(([l, s]) => [l, { ...s, used: 0 }])) } : {}) }); toast(all ? 'Long rest: hit points, Hit Dice, slots and uses are back' : pact ? 'Short rest: pact slots are back. Spend Hit Dice to heal' : 'Short rest: spend Hit Dice to heal', 'Undo', () => S.patch(id, { hp: d.hp, temp: d.temp, hd: d.hd || 0, ds: d.ds || {}, exh: d.exh || 0, res: d.res || [], slots: d.slots || {} })); },
+  pcCond(x) { const [id, ...c] = x.split(' '), n = c.join(' '), l = S.docs.get(id).conds || []; S.patch(id, { conds: l.includes(n) ? l.filter(y => y !== n) : [...l, n] }); },
+  pickSpell: id => picker('Add a spell', 'spells', 'addSpell', id),
+  addSpell(x) { const [id, i] = x.split(' '), s = R.spells.find(y => y.i === i), d = S.docs.get(id); if ((d.spells || []).some(y => y.i === i)) return toast(`${s.n} is already on the sheet`); S.patch(id, { spells: [...(d.spells || []), { id: sid(), i, n: s.n, lv: s.lv }] }); toast('Added ' + s.n); },
+  // encounters
+  newEnc() { const d = make('enc', { name: 'New encounter', list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null }); go('d-' + d.id); },
+  pickMon: id => picker('Add a monster', 'monsters', 'addMon', id), addMon(x) { const [en, i] = x.split(' '), m = R.monsters.find(y => y.i === i); addFoes(en, [foe(m)]); toast('Added ' + m.n); },
+  addOwn(x) { const [en, id] = x.split(' '), d = S.docs.get(id), n = k => parseInt(d.fields?.[k]) || 0, cr = String(d.fields?.CR || '').split('/'), c = cr[1] ? cr[0] / cr[1] : +cr[0] || 0, hp = n('HP') || 1; addFoes(en, [{ id: sid(), from: id, n: titleOf(d), ac: n('AC') || 10, hp, max: hp, im: n('Initiative bonus'), xp: XP[c] || 0, conds: [] }]); toast('Added ' + titleOf(d)); },
+  addParty(en) { const have = new Set((S.docs.get(en).list || []).map(c => c.pc)), l = live('pc').filter(p => p.active !== false && !have.has(p.id)); if (!l.length) return toast(live('pc').length ? 'The party is already here.' : 'Add characters to your party first.'); S.patch(en, { list: [...(S.docs.get(en).list || []), ...l.map(p => ({ id: sid(), pc: p.id, n: p.name }))] }); },
+  addCustom(en) { modal('Add someone else', `<form data-form="custom" data-x="${en}" class="grid"><label class="fld"><span>Name</span><input id="cn" name="n" required autocomplete="off"></label>${[['ac', 'Armor Class', 12], ['hp', 'Hit points', 10], ['im', 'Initiative bonus', 0]].map(([k, t, v]) => `<label class="fld"><span>${t}</span><input id="c${k}" name="${k}" type="number" inputmode="numeric" value="${v}"></label>`).join('')}<label class="chk"><input type="checkbox" name="ally" id="cally"> On the party’s side</label><button class="go">Add</button></form>`); },
+  startEnc(en) { const e = S.docs.get(en); if (!e.list?.length) return toast('Add someone to fight first.'); const list = e.list.map(c => ({ ...c, init: c.init ?? die(20) + (c.pc ? V.initOf(S.docs.get(c.pc) || {}) : c.im || 0) })), n = { ...e, list }; S.patch(en, { list, round: 1, turn: V.order(n)[0].id }); toast('Initiative rolled. Type over any number to change it.'); },
+  turn(x) { const [en, s] = x.split(' '), e = S.docs.get(en), l = V.order(e); if (!l.length) return; let i = l.findIndex(c => c.id === e.turn), r = e.round; const alive = c => { const y = V.resolve(c); return y.pc || y.hp > 0; }; for (let n = 0; n < l.length; n++) { i += +s; if (i >= l.length) { i = 0; r++; } if (i < 0) { if (r <= 1) return; i = l.length - 1; r--; } if (alive(l[i])) break; } S.patch(en, { turn: l[i].id, round: r }); setTimeout(() => $('.fight .cur')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); },
+  endEnc(en) { const e = S.docs.get(en); S.patch(en, { round: 0, turn: null, list: e.list.map(c => ({ ...c, init: null, ...(c.pc ? {} : { hp: c.max, conds: [] }) })) }); toast('Fight ended and foes reset', 'Undo', () => S.patch(en, { round: e.round, turn: e.turn, list: e.list })); },
+  openC(k) { st.open[k] = !st.open[k]; draw(); },
+  cCond(x) { const [en, c, ...n] = x.split(' '), name = n.join(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), l = y.conds || [], next = l.includes(name) ? l.filter(z => z !== name) : [...l, name]; y.pc ? S.patch(y.pc, { conds: next }) : comb(en, c, { conds: next }); },
+  dupC(x) { const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); addFoes(en, [{ ...y, id: sid(), n: y.base || y.n, base: undefined, hp: y.max, conds: [], init: null }]); },
+  rmC(x) { const [en, c] = x.split(' '), e = S.docs.get(en); if (e.turn === c && e.list.length > 1) A.turn(en + ' 1'); const e2 = S.docs.get(en), old = e2.list; S.patch(en, { list: old.filter(y => y.id !== c) }); toast('Removed', 'Undo', () => S.patch(en, { list: old })); },
+  // rules
+  rtab(k) { st.rules = { tab: k, q: '', f: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
+  rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r)); },
+  monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
+  // sessions
+  newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
+  async recStart(id) { flush(); if (!Rec.supported()) return toast('This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', `<p>${e.name === 'NotAllowedError' ? 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
+  recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); go('d-' + s); refresh(); },
+  mark() { const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
+  rmMark(x) { const [s, m] = x.split(' '), old = S.docs.get(s).marks; S.patch(s, { marks: old.filter(y => y.id !== m) }); toast('Removed', 'Undo', () => S.patch(s, { marks: old })); },
+  goMark(x) { const [s, m] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, S.docs.get(s).marks.find(y => y.id === m).t - 5000)); },
+  play(id) { if (rec.on) return toast('Playback waits until recording stops.'); if (player.sess === id && !player.el.paused) { player.el.pause(); return refresh(); } const p = player.sess === id ? Rec.position() : 0; playAt(id, p >= Rec.audioEnd(S.docs.get(id)) - 500 ? 0 : p); },
+  skip(x) { const [id, n] = x.split(' '); if (!rec.on) playAt(id, Math.max(0, (player.sess === id ? Rec.position() : 0) + +n)); },
+  rate() { player.rate = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 }[player.rate]; player.el.playbackRate = player.rate; draw(); },
+  async recOpts() { const o = await S.getKV('mic') || {}, l = (await navigator.mediaDevices?.enumerateDevices?.() || []).filter(d => d.kind === 'audioinput' && d.deviceId); modal('Microphone', `<form data-form="mic" class="grid"><label class="fld"><span>Microphone</span><select name="mic" id="mmic"><option value="">Device default</option>${l.map((d, i) => `<option value="${esc(d.deviceId)}"${o.mic === d.deviceId ? ' selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}</option>`).join('')}</select></label><label class="fld"><span>Quality</span><select name="bits" id="mbits">${[[24000, 'Small, 11 MB an hour'], [32000, 'Standard, 14 MB an hour'], [64000, 'High, 29 MB an hour']].map(([v, t]) => `<option value="${v}"${(o.bits || 32000) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="clean" id="mclean"${o.clean ? ' checked' : ''}> Reduce background noise. Leave this off if quiet players sound cut off</label><button class="go">Save</button></form>${l.some(d => d.label) ? '' : '<p class="mut">Names appear after you have recorded once.</p>'}`); },
+  async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); },
+  async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
+  async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.idbGet('blobs', p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
+  async delAudio(id) { if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true); await here(); toast('Recording deleted'); refresh(); },
+  // maps
+  async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
+  zoom(x) { const [id, n] = x.split(' '), b = $('#mscroll'), o = st.local['z' + id] || 100, z = Math.max(100, Math.min(600, o + +n)), cx = (b.scrollLeft + b.clientWidth / 2) / o, cy = (b.scrollTop + b.clientHeight / 2) / o; st.local['z' + id] = z; $('.msheet').style.width = z + '%'; b.scrollLeft = cx * z - b.clientWidth / 2; b.scrollTop = cy * z - b.clientHeight / 2; },
+  pinMode(id) { st.local.pin = st.local.pin === id ? null : id; draw(); },
+  pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? V.md(d.body) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
+  rmPin(x) { const [id, p] = x.split(' '), old = S.docs.get(id).pins; S.patch(id, { pins: old.filter(y => y.id !== p) }); dlg.close(); toast('Pin removed', 'Undo', () => S.patch(id, { pins: old })); },
+  // options
+  async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
+  async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
+  async backup(k) {
+    toast('Packing your backup…'); const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
+    const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); }
+    out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
+    for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
+    save(`Campaign backup ${Rec.localDate()}.zip`, await zip(out)); toast('Backup saved');
+  },
+  async restore() {
+    const [f] = await files('.zip,application/zip'); if (!f) return; try {
+      const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()); let n = 0; const ok = x => /^[a-z0-9]{4,40}$/.test(x);
+      const type = new Map(data.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.idbKeys('blobs'));
+      for (const [name, get] of z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
+      for (const d of data.docs) if (ok(d.id) && ['camp', ...Object.keys(KIND)].includes(d.kind)) { const cur = S.docs.get(d.id); if (!cur || cur.deleted || cur.updated < d.updated) { S.put(d); n++; } }
+      if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); await here(); toast(n ? `Restored ${n} items` : 'Everything in that backup is already here'); go('home');
+    } catch (e) { toast(e.message || 'That backup could not be read.'); }
+  },
+  async importMd() {
+    const l = await files('.md,.markdown,.txt,text/markdown', true); let n = 0; for (const f of l) { let t = (await f.text()).replace(/\r/g, ''), type = 'note', tags = [], alias = ''; const title = f.name.replace(/\.\w+$/, ''), fields = {}, m = t.match(/^---\n([\s\S]*?)\n---\n*/);
+      if (m) { t = t.slice(m[0].length); let key = null; for (const line of m[1].split('\n')) { const it = line.match(/^\s+-\s+(.*)$/), kv = line.match(/^"?([^":]+)"?:\s*(.*)$/), cl = v => v.trim().replace(/^["']|["']$/g, ''); if (it && key) { if (key === 'tags') tags.push(cl(it[1])); if (key === 'aliases') alias += (alias ? ', ' : '') + cl(it[1]); } else if (kv) { key = kv[1].trim(); const v = kv[2].trim(), arr = v.startsWith('[') && !v.startsWith('[[') ? v.slice(1, -1).split(',').map(cl).filter(Boolean) : null; if (key === 'type' && TYPES[cl(v)]) type = cl(v); else if (key === 'tags') tags = arr || (v ? [cl(v)] : []); else if (key === 'aliases') alias = (arr || [cl(v)]).join(', '); else if (v) fields[key] = cl(v); } } }
+      if (V.find(title)) continue; make('entry', { title, type, tags, alias, fields, body: t }); n++; } if (l.length) toast(`Imported ${n} page${n === 1 ? '' : 's'}${n < l.length ? `. ${l.length - n} skipped because that name exists` : ''}`); }
+};
+const FORM = {
+  newCamp(f) { const d = S.put({ kind: 'camp', name: f.name.value.trim() }); pick(d.id); go('home'); navigator.storage?.persist?.(); },
+  dice(f) { doRoll(f.x.value, '', st.adv); },
+  hp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const d = S.docs.get(x), o = hurt(d.hp || 0, d.max || 0, d.temp, k, n); f.n.value = ''; if (o.hp > 0) o.ds = {}; S.patch(x, o); },
+  chp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const [en, c] = x.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), o = hurt(y.hp, y.max, y.src?.temp ?? y.temp, k, n); f.n.value = ''; y.pc ? S.patch(y.pc, o) : comb(en, c, o); if (y.src && k === 'dmg' && y.conds?.length === 0 && o.hp === 0) toast(`${y.n} is down`); },
+  custom(f, en) { addFoes(en, [{ id: sid(), n: f.n.value.trim(), ac: +f.ac.value, hp: +f.hp.value || 1, max: +f.hp.value || 1, im: +f.im.value || 0, xp: 0, conds: [], ally: f.ally.checked }]); dlg.close(); },
+  mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
+  async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
+  async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
+};
+document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.form) return; e.preventDefault(); FORM[f.dataset.form](f, f.dataset.x, e.submitter?.value); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac')) e.preventDefault(); });
+document.addEventListener('click', e => {
+  const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
+  const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
+  if (e.target.closest('dialog a[href^="#"]')) dlg.close();
+});
+function addPin(sh, e) {
+  const r = sh.getBoundingClientRect(), id = sh.dataset.map, at = { x: +(100 * (e.clientX - r.left) / r.width).toFixed(2), y: +(100 * (e.clientY - r.top) / r.height).toFixed(2) }; st.local.pin = null;
+  const l = [...live('entry'), ...live('map').filter(m => m.id !== id), ...live('sess')].sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+  modal('What is here?', `<form class="inline" id="pf"><input id="pn" name="n" list="pnl" required placeholder="Page name, or a new one" aria-label="Page name" autocomplete="off"><datalist id="pnl">${l.map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><button class="go">Pin it</button></form>`); $('#pn').focus();
+  $('#pf').onsubmit = ev => { ev.preventDefault(); const n = $('#pn').value.trim(), to = V.find(n) || make('entry', { type: 'place', title: n, fields: {}, body: '', tags: [] }); S.patch(id, { pins: [...(S.docs.get(id).pins || []), { id: sid(), ...at, to: to.id, n }] }); dlg.close(); };
+}
+
+// ---- link graph
+function graph() {
+  const c = $('#graph'), g = c.getContext('2d'), tone = {}, col = k => tone[k], box = $('#gbox');
+  const tones = () => { for (const k of ['--line', '--red', '--blue', '--ink', '--bg']) { c.style.color = `var(${k})`; tone[k] = getComputedStyle(c).color; } }; // canvas needs resolved colours
+  const docs = V.visible(['entry', 'pc', 'sess', 'map'].flatMap(live)), N = docs.map((d, i) => ({ d, x: Math.cos(i * 2.4) * 18 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 18 * Math.sqrt(i + 1), vx: 0, vy: 0, n: 0 })), by = new Map(N.map(n => [n.d.id, n])), E = [], seen = new Set();
+  const add = (a, b) => { const k = [a.d.id, b?.d.id].sort().join(); if (b && a !== b && !seen.has(k)) { seen.add(k); E.push([a, b]); a.n++; b.n++; } };
+  for (const n of N) { for (const t of V.outLinks(n.d)) { const d = V.find(t); if (d) add(n, by.get(d.id)); } for (const p of n.d.pins || []) add(n, by.get(p.to)); }
+  if (!N.length) { box.innerHTML = '<p class="empty">Write a few pages and link them with [[double brackets]]. The web between them appears here.</p>'; return; }
+  const steps = N.length > 400 ? 80 : 260;
+  for (let s = 0; s < steps; s++) { const k = 1 - s / steps; for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { const a = N[i], b = N[j], dx = a.x - b.x || .1, dy = a.y - b.y || .1, q = dx * dx + dy * dy, f = Math.min(8, 2600 / q); if (q > 90000) continue; const l = Math.sqrt(q); a.vx += f * dx / l; a.vy += f * dy / l; b.vx -= f * dx / l; b.vy -= f * dy / l; } for (const [a, b] of E) { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, f = (l - 95) * .04; a.vx += f * dx / l; a.vy += f * dy / l; b.vx -= f * dx / l; b.vy -= f * dy / l; } for (const n of N) { n.vx -= n.x * .008; n.vy -= n.y * .008; n.x += n.vx * k; n.y += n.vy * k; n.vx *= .6; n.vy *= .6; } }
+  let z = 1, ox = 0, oy = 0, w, h; const fit = () => { const xs = N.map(n => n.x), ys = N.map(n => n.y), a = Math.min(...xs), b = Math.max(...xs), p = Math.min(...ys), q = Math.max(...ys); z = Math.min(1.8, (w - 120) / (b - a + 1), (h - 80) / (q - p + 1)); ox = w / 2 - z * (a + b) / 2; oy = h / 2 - z * (p + q) / 2; };
+  const paint = () => { tones(); const r = devicePixelRatio || 1; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.strokeStyle = col('--line'); g.lineWidth = 1.5; g.beginPath(); for (const [a, b] of E) { g.moveTo(a.x * z + ox, a.y * z + oy); g.lineTo(b.x * z + ox, b.y * z + oy); } g.stroke(); g.font = '600 13px "Source Sans 3",sans-serif'; g.textAlign = 'center'; for (const n of N) { const x = n.x * z + ox, y = n.y * z + oy, s = 5 + Math.min(9, n.n * 1.3); g.fillStyle = n.d.kind === 'pc' ? col('--red') : n.d.type === 'place' || n.d.kind === 'map' ? col('--blue') : col('--ink'); g.beginPath(); n.d.type === 'place' || n.d.kind === 'map' ? g.rect(x - s, y - s, 2 * s, 2 * s) : g.arc(x, y, s, 0, 7); g.fill(); if (z > .55 || n.n > 4) { g.lineWidth = 4; g.strokeStyle = col('--bg'); g.strokeText(titleOf(n.d), x, y + s + 15); g.fillStyle = col('--ink'); g.fillText(titleOf(n.d), x, y + s + 15); } } };
+  const size = first => { w = c.clientWidth; h = c.clientHeight; const r = devicePixelRatio || 1; c.width = w * r; c.height = h * r; if (first) fit(); paint(); }; size(true); graph.ro?.disconnect(); graph.ro = new ResizeObserver(() => c.isConnected ? size() : graph.ro.disconnect()); graph.ro.observe(c);
+  const P = new Map(); let moved = 0; const zoom = (f, x, y) => { const n = Math.max(.15, Math.min(5, z * f)); ox = x - (x - ox) * n / z; oy = y - (y - oy) * n / z; z = n; paint(); };
+  c.onpointerdown = e => { c.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]); if (P.size === 1) moved = 0; };
+  c.onpointermove = e => { const p = P.get(e.pointerId); if (!p) return; const q = [e.offsetX, e.offsetY]; moved += Math.hypot(q[0] - p[0], q[1] - p[1]); if (P.size === 1) { ox += q[0] - p[0]; oy += q[1] - p[1]; paint(); } else { const o = [...P].find(([k]) => k !== e.pointerId)[1]; zoom(Math.hypot(q[0] - o[0], q[1] - o[1]) / (Math.hypot(p[0] - o[0], p[1] - o[1]) || 1), (q[0] + o[0]) / 2, (q[1] + o[1]) / 2); } P.set(e.pointerId, q); };
+  c.onpointerup = c.onpointercancel = e => { P.delete(e.pointerId); if (e.type === 'pointerup' && moved < 8 && !P.size) { const n = N.map(n => [Math.hypot(n.x * z + ox - e.offsetX, n.y * z + oy - e.offsetY), n]).sort((a, b) => a[0] - b[0])[0]; if (n[0] < 28) go('d-' + n[1].d.id); } };
+  c.onwheel = e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.offsetX, e.offsetY); };
+}
+
+// ---- recording bar and playback clock
+let barKey = ''; Rec.onRec(() => {
+  const b = $('#bar'), k = rec.on ? `${rec.paused}${rec.warn}${rec.sess}` : ''; b.hidden = !rec.on; document.body.classList.toggle('taping', rec.on);
+  if (k !== barKey) { barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
+});
+player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
+for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
+addEventListener('beforeunload', e => { flush(); if (rec.on) e.preventDefault(); });
+
+// ---- start
+let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
+async function boot() {
+  try { await S.open(); } catch { main.innerHTML = '<p class="empty">This browser will not let the app store anything, so it cannot run here. Private windows often cause this.</p>'; return; }
+  await loadRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
+  const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
+  Sync.init(flush);
+  if ('serviceWorker' in navigator) {
+    const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js').catch(() => null); if (!r) return; let re = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !rec.on) { re = true; flush(); location.reload(); } });
+    const offer = w => w && had && toast('A new version is ready', 'Update', () => { if (rec.on) return toast('Stop recording first, then update.'); w.postMessage('update'); });
+    offer(r.waiting); r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => w.state === 'installed' && offer(w)); });
+  }
+}
+boot();
