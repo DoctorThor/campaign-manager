@@ -32,7 +32,9 @@ function draw() {
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
+  const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
   main.innerHTML = html;
+  typed.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; });
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); } }
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
