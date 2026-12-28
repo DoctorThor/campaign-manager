@@ -5,6 +5,7 @@ import { signed } from './dice.js';
 import { AB, ABN, SKILLS, CLASSES, R, TYPES, PLURAL, STATUS, XP, mod, pb, crText, budget } from './rules.js';
 import { rec, now, audioEnd, player, position } from './rec.js';
 import { job, script, lines, waiting as unheard } from './scribe.js';
+import { lexicon, mentions } from './mentions.js';
 import { sync, config, available } from './sync.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
@@ -15,7 +16,7 @@ const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
 export const visible = l => st.playerView ? l.filter(d => !d.gm) : l;
 
 // ---- links between pages
-let index = null; export const dirtyIndex = () => { index = null; };
+let index = null, lex = null, lexKey = '', lexOld = true; export const dirtyIndex = () => { index = null; lexOld = true; };
 const outCache = new WeakMap();
 export function outLinks(d) {
   if (!outCache.has(d)) outCache.set(d, new Set([...links(d.body), ...links(d.notes), ...links(d.features), ...Object.values(d.fields || {}).flatMap(links)].map(t => t.toLowerCase())));
@@ -28,9 +29,19 @@ export function find(title) {
 const link = (t, a) => { const d = find(t); return d && !(st.playerView && d.gm) ? `<a class="wl" href="#d-${d.id}">${esc(a || t)}</a>` : st.playerView ? esc(a || t) : `<button class="wl new" data-act="createLinked" data-x="${esc(t)}" title="Not written yet. Create it">${esc(a || t)}</button>`; };
 export const md = s => render(s, { link, player: st.playerView });
 export const il = s => inline(s, { link });
+// Names said in a session link to their pages. Worked out from the pages there are now, so nothing in the transcript itself changes.
+export function names() {
+  if (!lexOld && lex) return lex; const off = new Set((S.docs.get(st.camp)?.unlinked || []).map(x => x.id)), l = [...['entry', 'pc', 'map'].flatMap(live), ...S.list('brew')].filter(d => (d.title || d.name)?.trim() && !off.has(d.id)).map(d => ({ id: d.id, title: d.title || d.name, alias: d.alias || '', person: d.kind === 'pc' || d.type === 'npc', common: d.kind === 'brew' || ['creature', 'item'].includes(d.type) })), key = JSON.stringify(l);
+  if (key !== lexKey) { lex = lexicon(l); lexKey = key; } lexOld = false; return lex;
+}
+const saidCache = new WeakMap();
+export function said(sess) { // the names in each line
+  const l = lines(sess), n = names(), c = saidCache.get(l); if (c?.n === n) return c.m; const m = l.map(x => mentions(x[1], n)); saidCache.set(l, { n, m }); return m;
+}
+const saidLine = (sess, id) => { const i = said(sess).findIndex(m => m.some(x => x[2] === id)); return i < 0 ? null : lines(sess)[i]; };
 export function backlinks(d) {
   const names = [titleOf(d), ...(d.alias || '').split(',')].map(x => x.trim().toLowerCase()).filter(Boolean);
-  return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.pins || []).some(p => p.to === d.id)));
+  return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id)));
 }
 
 // ---- small parts
@@ -124,6 +135,7 @@ export function entry(d) {
 }
 function snippet(b, d) {
   const t = titleOf(d).toLowerCase(), l = plain([b.body, b.notes].join('\n'), st.playerView).split('\n').find(x => x.toLowerCase().includes(t)); if (l) return esc(l.trim().slice(0, 130));
+  const h = b.kind === 'sess' && saidLine(b.id, d.id); if (h) return `Said at ${clock(h[0])}: ${esc(h[1].slice(0, 130))}`;
   const f = Object.entries(b.fields || {}).find(([, v]) => String(v).toLowerCase().includes(t)); return f ? esc(f[0]) : (b.pins || []).length ? 'Pinned on this map' : '';
 }
 const conflicts = d => (d.conflicts || []).map(c => `<div class="conf"><p><b>Two devices changed this at once.</b> The newer text is shown. This is the other version:</p><pre>${esc(c.text)}</pre>${btn('useConf', 'Use this version', d.id + ' ' + c.id)}${btn('dropConf', 'Discard it', d.id + ' ' + c.id)}</div>`).join('');
@@ -259,9 +271,18 @@ export function sess(s) {
 export const heard = () => job.getting ? `Downloading the speech model, ${bytes(job.getting.got || 1000)} of ${bytes(job.total)}` : job.paused ? 'Transcription waits until recording stops' : `Transcribing, ${Math.floor(job.done * 100)}% done`;
 export const heardBar = () => 100 * (job.getting ? job.getting.got / job.total : job.done);
 export function scriptRows(id, q = st.tq) {
-  const f = q.trim().toLowerCase(), all = lines(id), l = f ? all.filter(x => x[1].toLowerCase().includes(f)) : all, marks = f ? [] : [...(S.docs.get(id).marks || [])].sort((a, b) => a.t - b.t); let m = 0;
+  const f = q.trim().toLowerCase(), ment = said(id), all = lines(id).map((x, i) => [...x, ment[i]]), l = f ? all.filter(x => x[1].toLowerCase().includes(f)) : all, marks = f ? [] : [...(S.docs.get(id).marks || [])].sort((a, b) => a.t - b.t); let m = 0;
   const hit = t => { if (!f) return esc(t); let o = '', i = 0; const k = t.toLowerCase(); for (let j; (j = k.indexOf(f, i)) >= 0; i = j + f.length) o += esc(t.slice(i, j)) + `<mark>${esc(t.slice(j, j + f.length))}</mark>`; return o + esc(t.slice(i)); };
-  return l.map(([t, x, on]) => { let pre = ''; while (on && marks[m] && marks[m].t <= t) { pre += `<li class="mk">${esc(marks[m].n || 'Marked moment')}</li>`; m++; } return `${pre}<li data-t="${on ? t : ''}">${on ? `<button class="rl" data-act="hearAt" data-x="${id} ${t}">${clock(t)}</button>` : `<span class="rl">${clock(t)}</span>`}<p>${hit(x)}</p></li>`; }).join('') || `<li class="mut">${f ? 'Nothing said matches that.' : 'No speech was found in this recording.'}</li>`;
+  const linked = (x, ms) => { let o = '', i = 0; for (const [a, b, p] of ms) { if (st.playerView && S.docs.get(p)?.gm) continue; o += `${hit(x.slice(i, a))}<a class="wl" href="#d-${p}">${hit(x.slice(a, b))}</a>`; i = b; } return o + hit(x.slice(i)); };
+  return l.map(([t, x, on, ms]) => { let pre = ''; while (on && marks[m] && marks[m].t <= t) { pre += `<li class="mk">${esc(marks[m].n || 'Marked moment')}</li>`; m++; } return `${pre}<li data-t="${on ? t : ''}">${on ? `<button class="rl" data-act="hearAt" data-x="${id} ${t}">${clock(t)}</button>` : `<span class="rl">${clock(t)}</span>`}<p>${linked(x, ms)}</p></li>`; }).join('') || `<li class="mut">${f ? 'Nothing said matches that.' : 'No speech was found in this recording.'}</li>`;
+}
+export function scanned(id, near) { // what the rescan button shows
+  const n = new Map(), off = (S.docs.get(st.camp)?.unlinked || []).map(x => S.docs.get(x.id)).filter(d => d && !d.deleted); for (const [, , p] of said(id).flat()) n.set(p, (n.get(p) || 0) + 1);
+  const all = [...n.values()].reduce((a, b) => a + b, 0), times = k => k === 1 ? 'once' : k === 2 ? 'twice' : `${k} times`;
+  return `<p>${all ? `<b>${all} link${all > 1 ? 's' : ''} to ${n.size} page${n.size > 1 ? 's' : ''}.</b> ` : 'No names of your pages were found in this transcript yet. '}Pages you add or rename later are picked up too.</p>
+  ${near.length ? `<h3>Possibly misheard</h3><ul class="rows">${near.map((x, i) => `<li class="cr"><span>“${esc(x.said)}”, ${times(x.n)}. Is this <b>${esc(x.name)}</b>?</span>${btn('nearFix', 'Yes, correct it', `${id} ${i}`)}</li>`).join('')}</ul>` : ''}
+  ${n.size ? `<h3>Linked pages</h3><ul class="rows">${[...n].sort((a, b) => b[1] - a[1]).map(([p, k]) => `<li class="cr"><a href="#d-${p}"><b>${esc(titleOf(S.docs.get(p)))}</b><span>${times(k)}</span></a>${btn('unlinkName', 'Don’t link', `${id} ${p}`)}</li>`).join('')}</ul>` : ''}
+  ${off.length ? `<h3>Never linked</h3><ul class="rows">${off.map(d => `<li class="cr"><a href="#d-${d.id}"><b>${esc(titleOf(d))}</b></a>${btn('linkName', 'Link again', `${id} ${d.id}`)}</li>`).join('')}</ul>` : ''}`;
 }
 function transcript(s) {
   const d = script(s.id), a = s.audio || [], left = unheard(s), here = left.filter(p => st.here.has(p.blob)), on = job.sess === s.id || (job.getting && st.local.hearNext === s.id), other = !on && (job.sess || job.getting), live = rec.on && rec.sess === s.id;
@@ -269,7 +290,7 @@ function transcript(s) {
   const go = on ? `<div class="hear"><p id="heard" role="status">${heard()}</p><div class="meter"><i id="heardb" style="width:${heardBar()}%"></i></div>${btn('hearStop', 'Stop')}</div>`
     : !left.length || live ? '' : !desk ? `<p class="mut">${d ? 'Part of this recording has no transcript yet. ' : ''}Transcripts are made in the Windows app and appear here after syncing.</p>` : !here.length ? '<p class="mut">Download the recording to this computer to transcribe it.</p>'
     : `<p>${d ? 'Part of this recording has no transcript yet.' : 'Turn this recording into text you can read, search and play from any line. It runs on this computer, so the audio stays private.'}${job.ready ? '' : ` The first time, it downloads an English speech model (${bytes(job.total)}). After that it works offline.`}</p>${other ? '<p class="mut">Another recording is being transcribed.</p>' : btn('hear', job.ready ? 'Transcribe' : 'Download and transcribe', s.id, 'go')}`;
-  return `<section class="script"><h2>Transcript</h2>${go}${d ? `<div class="tools"><input id="tq" type="search" data-live="tq" data-x="${s.id}" value="${esc(st.tq)}" placeholder="Search what was said" aria-label="Search the transcript" autocomplete="off"></div><ol id="script" tabindex="0" aria-label="Transcript">${scriptRows(s.id)}</ol><div class="acts">${btn('fixName', 'Correct a name', s.id)}${btn('copyScript', 'Copy', s.id)}${btn('saveScript', 'Save as text', s.id)}${btn('delScript', 'Delete transcript', s.id, 'bad')}</div>` : ''}</section>`;
+  return `<section class="script"><h2>Transcript</h2>${go}${d ? `<div class="tools"><input id="tq" type="search" data-live="tq" data-x="${s.id}" value="${esc(st.tq)}" placeholder="Search what was said" aria-label="Search the transcript" autocomplete="off"></div><ol id="script" tabindex="0" aria-label="Transcript">${scriptRows(s.id)}</ol><div class="acts">${st.playerView ? '' : btn('rescan', 'Rescan for links', s.id)}${btn('fixName', 'Correct a name', s.id)}${btn('copyScript', 'Copy', s.id)}${btn('saveScript', 'Save as text', s.id)}${btn('delScript', 'Delete transcript', s.id, 'bad')}</div>` : ''}</section>`;
 }
 
 // ---- maps

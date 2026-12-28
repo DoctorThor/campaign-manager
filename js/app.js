@@ -7,6 +7,7 @@ import { roll, d as die } from './dice.js';
 import * as Rec from './rec.js';
 import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
+import { misheard } from './mentions.js';
 import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
@@ -176,6 +177,8 @@ function pickRows() {
   $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x);
 }
 
+let near = []; // the misheard names last offered
+function correct(id, a, b) { const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); return Ear.refix(id, [one]); }
 const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).join('\n');
 // ---- actions
 const A = {
@@ -275,6 +278,10 @@ const A = {
   hearStop() { Ear.job.getting ? Ear.stopModel() : Ear.stop(); },
   hearAt(x) { const [s, t] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, +t - 300)); },
   fixName(id) { const l = S.docs.get(S.docs.get(id).camp)?.fixes || [], pick = getSelection().toString().trim().slice(0, 60); modal('Correct a name', `<form data-form="fixName" data-x="${id}"><div><div class="grid"><label class="fld"><span>The transcript says</span><input id="fxa" name="a" required maxlength="60" autocomplete="off" value="${esc(pick)}"></label><label class="fld"><span>It should say</span><input id="fxb" name="b" required maxlength="60" autocomplete="off" list="fxl"></label></div><datalist id="fxl">${['entry', 'pc'].flatMap(live).map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><p class="mut">Changes it everywhere in this transcript, and in every later one in this campaign.</p><button class="go">Correct</button></div></form>${l.length ? `<h3>Corrected from now on</h3><ul class="rows">${l.map(f => `<li class="cr"><span>${esc(f.a)} → <b>${esc(f.b)}</b></span><button class="x" data-act="rmFix" data-x="${id} ${f.id}" aria-label="Stop correcting ${esc(f.a)}">×</button></li>`).join('')}</ul>` : ''}`); $(pick ? '#fxb' : '#fxa').focus(); },
+  rescan(id) { near = misheard(Ear.lines(id).map(l => l[1]), V.names()); modal('Links in this transcript', V.scanned(id, near)); refresh(); },
+  nearFix(x) { const [id, i] = x.split(' '); correct(id, near[i].said, near[i].name); A.rescan(id); },
+  unlinkName(x) { const [id, p] = x.split(' '), c = S.docs.get(st.camp); S.patch(c.id, { unlinked: [...(c.unlinked || []).filter(y => y.id !== p), { id: p }] }); A.rescan(id); },
+  linkName(x) { const [id, p] = x.split(' '), c = S.docs.get(st.camp); S.patch(c.id, { unlinked: c.unlinked.filter(y => y.id !== p) }); A.rescan(id); },
   rmFix(x) { const [id, f] = x.split(' '), c = S.docs.get(S.docs.get(id).camp); S.patch(c.id, { fixes: c.fixes.filter(y => y.id !== f) }); A.fixName(id); },
   async copyScript(id) { await navigator.clipboard.writeText(scriptText(id)); toast('Transcript copied'); },
   saveScript(id) { save(`${fileName(titleOf(S.docs.get(id)))} transcript.txt`, new Blob([scriptText(id)], { type: 'text/plain' })); },
@@ -320,7 +327,7 @@ const FORM = {
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
   },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
-  fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); const n = Ear.refix(id, [one]); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
+  fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
