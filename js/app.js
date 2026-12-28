@@ -434,7 +434,7 @@ function desktop() {
 // ---- the Android app's theme, back button and updates
 function theme(k) { st.theme = k; document.documentElement.style.colorScheme = k === 'system' ? 'light dark' : k; frame(); }
 let framed = ''; function frame() { // the system bars take the colours beside them
-  if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && !$('#nav').hidden ? '#nav' : 'body')].join(' ');
+  if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && $('#nav').offsetHeight ? '#nav' : 'body')].join(' ');
   if (k !== framed && !/rgba/.test(k)) { framed = k; phone.bars(...k.split(' ')); }
 }
 async function lookForUpdate(asked) { // Android asks before installing, so this only leads to the download
