@@ -13,9 +13,9 @@ const tap = async re => { const [x, y] = await until(re, () => see(re), 30000); 
 const press = x => sh(`input tap ${x} 977`); // the notification's buttons on this 1080 by 2400 screen: its running clock keeps uiautomator from ever reading the shade
 const site = http.createServer((q, r) => { const id = +q.url.slice(1); r.writeHead(id === 4100009 ? 403 : 200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: id === 4100009 ? null : hero(id) })); }).listen(0); await new Promise(r => site.once('listening', r));
 
-const [device] = await _android.devices(); let p;
-const start = async () => { await wait(2500); // so the previous copy's WebView is no longer listed
-  sh(`am start -W -n ${MAIN} -e ddb http://10.0.2.2:${site.address().port}/`); const v = await device.webView({ pkg: PKG }); p = await v.page(); p.setDefaultTimeout(20000); p.on('pageerror', e => errors.push(e.stack)); await p.waitForSelector('.map'); };
+let device, p;
+const start = async () => { // Playwright remembers a WebView by its process, which can outlive the page, so connect afresh each time
+  await device?.close(); await wait(2500); [device] = await _android.devices(); sh(`am start -W -n ${MAIN} -e ddb http://10.0.2.2:${site.address().port}/`); const v = await device.webView({ pkg: PKG }); p = await v.page(); p.setDefaultTimeout(20000); p.on('pageerror', e => errors.push(e.stack)); await p.waitForSelector('.map'); };
 const act = a => p.locator(`[data-act="${a}"]:visible`).first(), docs = k => p.evaluate(async k => (await import('./js/store.js')).list(k), k), goto = async h => { await p.evaluate(h => { location.hash = h; }, h); await wait(250); }, state = () => p.evaluate(() => JSON.parse(Native.state()));
 const recording = () => sh(`dumpsys activity services ${PKG}`).includes('isForeground=true');
 
