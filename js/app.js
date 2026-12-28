@@ -1,5 +1,6 @@
 import * as S from './store.js';
-import { R, TYPES, PLURAL, XP, CLASSES, loadRules, mod, slotsFor } from './rules.js';
+import { R, TYPES, PLURAL, XP, CLASSES, loadRules, addOwn, mod, slotsFor } from './rules.js';
+import { ONE, blank, toRule, fromRule } from './brew.js';
 import * as V from './views.js';
 import { esc } from './md.js';
 import { roll, d as die } from './dice.js';
@@ -18,7 +19,7 @@ if (desk) document.documentElement.classList.add('desktop');
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
 const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, options: V.options };
-const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map] };
+const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], brew: ['rules', V.brew] };
 
 function draw() {
   stale = false; route = location.hash.slice(1) || 'home';
@@ -33,19 +34,19 @@ function draw() {
   if (['graph', 'timeline'].includes(tab)) tab = 'world';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
-  const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
+  const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
   main.innerHTML = html;
   typed.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; });
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
-  if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); } }
+  if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
   pictures(); if (route === 'graph') graph();
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
-function refresh() { stale = true; queueMicrotask(tryDraw); }
+function refresh() { stale = true; setTimeout(tryDraw); } // after the keypress, so Tab has already moved on
 function tryDraw() {
   if (!stale || down) return; const a = document.activeElement;
   if (a && main.contains(a) && a.dataset.live !== undefined) return drawList();
@@ -59,7 +60,9 @@ addEventListener('hashchange', () => { flush(); st.local.pin = null; st.tq = sai
 function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
+const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
 S.onChange((id, why) => {
+  if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
@@ -76,7 +79,7 @@ function setField(el, why) {
   let v = el.value; if (t === 'n') v = v === '' ? null : +v;
   if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
   if (f === 'active') v = v === 'true';
-  if (f === 'title' && d.kind === 'entry') return rename(d, v, why);
+  if (f === 'title' && ['entry', 'brew'].includes(d.kind)) return rename(d, v, why);
   const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(); o = o[k] ??= {}; } o[ks[0]] = v;
   S.patch(doc, { [f.split('.')[0]]: copy[f.split('.')[0]] }, why);
 }
@@ -113,7 +116,7 @@ document.addEventListener('focusout', () => setTimeout(tryDraw, 60));
 let acList = [], acI = 0;
 function autolink(t) {
   const box = $('#ac'); if (!box) return; const m = t.value.slice(0, t.selectionStart).match(/\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
-  const q = m[1].toLowerCase(); acList = ['entry', 'pc', 'sess', 'map'].flatMap(live).map(titleOf).filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
+  const q = m[1].toLowerCase(); acList = [...new Set([...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf))].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
   if (m[1].trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[1].trim()); acI = 0; box.hidden = !acList.length; acShow();
 }
 const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
@@ -163,8 +166,8 @@ async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toas
 // ---- the search palette and pickers
 function palette(q) {
   q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
-  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l)).slice(0, 4).map(x => [t, x])) : [];
-  $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
+  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
+  $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}${x.hb ? ' <em>Yours</em>' : ''}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
 let pk = null;
 function picker(title, tab, act, x) { pk = { tab, act, x }; modal(title, `<div class="tools"><input id="pq" data-live="pk" type="search" placeholder="Search" aria-label="Search" autocomplete="off">${V.ruleFilter(tab, '')}</div><ul class="pick" id="pkr"></ul>`); pickRows(); }
@@ -239,7 +242,16 @@ const A = {
   rmC(x) { const [en, c] = x.split(' '), e = S.docs.get(en); if (e.turn === c && e.list.length > 1) A.turn(en + ' 1'); const e2 = S.docs.get(en), old = e2.list; S.patch(en, { list: old.filter(y => y.id !== c) }); toast('Removed', 'Undo', () => S.patch(en, { list: old })); },
   // rules
   rtab(k) { st.rules = { tab: k, q: '', f: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
-  rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r)); },
+  rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
+  // homebrew: kept outside any one campaign, so it can be used in all of them
+  brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && document.activeElement !== e) { e.focus(); e.select(); } }, 60); },
+  brewNew: tab => A.brewMake({ tab, title: '', ...blank(tab) }),
+  brewCopy(x) { const [tab, i] = x.split(' '), r = R[tab].find(y => y.i === i); if (!r) return; if (!r.hb) return A.brewMake({ tab, ...fromRule(tab, r, sid) }); const { id, created, updated, conflicts, ...d } = structuredClone(S.docs.get(r.hb)); A.brewMake({ ...d, title: titleOf(d) + ' (copy)' }); },
+  brewEdit(id) { st.edit = id; go('d-' + id); },
+  brewClass(x) { const [id, c] = x.split(' '), l = S.docs.get(id).cl || []; S.patch(id, { cl: l.includes(c) ? l.filter(y => y !== c) : [...l, c].sort() }); },
+  brewAdd(x, _, y = {}) { const [id, k] = x.split(' '), l = [...(S.docs.get(id)[k] || []), { id: sid(), n: '', d: '', ...y }]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
+  brewAttack(x) { A.brewAdd(x, null, { d: 'Melee Attack Roll: +5, reach 5 ft. Hit: 7 (1d8 + 3) Slashing damage.' }); },
+  brewRm(x) { const [id, k, i] = x.split(' '), old = S.docs.get(id)[k]; S.patch(id, { [k]: old.filter(y => y.id !== i) }); toast('Removed', 'Undo', () => S.patch(id, { [k]: old })); },
   monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
   // sessions
   newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
@@ -275,7 +287,7 @@ const A = {
   async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
   zoom(x) { const [id, n] = x.split(' '), b = $('#mscroll'), o = st.local['z' + id] || 100, z = Math.max(100, Math.min(600, o + +n)), cx = (b.scrollLeft + b.clientWidth / 2) / o, cy = (b.scrollTop + b.clientHeight / 2) / o; st.local['z' + id] = z; $('.msheet').style.width = z + '%'; b.scrollLeft = cx * z - b.clientWidth / 2; b.scrollTop = cy * z - b.clientHeight / 2; },
   pinMode(id) { st.local.pin = st.local.pin === id ? null : id; draw(); },
-  pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? V.md(d.body) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
+  pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? (d.kind === 'brew' ? V.brewView(d) : V.md(d.body)) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? d.kind === 'brew' ? V.brewView(d) : `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
   rmPin(x) { const [id, p] = x.split(' '), old = S.docs.get(id).pins; S.patch(id, { pins: old.filter(y => y.id !== p) }); dlg.close(); toast('Pin removed', 'Undo', () => S.patch(id, { pins: old })); },
   // options
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
@@ -412,7 +424,7 @@ let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here()
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
   try { await S.open(); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
-  await loadRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
+  await loadRules(); ownRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
   Sync.init(flush);
   if (desk) return desktop();

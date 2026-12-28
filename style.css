@@ -142,3 +142,11 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 .split{display:grid;gap:8px 34px}.split>div{min-width:0}.right{order:-1}.tabs [role=tab]{cursor:pointer}#panel .sec{border-top:0;padding-top:0}#panel h3.slot{font-size:19px;margin:14px 0 2px;min-height:38px;border-bottom:2px solid var(--line)}#panel .spl{padding:0;margin:0}.slot span{width:auto;margin-right:12px}
 @media(min-width:900px){.split{grid-template-columns:minmax(300px,2fr) 3fr}.right{order:0}.left .sk{columns:1}}
 .dot.vh::before{background:linear-gradient(90deg,var(--blue) 50%,transparent 50%)}
+
+/* homebrew */
+.pick em{font-size:13px;color:var(--red);font-style:normal;font-weight:600;margin-left:4px}
+.brew textarea{field-sizing:content;max-height:60vh}.brew .fld.wide,.brew .fld:has(.chips){margin:14px 0}.brew .grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr))}
+.bab{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px;margin:18px 0 26px}.bab>div{background:var(--wash);padding:8px;display:grid;gap:6px}.bab b{font-size:14px}.bab input{text-align:center}
+.bl{margin-bottom:14px}.bl .ln{margin-bottom:4px}.bl .ln input{font-weight:600}.brew .sec h2 .lk{font-size:15px}.brew .sec h2 .lk:first-of-type{margin-left:auto}
+.brewp{background:var(--wash);padding:16px 18px;margin-top:20px;overflow-wrap:break-word}.brewp .sab div{background:var(--bg)}.brewp .dice{background:var(--bg)}.brew1{max-width:760px}
+@media(min-width:1100px){.brew{display:grid;grid-template-columns:minmax(0,3fr) minmax(320px,2fr);gap:32px;align-items:start}.brewp{position:sticky;top:78px;margin:0;max-height:calc(100dvh - 100px);overflow:auto}.desktop .brewp{top:0;max-height:calc(100dvh - var(--bar) - 44px)}}
