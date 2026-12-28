@@ -197,6 +197,7 @@ const A = {
   newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
   edit(id) { st.edit = id; draw(); $(`#f-${id}-body, #f-${id}-notes`)?.focus({ preventScroll: true }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
+  fmtHelp() { modal('Formatting guide', V.guide()); },
   fmt(k) { const t = $('.ta textarea'), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
     if (['head', 'list', 'task'].includes(k)) { const p = { head: '## ', list: '- ', task: '- [ ] ' }[k], block = t.value.slice(ls, b).split('\n').map(l => p + l).join('\n'); v = t.value.slice(0, ls) + block + t.value.slice(b); c = ls + block.length; }
     else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }

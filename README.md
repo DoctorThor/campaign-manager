@@ -2,7 +2,7 @@
 
 A Windows program and an Android app for running and writing D&D campaigns. They work with no connection, record sessions on the device and sync with each other. Download them from [Releases](https://github.com/DoctorThor/campaign-manager/releases/latest).
 
-- **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, and secrets hidden in player view
+- **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, secrets hidden in player view, and a formatting guide in the editor
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative and hit points
 - **Sessions**: notes, audio recording with marked moments, and transcripts made on the computer itself
 - **Maps**: images with pins that open pages

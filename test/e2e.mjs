@@ -40,6 +40,11 @@ try {
     await act(a, 'edit').click(); const t = a.locator('.ta textarea'); await t.press('Control+End'); await t.type('\n\nSee [[Bram'); await a.waitForSelector('#ac button'); await shot(a, 'edit-laptop'); await t.press('Enter'); assert.match(await t.inputValue(), /See \[\[Bram Tolley\]\]$/);
     await a.locator('.head input').fill('Saltmere Harbour'); await act(a, 'doneEdit').click(); await wait(100); assert.ok((await docs(a, 'entry')).find(d => d.title === 'Oda Venn').fields.Home === '[[Saltmere Harbour]]'); assert.equal(await a.locator('h1').innerText(), 'Saltmere Harbour');
   });
+  await step('formatting guide keeps what is being written', async () => {
+    await act(a, 'edit').click(); const t = a.locator('.ta textarea'), was = await t.inputValue(); await t.press('Control+End'); await t.type(' More'); await act(a, 'fmtHelp').click(); await a.waitForSelector('.fg .secret'); assert.equal(await a.locator('.fg .task').count(), 2); await shot(a, 'guide-laptop');
+    await a.setViewportSize({ width: 390, height: 800 }); await shot(a, 'guide-phone'); assert.ok(await a.evaluate(() => { const d = document.querySelector('dialog'); return d.scrollWidth <= d.clientWidth; }), 'guide too wide'); await a.setViewportSize({ width: 1280, height: 800 });
+    await a.keyboard.press('Escape'); assert.equal(await t.inputValue(), was + ' More'); await act(a, 'doneEdit').click();
+  });
   await step('graph and timeline draw', async () => { await a.goto(URL_ + '#graph'); await wait(200); await shot(a, 'graph-laptop'); await a.goto(URL_ + '#timeline'); assert.equal(await a.locator('.tl li').count(), 2); });
   await step('works offline after a reload', async () => { await a.evaluate(() => navigator.serviceWorker.ready); await a.waitForFunction(() => navigator.serviceWorker.controller); await a.context().setOffline(true); await a.goto(URL_ + '#world'); await a.reload(); await a.waitForSelector('.pl'); await a.goto(URL_ + '#rules'); assert.ok(await a.locator('#rrows li').count() > 100); await a.locator('#rq').fill('owlbear'); await a.locator('#rrows button').first().click(); await a.waitForSelector('.stat'); await shot(a, 'rules-laptop'); });
   let sessUrl;
