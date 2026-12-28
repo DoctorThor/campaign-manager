@@ -63,3 +63,14 @@ test('homebrew becomes the same shape as the built-in rules', async () => {
   const bad = toRule({ id: 'q', tab: 'monsters', ac: '<b>', ab: 'zz', a: 'no' }); assert.equal(bad.ac, 10); assert.equal(bad.hp, 1); // a damaged file cannot break the screens
   for (const tab of ['monsters', 'spells', 'items', 'conditions']) assert.match(toRule({ id: 'q', tab, ...blank(tab) }).n, /^Unnamed/);
 });
+
+test('names said in a session are found', async () => {
+  const { lexicon, mentions, misheard } = await import('../js/mentions.js');
+  const lex = lexicon([{ id: 'sm', title: 'Saltmere' }, { id: 'eel', title: 'The Lantern Eel', alias: 'Eel House' }, { id: 'oda', title: 'Oda Venn', person: true }, { id: 'h', title: 'Hope' }, { id: 'm1', title: 'Mara Fen', person: true }, { id: 'm2', title: 'Mara Tolley', person: true }, { id: 'cap', title: 'Captain Bryn', person: true }, { id: 'x', title: '' }, { id: 'gob', title: 'Goblin', common: true }]);
+  const at = s => mentions(s, lex).map(([a, b, id]) => [s.slice(a, b), id]);
+  assert.deepEqual(at("Saltmere's harbor, then the lantern eel. Oda waits, and Oda Venn’s boat."), [['Saltmere', 'sm'], ['the lantern eel', 'eel'], ['Oda', 'oda'], ['Oda Venn', 'oda']]);
+  assert.deepEqual(at('I hope the captain meets Hope at a Lantern Eel or eel house'), [['Hope', 'h'], ['Lantern Eel', 'eel'], ['eel house', 'eel']]);
+  assert.deepEqual(at('two goblins and a goblin, all goblinoid'), [['goblins', 'gob'], ['goblin', 'gob']]);
+  assert.deepEqual(at('Mara said hello to Mara Tolley'), [['Mara Tolley', 'm2']]); // a shared first name is left alone
+  const l = misheard(['We sail to salt mirror tonight.', 'Salt mirror is quiet, and Saltmere is not.', 'I hope so. Better go.'], lex); assert.deepEqual(l, [{ said: 'salt mirror', name: 'Saltmere', id: 'sm', n: 2 }]);
+});
