@@ -5,12 +5,14 @@ on:
     tags: ['v*']
     paths-ignore: ['README.md']
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    continue-on-error: ${{ github.event.pull_request.draft == true }} # a draft is unfinished, so its failures send no email. Read the log for the result
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
