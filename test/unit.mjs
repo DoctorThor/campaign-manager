@@ -51,3 +51,15 @@ test('D&D Beyond: an update follows the player and keeps what was added here', (
   d = { ...d, ac: 19, hp: 5 }; assert.deepEqual(updates(d, x, true), {}); assert.deepEqual(updates(d, x), { hp: 34 }); // a corrected AC stays; hit points follow, except mid-fight
   const y = fromDdb(hero(4100001, { inventory: [], modifiers: {}, removedHitPoints: 0 })), u = updates(d, y); assert.equal(u.ac, 13); assert.equal(u.hp, 38); assert.deepEqual(u.inv.map(i => i.n), ['Brass key', 'Secret map']); assert.deepEqual(u.attacks, []);
 });
+test('homebrew becomes the same shape as the built-in rules', async () => {
+  const { toRule, fromRule, blank, average } = await import('../js/brew.js'), fs = await import('node:fs'), book = k => JSON.parse(fs.readFileSync(new URL(`../data/${k}.json`, import.meta.url)));
+  assert.equal(average('6d8 + 12'), 39); assert.equal(average('3d6'), 10); assert.equal(average('2d4 − 1'), 4); assert.equal(average('lots'), null); assert.equal(average(''), null);
+  let n = 0; const id = () => 'x' + n++;
+  for (const tab of ['monsters', 'spells', 'items', 'conditions']) for (const r of book(tab)) { // a copy reads the same as what it was copied from
+    const c = toRule({ id: 'q', tab, ...fromRule(tab, r, id) }); for (const k of Object.keys(r)) if (!['i', 'n', 'xp'].includes(k)) tab === 'items' && k === 'd' ? assert.equal(c.d.replace(/[*\s]/g, ''), r.d.replace(/[*\s]/g, '')) : assert.deepEqual(c[k], r[k], `${r.n} ${k}`);
+  }
+  const m = toRule({ id: 'q', tab: 'monsters', ...blank('monsters'), title: 'Bog Wyrm', cr: '0.5', hd: '4d10', sv: { dex: null, con: 5 }, a: [{ id: 'a', n: '', d: '' }, { id: 'b', n: 'Bite', d: 'x' }] });
+  assert.equal(m.hp, 22); assert.equal(m.xp, 100); assert.deepEqual(m.sv, { con: 5 }); assert.deepEqual(m.a, [['Bite', 'x']]); assert.equal(m.tr, undefined);
+  const bad = toRule({ id: 'q', tab: 'monsters', ac: '<b>', ab: 'zz', a: 'no' }); assert.equal(bad.ac, 10); assert.equal(bad.hp, 1); // a damaged file cannot break the screens
+  for (const tab of ['monsters', 'spells', 'items', 'conditions']) assert.match(toRule({ id: 'q', tab, ...blank(tab) }).n, /^Unnamed/);
+});

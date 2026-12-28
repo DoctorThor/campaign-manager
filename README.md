@@ -3,14 +3,14 @@
 A Windows program for running and writing D&D campaigns. It works with no connection and records sessions on the computer. Download it from [Releases](https://github.com/DoctorThor/campaign-manager/releases/latest).
 
 - **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, and secrets hidden in player view
-- **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), difficulty, initiative and hit points
+- **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative and hit points
 - **Sessions**: notes, audio recording with marked moments, and transcripts made on the computer itself
 - **Maps**: images with pins that open pages
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
 
 ## How it is put together
 
-The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/scribe.js` keeps transcripts, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
+The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/scribe.js` keeps transcripts, `js/brew.js` turns homebrew into the same shape as the built-in rules, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
 
 The same files also run as a web version on GitHub Pages, served from the root of `main`. **When you change any file, raise `VERSION` in `sw.js`**, or installed web copies will not pick the change up. New files also need adding to its list.
 
