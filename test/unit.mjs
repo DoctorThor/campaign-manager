@@ -32,7 +32,7 @@ test('zip round trip', async () => {
   const z = await zip([{ name: 'é.md', data: 'hello' }, { name: 'm/x', data: new Blob([new Uint8Array([1, 2, 3])]) }]), m = await unzip(z);
   assert.equal(await (await m.get('é.md')()).text(), 'hello'); assert.equal((await m.get('m/x')()).size, 3);
 });
-import { ddbId, fromDdb, updates } from '../js/ddb.js'; import { hero } from './ddb-sample.mjs';
+import { ddbId, fromDdb, updates } from '../js/ddb.js'; import { hero, oath } from './ddb-sample.mjs';
 test('D&D Beyond: links', () => {
   assert.deepEqual(['https://www.dndbeyond.com/characters/12345678/AbCdEf', 'dndbeyond.com/profile/Bob/characters/99999', ' 1234567 ', 'https://evil.test/characters/12345', 'hello', ''].map(ddbId), ['12345678', '99999', '1234567', null, null, null]);
 });
@@ -43,6 +43,7 @@ test('D&D Beyond: a character becomes a sheet', () => {
   assert.deepEqual(x.slots, { 1: { max: 4, used: 3 }, 2: { max: 2, used: 0 } }); assert.deepEqual(x.lists.attacks[0], { id: 'ddb-w2', n: 'Longbow, +1', b: '+11', d: '1d8+6' });
   assert.equal(x.lists.spells[0].i, 'hunters-mark'); assert.deepEqual([x.lists.res[0].max, x.lists.res[0].used], [3, 1]); assert.equal(s.gold, '1 pp, 52 gp, 4 sp'); assert.ok(!s.features.includes('Roving')); assert.deepEqual(x.mates, [{ id: '4100002', n: 'Pell' }, { id: '4100009', n: 'Hidden One' }]);
 });
+test('D&D Beyond: the aura is left to the switch on the sheet, other save bonuses are kept', () => { assert.deepEqual(fromDdb(oath()).sheet.saveB, {}); assert.equal(fromDdb(hero()).sheet.saveB.str, 1); });
 test('D&D Beyond: missing parts do not break a character', () => { const x = fromDdb({ id: 1, classes: [] }); assert.equal(x.sheet.name, 'Unnamed'); assert.ok(Number.isFinite(x.sheet.max) && Number.isFinite(x.sheet.ac)); });
 test('D&D Beyond: an update follows the player and keeps what was added here', () => {
   const x = fromDdb(hero()); let d = { id: 'p', notes: 'mine', conds: ['Prone'], inv: [{ id: 'a', n: 'Secret map', q: 1 }] }; d = { ...d, ...updates(d, x) };

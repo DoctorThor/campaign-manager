@@ -5,6 +5,7 @@ import { esc } from './md.js';
 import { roll, d as die } from './dice.js';
 import * as Rec from './rec.js';
 import * as Sync from './sync.js';
+import * as Ear from './scribe.js';
 import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
@@ -32,7 +33,7 @@ function draw() {
   if (['graph', 'timeline'].includes(tab)) tab = 'world';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
-  const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
+  const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
   main.innerHTML = html;
   typed.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; });
@@ -53,8 +54,9 @@ function tryDraw() {
 }
 addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
-addEventListener('hashchange', () => { flush(); st.local.pin = null; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
-function drawList() { stale = false; const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
+let said = ''; // a search that was found in a transcript opens it already filtered
+addEventListener('hashchange', () => { flush(); st.local.pin = null; st.tq = said; said = ''; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
 S.onChange((id, why) => {
@@ -90,6 +92,7 @@ function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null
 document.addEventListener('input', e => {
   const t = e.target, L = t.dataset.live;
   if (L === 'filter') { st.filter = t.value; return drawList(); } if (L === 'rq') { st.rules.q = t.value; return drawList(); }
+  if (L === 'tq') { st.tq = t.value; return drawList(); }
   if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows();
   if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); if (t.tagName === 'TEXTAREA') autolink(t); }
 });
@@ -99,6 +102,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
+  if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'audio') { await Sync.setOpt({ audio: t.checked }); return refresh(); }
 });
@@ -115,6 +119,7 @@ function autolink(t) {
 const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
 function acPick(i) { const t = $('.ta textarea'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
 addEventListener('keydown', e => {
+  const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
   const box = $('#ac');
   if (box && !box.hidden && e.target.tagName === 'TEXTAREA') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
@@ -157,9 +162,9 @@ async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toas
 
 // ---- the search palette and pickers
 function palette(q) {
-  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
+  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
   const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l)).slice(0, 4).map(x => [t, x])) : [];
-  $('#palr').innerHTML = hit.map(([d]) => `<li><a href="#d-${d.id}"><b>${esc(titleOf(d))}</b><small>${name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
+  $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
 let pk = null;
 function picker(title, tab, act, x) { pk = { tab, act, x }; modal(title, `<div class="tools"><input id="pq" data-live="pk" type="search" placeholder="Search" aria-label="Search" autocomplete="off">${V.ruleFilter(tab, '')}</div><ul class="pick" id="pkr"></ul>`); pickRows(); }
@@ -168,6 +173,7 @@ function pickRows() {
   $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x);
 }
 
+const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).join('\n');
 // ---- actions
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
@@ -195,20 +201,22 @@ const A = {
   del(id) {
     const d = S.docs.get(id); if (rec.on && (rec.sess === id || d.kind === 'camp')) return toast('Stop recording first.');
     if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
-    flush(); st.edit = null; S.remove(id); go(KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); go('d-' + id); });
+    const tr = d.kind === 'sess' && Ear.script(id); if (Ear.job.sess === id) Ear.stop();
+    flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
   },
   // party
   newPc() { const d = make('pc', { name: '', level: 1, ab: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hp: 10, max: 10, temp: 0, ac: 10, speed: 30, active: true, conds: [] }); st.open[d.id + 'ed'] = 1; go('d-' + d.id); setTimeout(() => $(`#f-${d.id}-name`)?.focus(), 50); },
   ddbAdd(id) { modal(id ? 'Follow a D&D Beyond character' : 'Add from D&D Beyond', `<form data-form="ddb" data-x="${id || ''}"><label class="fld"><span>${id ? 'Character link' : 'Character links, one on each line'}</span><textarea id="dl" name="l" rows="${id ? 2 : 5}" required placeholder="https://www.dndbeyond.com/characters/12345678"></textarea></label><p class="mut">Each player sets Character Privacy to Public on D&amp;D Beyond and sends you the link to their sheet. You paste it once. ${id ? 'What D&amp;D Beyond holds replaces what is on this sheet. Your notes and conditions stay.' : 'The app then updates the character each time it opens with a connection.'}</p><p class="err" id="derr"></p><button class="go">${id ? 'Follow' : 'Add'}</button></form>`); $('#dl').focus(); },
   ddbAll: () => ddbUpdate(true), ddbUnlink(id) { const { ddb, ddbWas } = S.docs.get(id); S.patch(id, { ddb: undefined, ddbWas: undefined }); toast('This sheet no longer follows D&D Beyond', 'Undo', () => S.patch(id, { ddb, ddbWas })); },
   async ddbMate(x) { const l = x.split(' '), bad = []; for (const id of l) { if (live('pc').some(d => d.ddb === id)) continue; const why = await ddbTake(id); if (why) bad.push(`${st.ddb.mates.find(m => m.id === id)?.n || 'Character'}: ${V.DDB_WHY[why]}`); } if (bad.length === 1) toast(bad[0]); else if (bad.length) modal('Some characters were not added', bad.map(t => `<p>${esc(t)}</p>`).join('')); },
+  pcTab(k) { flush(); st.tab = k; draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   togglePc(id) { flush(); st.open[id + 'ed'] = !st.open[id + 'ed']; draw(); }, openSec(k) { flush(); st.open[k] = !st.open[k]; draw(); },
   classSetup(id) { const d = S.docs.get(id), c = CLASSES[d.cls]; if (!c) return toast('Choose a class first.'); const s = slotsFor(d.cls, d.level); S.patch(id, { saves: Object.fromEntries(c[2].split(' ').map(a => [a, 1])), slots: Object.fromEntries(Object.entries(s).map(([l, n]) => [l, { max: n, used: Math.min(n, d.slots?.[l]?.used || 0) }])) }); toast('Saves and spell slots set for ' + d.cls); },
   prof(x) { const [id, k, ...n] = x.split(' '), key = n.join(' '), d = S.docs.get(id), v = (Math.floor(d[k]?.[key] || 0) + 1) % (k === 'saves' ? 2 : 3); S.patch(id, { [k]: { ...d[k], [key]: v } }); },
   insp: id => S.patch(id, { insp: !S.docs.get(id).insp }),
   ds(x) { const [id, k, n] = x.split(' '), d = S.docs.get(id), v = +n; S.patch(id, { ds: { ...d.ds, [k]: d.ds?.[k] === v ? v - 1 : v } }); },
   slot(x) { const [id, l, i] = x.split(' '), s = S.docs.get(id).slots, left = s[l].max - (s[l].used || 0); S.patch(id, { slots: { ...s, [l]: { ...s[l], used: (s[l].used || 0) + (+i < left ? 1 : -1) } } }); },
-  addItem(x) { const [id, k] = x.split(' '), n = { id: sid(), n: '', ...(k === 'inv' ? { q: 1 } : k === 'res' ? { max: 1, used: 0 } : {}) }; if (k === 'attacks') st.open[id + 'att'] = 1; const l = [...(S.docs.get(id)[k] || []), n]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
+  addItem(x) { const [id, k] = x.split(' '), n = { id: sid(), n: '', ...(k === 'inv' ? { q: 1 } : k === 'res' ? { max: 1, used: 0 } : {}) }; if (k === 'attacks') st.open[id + 'att'] = 1; st.tab = k === 'inv' ? 'inv' : 'actions'; const l = [...(S.docs.get(id)[k] || []), n]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
   rmItem(x) { const [id, k, i] = x.split(' '), old = S.docs.get(id)[k]; S.patch(id, { [k]: old.filter(y => y.id !== i) }); toast('Removed', 'Undo', () => S.patch(id, { [k]: old })); },
   resUse(x) { const [id, r] = x.split(' '); S.patch(id, { res: S.docs.get(id).res.map(y => y.id === r ? { ...y, used: ((y.used || 0) + 1) % ((+y.max || 1) + 1) } : y) }); },
   hitDie(id) { const d = S.docs.get(id); if ((d.hd || 0) >= (d.level || 1)) return toast('No Hit Dice left.'); const m = mod(d.ab?.con), r = doRoll(`1d${CLASSES[d.cls]?.[0] || 8}${m < 0 ? '-' : '+'}${Math.abs(m)}`, `${d.name || 'Character'} Hit Die`); S.patch(id, { hd: (d.hd || 0) + 1, hp: Math.min(d.max, (d.hp || 0) + Math.max(1, r.total)) }); },
@@ -247,6 +255,19 @@ const A = {
   rate() { player.rate = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 }[player.rate]; player.el.playbackRate = player.rate; draw(); },
   async recOpts() { const o = await S.getKV('mic') || {}, l = (await navigator.mediaDevices?.enumerateDevices?.() || []).filter(d => d.kind === 'audioinput' && d.deviceId); modal('Microphone', `<form data-form="mic" class="grid"><label class="fld"><span>Microphone</span><select name="mic" id="mmic"><option value="">Device default</option>${l.map((d, i) => `<option value="${esc(d.deviceId)}"${o.mic === d.deviceId ? ' selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}</option>`).join('')}</select></label><label class="fld"><span>Quality</span><select name="bits" id="mbits">${[[24000, 'Small, 11 MB an hour'], [32000, 'Standard, 14 MB an hour'], [64000, 'High, 29 MB an hour']].map(([v, t]) => `<option value="${v}"${(o.bits || 32000) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="clean" id="mclean"${o.clean ? ' checked' : ''}> Reduce background noise. Leave this off if quiet players sound cut off</label><button class="go">Save</button></form>${l.some(d => d.label) ? '' : '<p class="mut">Names appear after you have recorded once.</p>'}`); },
   async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); },
+  async hear(id) {
+    if (rec.on) return toast('Transcription waits until recording stops.'); let why;
+    if (!Ear.job.ready) { st.local.hearNext = id; why = await Ear.getModel(); st.local.hearNext = null; if (why) { refresh(); return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`); } }
+    try { why = await Ear.run(id, st.here); if (!why) toast('The transcript is ready', 'Read it', () => go('d-' + id)); Sync.schedule(1000); } catch (e) { modal('The recording was not transcribed', `<p>${e.name === 'EncodingError' ? 'The app could not read this audio file.' : e.name === 'RangeError' || /memory|allocat/i.test(e.message) ? 'This audio file is too long to read in one go. Split it into files of about two hours and add those.' : esc(e.message)}</p><p>Anything already transcribed has been kept.</p>`); } refresh();
+  },
+  hearStop() { Ear.job.getting ? Ear.stopModel() : Ear.stop(); },
+  hearAt(x) { const [s, t] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, +t - 300)); },
+  fixName(id) { const l = S.docs.get(S.docs.get(id).camp)?.fixes || [], pick = getSelection().toString().trim().slice(0, 60); modal('Correct a name', `<form data-form="fixName" data-x="${id}"><div><div class="grid"><label class="fld"><span>The transcript says</span><input id="fxa" name="a" required maxlength="60" autocomplete="off" value="${esc(pick)}"></label><label class="fld"><span>It should say</span><input id="fxb" name="b" required maxlength="60" autocomplete="off" list="fxl"></label></div><datalist id="fxl">${['entry', 'pc'].flatMap(live).map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><p class="mut">Changes it everywhere in this transcript, and in every later one in this campaign.</p><button class="go">Correct</button></div></form>${l.length ? `<h3>Corrected from now on</h3><ul class="rows">${l.map(f => `<li class="cr"><span>${esc(f.a)} → <b>${esc(f.b)}</b></span><button class="x" data-act="rmFix" data-x="${id} ${f.id}" aria-label="Stop correcting ${esc(f.a)}">×</button></li>`).join('')}</ul>` : ''}`); $(pick ? '#fxb' : '#fxa').focus(); },
+  rmFix(x) { const [id, f] = x.split(' '), c = S.docs.get(S.docs.get(id).camp); S.patch(c.id, { fixes: c.fixes.filter(y => y.id !== f) }); A.fixName(id); },
+  async copyScript(id) { await navigator.clipboard.writeText(scriptText(id)); toast('Transcript copied'); },
+  saveScript(id) { save(`${fileName(titleOf(S.docs.get(id)))} transcript.txt`, new Blob([scriptText(id)], { type: 'text/plain' })); },
+  delScript(id) { const d = Ear.script(id); S.remove(d.id); toast('Transcript deleted', 'Undo', () => S.put(d)); },
+  async dropModel() { await Ear.dropModel(); toast('Speech model removed'); },
   async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
   async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.idbGet('blobs', p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
   async delAudio(id) { if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true); await here(); toast('Recording deleted'); refresh(); },
@@ -265,7 +286,7 @@ const A = {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()); let n = 0; const ok = x => /^[a-z0-9]{4,40}$/.test(x);
       const type = new Map(data.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.idbKeys('blobs'));
       for (const [name, get] of z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
-      for (const d of data.docs) if (ok(d.id) && ['camp', ...Object.keys(KIND)].includes(d.kind)) { const cur = S.docs.get(d.id); if (!cur || cur.deleted || cur.updated < d.updated) { S.put(d); n++; } }
+      for (const d of data.docs) if (ok(d.id) && ['camp', 'script', ...Object.keys(KIND)].includes(d.kind)) { const cur = S.docs.get(d.id); if (!cur || cur.deleted || cur.updated < d.updated) { S.put(d); n++; } }
       if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); await here(); toast(n ? `Restored ${n} items` : 'Everything in that backup is already here'); go('home');
     } catch (e) { toast(e.message || 'That backup could not be read.'); }
   },
@@ -287,6 +308,7 @@ const FORM = {
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
   },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
+  fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); const n = Ear.refix(id, [one]); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
@@ -295,7 +317,7 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac')) 
 document.addEventListener('click', e => {
   const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
   const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
-  if (e.target.closest('dialog a[href^="#"]')) dlg.close();
+  const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
 });
 function addPin(sh, e) {
   const r = sh.getBoundingClientRect(), id = sh.dataset.map, at = { x: +(100 * (e.clientX - r.left) / r.width).toFixed(2), y: +(100 * (e.clientY - r.top) / r.height).toFixed(2) }; st.local.pin = null;
@@ -330,6 +352,11 @@ let barKey = ''; Rec.onRec(() => {
   if (k !== barKey) { if (!!barKey !== rec.on) desk?.recording(rec.on); barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
 });
 player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
+player.el.addEventListener('timeupdate', () => { // the line being heard
+  const c = $('#script'); if (!c || route !== 'd-' + player.sess) return; const t = Rec.position() + 50; let on = null; for (const e of c.children) if (e.dataset.t) { if (+e.dataset.t > t) break; on = e; }
+  const was = c.querySelector('.now'); if (was === on) return; was?.classList.remove('now'); on?.classList.add('now'); if (on && !player.el.paused && !c.matches(':hover,:focus-within')) c.scrollTop = on.offsetTop - c.clientHeight / 3;
+});
+Ear.onScribe(soft => { const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; });
 for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
 addEventListener('beforeunload', e => { flush(); if (rec.on && !desk) e.preventDefault(); });
 
@@ -357,7 +384,7 @@ async function ddbUpdate(asked) {
 async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); }
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
@@ -369,10 +396,10 @@ async function autoBackup() { // desktop only: a daily copy in Documents
 
 // ---- the desktop program's menus, shortcuts and closing
 function desktop() {
-  setInterval(autoBackup, 20 * 60e3);
+  setInterval(autoBackup, 20 * 60e3); Ear.init();
   ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); });
   desk.onCommand(async (c, x) => {
-    if (c === 'go') return go(x);
+    if (c === 'go') return go(x); if (c === 'scribe') return Ear.progress(x);
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return toast(`Version ${x} is ready`, 'Restart to update', () => rec.on ? toast('Stop recording first, then update.') : desk.update());

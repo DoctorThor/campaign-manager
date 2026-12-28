@@ -8,7 +8,7 @@ const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
 const desk = self.desktop; // the desktop program keeps the token in Windows' own encrypted storage
 const store = async () => { if (desk && cfg) { await desk.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (desk) await desk.setSecret(null); return S.setKV('sync', cfg); };
-const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map'];
+const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'script'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 async function api(path, o = {}) {

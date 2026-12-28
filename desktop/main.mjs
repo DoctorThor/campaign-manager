@@ -1,9 +1,9 @@
 // The desktop program: its own window, menus, shortcuts and update check around the same app files.
 import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
-import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
+import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import { scribe } from './scribe.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..'), HOME = 'app://campaign/', data = f => path.join(app.getPath('userData'), f), TEST = !app.isPackaged && process.env.CM_TEST;
 if (TEST) app.setPath('userData', TEST);
-let win, recording = false, quitting = false, awake = null;
+let win, recording = false, quitting = false, awake = null, dozing = null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -63,6 +63,12 @@ handle('ddb', async id => { // one shared D&D Beyond character; reads only, and 
     const j = await r.json().catch(() => null); if (r.ok && j?.data?.classes && String(j.data.id) === id) return { data: j.data };
     return { why: r.status === 403 || r.status === 401 ? 'private' : r.status === 404 ? 'missing' : r.status === 429 ? 'busy' : 'changed' };
   } catch { return { why: 'offline' }; }
+});
+let ear; const busy = new Set(), ears = () => ear ??= scribe({ dir: data('models'), url: TEST && process.env.CM_MODEL || undefined, tell: p => send('scribe', p) });
+handle('scribe', async (op, arg) => { // transcription; the computer stays awake until it is done
+  if (!['status', 'get', 'stop', 'hear', 'close', 'remove'].includes(op)) throw new Error('refused');
+  if (op === 'get' || op === 'hear') busy.add(op); if (op === 'close') busy.delete('hear'); if (busy.size && dozing === null) dozing = powerSaveBlocker.start('prevent-app-suspension');
+  try { return await ears()[op](arg); } finally { if (op === 'get') busy.delete('get'); if (!busy.size && dozing !== null) { powerSaveBlocker.stop(dozing); dozing = null; } }
 });
 handle('show-backups', async () => { await fs.mkdir(backups(), { recursive: true }); return shell.openPath(backups()); });
 handle('update', () => { if (!recording) { quitting = true; updater.autoUpdater.quitAndInstall(); } });
