@@ -1,8 +1,8 @@
 // Drives the real desktop program. SHOTS=dir saves screenshots. On Linux run it under xvfb-run.
-import { _electron } from 'playwright'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import http from 'node:http'; import { hero } from './ddb-sample.mjs';
+import { _electron } from 'playwright'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict'; import http from 'node:http'; import { hero, oath } from './ddb-sample.mjs';
 const root = path.resolve(import.meta.dirname, '..'), shots = process.env.SHOTS, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-')), errors = [], wait = ms => new Promise(r => setTimeout(r, ms));
 // Stands in for D&D Beyond
-const ddb = { hp: 9, mode: 'ok', hits: 0 }, site = http.createServer((q, r) => { ddb.hits++; const id = +q.url.slice(1); if (ddb.mode === 'down') return q.socket.destroy(); const code = id === 4100009 ? 403 : id === 4100008 ? 404 : 200; r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(code === 200 ? { success: true, data: hero(id, { removedHitPoints: ddb.hp, ...(id === 4100002 ? { name: 'Pell' } : {}) }) } : { success: false, data: null })); });
+const ddb = { hp: 9, mode: 'ok', hits: 0 }, site = http.createServer((q, r) => { ddb.hits++; const id = +q.url.slice(1); if (ddb.mode === 'down') return q.socket.destroy(); const code = id === 4100009 ? 403 : id === 4100008 ? 404 : 200; r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(code === 200 ? { success: true, data: id === 4100003 ? oath() : hero(id, { removedHitPoints: ddb.hp, ...(id === 4100002 ? { name: 'Pell' } : {}) }) } : { success: false, data: null })); });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 // Stands in for the speech model's download site when MODEL_DIR holds the files, and drops the line once
 const MODEL = process.env.MODEL_DIR; let dropped = 0, resumed = 0;
@@ -38,6 +38,15 @@ try {
   await step('opening the app updates them', async () => { await p.waitForFunction(async () => { const l = (await import('./js/store.js')).list('pc').filter(d => d.ddb); return l.length === 2 && l.every(d => d.hp === 23); }); assert.equal(ddb.hits, 2); });
   await quit(app); ddb.mode = 'down'; ({ app, p } = await launch());
   await step('with no connection the last copy stays', async () => { await goto(p, 'pcs'); await p.waitForSelector('.ddb .err'); const l = (await docs(p, 'pc')).filter(d => d.ddb); assert.ok(l.length === 2 && l.every(d => d.hp === 23)); await shot(p, 'desk-ddb-offline'); ddb.mode = 'ok'; ddb.hp = 0; await p.evaluate(() => dispatchEvent(new Event('online'))); await wait(700); assert.ok((await docs(p, 'pc')).filter(d => d.ddb).every(d => d.hp === 43)); assert.equal(await p.locator('.ddb .err').count(), 0); });
+  await step('sheet tabs, and the paladin aura on another sheet', async () => {
+    const dov = (await docs(p, 'pc')).find(d => d.name === 'Dov'), save = () => p.locator('.abs .rl').first().innerText(); await goto(p, 'd-' + dov.id); assert.equal(await p.locator('.aura').count(), 0); assert.equal(await save(), 'Save −1');
+    await goto(p, 'pcs'); await act(p, 'ddbAdd').click(); await p.fill('#dl', 'https://www.dndbeyond.com/characters/4100003'); await p.click('dialog .go'); await p.waitForFunction(async () => (await import('./js/store.js')).list('pc').some(d => d.name === 'Ser Ansel')); const ser = (await docs(p, 'pc')).find(d => d.name === 'Ser Ansel');
+    await goto(p, 'd-' + ser.id); assert.equal(await save(), 'Save +7'); await shot(p, 'desk-tab-actions'); // their own aura starts on
+    await goto(p, 'd-' + dov.id); await p.locator('[data-aura]').check(); await wait(150); assert.equal(await save(), 'Save +3'); await shot(p, 'desk-aura');
+    await p.evaluate(async id => (await import('./js/store.js')).patch(id, { conds: ['Stunned'] }), ser.id); await wait(150); assert.equal(await save(), 'Save −1'); assert.match(await p.locator('.aura').innerText(), /Off while Ser Ansel is stunned/); await p.evaluate(async id => (await import('./js/store.js')).patch(id, { conds: [] }), ser.id); await wait(150); assert.equal(await save(), 'Save +3');
+    const ils = (await docs(p, 'pc')).find(d => d.name.startsWith('Ils')); await goto(p, 'd-' + ils.id); assert.equal(await save(), 'Save +1'); // each sheet has its own switch
+    for (const [k, q] of [['spells', '.slot .pip'], ['inv', '[data-f=gold]'], ['features', '.s-features'], ['notes', '.s-notes']]) { await p.click('#tab-' + k); await p.waitForSelector('#panel ' + q); await shot(p, 'desk-tab-' + k); } await p.keyboard.press('ArrowRight'); await p.waitForSelector('#panel .s-att');
+  });
   if (process.platform === 'win32') await step('the sync token is stored encrypted', async () => { await p.evaluate(() => desktop.setSecret('tok-123')); assert.equal(await p.evaluate(() => desktop.getSecret()), 'tok-123'); assert.ok(!fs.readFileSync(path.join(dir, 'token.bin')).includes('tok-123')); });
   await quit(app);
   assert.deepEqual(errors, []); console.log('no page errors');

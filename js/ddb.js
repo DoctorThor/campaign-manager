@@ -19,6 +19,8 @@ export function fromDdb(c) {
     if (m.src === 'race' && noRace && m.type === 'bonus' && /-score$/.test(m.subType)) return false; // isGranted false only means the player picked it
     if (m.src === 'item') { const from = inv.filter(i => i.definition.id != null && i.definition.id === m.componentId); if (from.length && !from.some(worn)) return false; }
     if (m.src === 'class' && m.availableToMulticlass === false) { const cl = classes.find(x => owns(x, m.componentId)); if (cl && cl.isStartingClass === false) return false; }
+    // the paladin's aura is a switch on the sheet here, since it depends on who is standing near
+    if (m.type === 'bonus' && /saving-throws$/.test(m.subType) && m.src === 'class' && (m.statId === 6 || classes.some(x => [...arr(x.classFeatures), ...arr(x.subclassDefinition?.classFeatures)].some(f => (f.definition || f).id === m.componentId && m.componentId != null && /aura of protection/i.test((f.definition || f).name))))) return false;
     return true;
   });
   const custom = arr(c.characterValues).filter(v => v && v.value != null), cv = (types, id) => custom.filter(v => types.includes(v.typeId) && (id === undefined || String(v.valueId) === String(id)));

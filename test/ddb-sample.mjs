@@ -1,5 +1,8 @@
 // A made-up character in the shape D&D Beyond sends, for the tests.
 const bonus = (subType, value, x) => ({ type: 'bonus', subType, value, isGranted: true, ...x }), prof = (subType, x) => ({ type: 'proficiency', subType, isGranted: true, ...x });
+export const oath = (id = 4100003) => hero(id, { name: 'Ser Ansel', stats: [16, 10, 14, 8, 12, 18].map((value, i) => ({ id: i + 1, value })), overrideStats: [], feats: [], campaign: null, inventory: [], conditions: [], removedHitPoints: 0,
+  classes: [{ level: 6, isStartingClass: true, definition: { name: 'Paladin', spellCastingAbilityId: 6 }, classFeatures: [{ definition: { id: 5, name: 'Aura of Protection', requiredLevel: 6 } }] }],
+  modifiers: { class: [prof('wisdom-saving-throws'), prof('charisma-saving-throws'), bonus('saving-throws', null, { statId: 6, componentId: 5 })] } });
 export const hero = (id = 4100001, x = {}) => ({
   id, name: 'Maren Holt', inspiration: true, baseHitPoints: 28, bonusHitPoints: null, overrideHitPoints: null, removedHitPoints: 9, temporaryHitPoints: 3, currencies: { cp: 0, sp: 4, ep: 0, gp: 52, pp: 1 },
   race: { fullName: 'Wood Elf', weightSpeeds: { normal: { walk: 35 } }, racialTraits: [{ definition: { name: 'Fey Ancestry' } }] }, background: { definition: { name: 'Guide' } }, feats: [{ definition: { name: 'Alert' } }],

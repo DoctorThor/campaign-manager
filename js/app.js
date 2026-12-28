@@ -102,6 +102,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
+  if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'audio') { await Sync.setOpt({ audio: t.checked }); return refresh(); }
 });
@@ -118,6 +119,7 @@ function autolink(t) {
 const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
 function acPick(i) { const t = $('.ta textarea'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
 addEventListener('keydown', e => {
+  const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
   const box = $('#ac');
   if (box && !box.hidden && e.target.tagName === 'TEXTAREA') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
@@ -207,13 +209,14 @@ const A = {
   ddbAdd(id) { modal(id ? 'Follow a D&D Beyond character' : 'Add from D&D Beyond', `<form data-form="ddb" data-x="${id || ''}"><label class="fld"><span>${id ? 'Character link' : 'Character links, one on each line'}</span><textarea id="dl" name="l" rows="${id ? 2 : 5}" required placeholder="https://www.dndbeyond.com/characters/12345678"></textarea></label><p class="mut">Each player sets Character Privacy to Public on D&amp;D Beyond and sends you the link to their sheet. You paste it once. ${id ? 'What D&amp;D Beyond holds replaces what is on this sheet. Your notes and conditions stay.' : 'The app then updates the character each time it opens with a connection.'}</p><p class="err" id="derr"></p><button class="go">${id ? 'Follow' : 'Add'}</button></form>`); $('#dl').focus(); },
   ddbAll: () => ddbUpdate(true), ddbUnlink(id) { const { ddb, ddbWas } = S.docs.get(id); S.patch(id, { ddb: undefined, ddbWas: undefined }); toast('This sheet no longer follows D&D Beyond', 'Undo', () => S.patch(id, { ddb, ddbWas })); },
   async ddbMate(x) { const l = x.split(' '), bad = []; for (const id of l) { if (live('pc').some(d => d.ddb === id)) continue; const why = await ddbTake(id); if (why) bad.push(`${st.ddb.mates.find(m => m.id === id)?.n || 'Character'}: ${V.DDB_WHY[why]}`); } if (bad.length === 1) toast(bad[0]); else if (bad.length) modal('Some characters were not added', bad.map(t => `<p>${esc(t)}</p>`).join('')); },
+  pcTab(k) { flush(); st.tab = k; draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   togglePc(id) { flush(); st.open[id + 'ed'] = !st.open[id + 'ed']; draw(); }, openSec(k) { flush(); st.open[k] = !st.open[k]; draw(); },
   classSetup(id) { const d = S.docs.get(id), c = CLASSES[d.cls]; if (!c) return toast('Choose a class first.'); const s = slotsFor(d.cls, d.level); S.patch(id, { saves: Object.fromEntries(c[2].split(' ').map(a => [a, 1])), slots: Object.fromEntries(Object.entries(s).map(([l, n]) => [l, { max: n, used: Math.min(n, d.slots?.[l]?.used || 0) }])) }); toast('Saves and spell slots set for ' + d.cls); },
   prof(x) { const [id, k, ...n] = x.split(' '), key = n.join(' '), d = S.docs.get(id), v = (Math.floor(d[k]?.[key] || 0) + 1) % (k === 'saves' ? 2 : 3); S.patch(id, { [k]: { ...d[k], [key]: v } }); },
   insp: id => S.patch(id, { insp: !S.docs.get(id).insp }),
   ds(x) { const [id, k, n] = x.split(' '), d = S.docs.get(id), v = +n; S.patch(id, { ds: { ...d.ds, [k]: d.ds?.[k] === v ? v - 1 : v } }); },
   slot(x) { const [id, l, i] = x.split(' '), s = S.docs.get(id).slots, left = s[l].max - (s[l].used || 0); S.patch(id, { slots: { ...s, [l]: { ...s[l], used: (s[l].used || 0) + (+i < left ? 1 : -1) } } }); },
-  addItem(x) { const [id, k] = x.split(' '), n = { id: sid(), n: '', ...(k === 'inv' ? { q: 1 } : k === 'res' ? { max: 1, used: 0 } : {}) }; if (k === 'attacks') st.open[id + 'att'] = 1; const l = [...(S.docs.get(id)[k] || []), n]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
+  addItem(x) { const [id, k] = x.split(' '), n = { id: sid(), n: '', ...(k === 'inv' ? { q: 1 } : k === 'res' ? { max: 1, used: 0 } : {}) }; if (k === 'attacks') st.open[id + 'att'] = 1; st.tab = k === 'inv' ? 'inv' : 'actions'; const l = [...(S.docs.get(id)[k] || []), n]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
   rmItem(x) { const [id, k, i] = x.split(' '), old = S.docs.get(id)[k]; S.patch(id, { [k]: old.filter(y => y.id !== i) }); toast('Removed', 'Undo', () => S.patch(id, { [k]: old })); },
   resUse(x) { const [id, r] = x.split(' '); S.patch(id, { res: S.docs.get(id).res.map(y => y.id === r ? { ...y, used: ((y.used || 0) + 1) % ((+y.max || 1) + 1) } : y) }); },
   hitDie(id) { const d = S.docs.get(id); if ((d.hd || 0) >= (d.level || 1)) return toast('No Hit Dice left.'); const m = mod(d.ab?.con), r = doRoll(`1d${CLASSES[d.cls]?.[0] || 8}${m < 0 ? '-' : '+'}${Math.abs(m)}`, `${d.name || 'Character'} Hit Die`); S.patch(id, { hd: (d.hd || 0) + 1, hp: Math.min(d.max, (d.hp || 0) + Math.max(1, r.total)) }); },
