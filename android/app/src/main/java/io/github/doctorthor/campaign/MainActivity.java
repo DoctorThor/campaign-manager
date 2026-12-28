@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
 
     // ---- going back: close a dialog, then the previous page, then leave
 
+    @SuppressLint("GestureBackNavigation") // newer versions are answered in onCreate
     @Override public void onBackPressed() { back(); } // Android 12 and older
     private void back() {
         web.evaluateJavascript("self.goingBack ? goingBack() : 'leave'", r -> {
