@@ -1,0 +1,40 @@
+// No libraries: the screens come from the repository root and the rest is the Android platform itself.
+plugins { id 'com.android.application' version '9.5.3' }
+
+def root = file('../..')
+def pkg = new groovy.json.JsonSlurper().parse(new File(root, 'package.json'))
+def (major, minor, fix) = pkg.version.tokenize('.')*.toInteger()
+
+def web = tasks.register('web', Sync) { // the same files the web and Windows versions use
+  from(root) { include 'index.html', 'style.css', 'js/**', 'data/**', 'fonts/**', 'icons/**' }
+  into layout.buildDirectory.dir('web')
+}
+tasks.named('preBuild') { dependsOn web }
+
+android {
+  namespace = 'io.github.doctorthor.campaign'
+  compileSdk = 36
+  defaultConfig {
+    applicationId = 'io.github.doctorthor.campaign'
+    minSdk = 29
+    targetSdk = 36
+    versionName = pkg.version
+    versionCode = major * 10000 + minor * 100 + fix
+  }
+  buildFeatures { buildConfig = true }
+  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+  sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile] } }
+  signingConfigs {
+    // The key lives in the repository's Actions secrets. Updates only install over a copy signed with the same key.
+    if (System.getenv('ANDROID_KEYSTORE')) own {
+      storeFile = file(System.getenv('ANDROID_KEYSTORE'))
+      storePassword = 'campaign' // the file itself is the secret
+      keyAlias = 'campaign'
+      keyPassword = 'campaign'
+    }
+  }
+  buildTypes {
+    debug { applicationIdSuffix = '.test' }
+    release { signingConfig = signingConfigs.findByName('own') }
+  }
+}

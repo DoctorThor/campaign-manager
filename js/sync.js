@@ -2,12 +2,13 @@
 // picture or recording is media/<id>. The access token stays on this device.
 import * as S from './store.js';
 import { merge, same } from './merge.js';
+import { host } from './host.js';
 export const sync = { state: 'off', msg: '', at: 0, left: 0 };
 const subs = new Set(); export const onSync = f => subs.add(f);
 const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
-const desk = self.desktop; // the desktop program keeps the token in Windows' own encrypted storage
-const store = async () => { if (desk && cfg) { await desk.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (desk) await desk.setSecret(null); return S.setKV('sync', cfg); };
+// the Windows and Android apps keep the token in the system's own encrypted storage
+const store = async () => { if (host && cfg) { await host.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (host) await host.setSecret(null); return S.setKV('sync', cfg); };
 const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'script', 'brew'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -25,7 +26,7 @@ export async function gitSha(text) {
 }
 const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
 
-export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); if (desk && cfg) { cfg.token = await desk.getSecret(); if (!cfg.token) cfg = null; } media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
+export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); if (host && cfg) { cfg.token = await host.getSecret(); if (!cfg.token) cfg = null; } media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
 export const config = () => cfg;
 export async function connect(repo, token) {
   const old = cfg; cfg = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: token.trim(), audio: true };

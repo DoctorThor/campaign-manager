@@ -1,18 +1,20 @@
 // Session recorder. Audio is written to the device every few seconds and split into parts of
 // PART minutes, so a crash or flat battery loses seconds, not the session.
 import * as S from './store.js';
+import { phone } from './host.js';
 const PART = 10 * 60e3, SLICE = 4000;
 export const rec = { on: false, paused: false, sess: null, level: 0, warn: '' };
 const subs = new Set(); export const onRec = f => subs.add(f); const emit = () => subs.forEach(f => f());
 let stream, mr, seg, ctx, an, wake, base = 0, activeMs = 0, since = 0, freeLock, timer, opts, finishing = [];
 
-export const now = () => base + activeMs + (since ? Date.now() - since : 0); // ms on the session's own timeline
+export const now = () => phone ? phone.state().ms : base + activeMs + (since ? Date.now() - since : 0); // ms on the session's own timeline
 export const audioEnd = s => (s?.audio || []).reduce((a, p) => Math.max(a, p.t0 + p.dur), 0);
 const mime = () => ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
-export const supported = () => !!(navigator.mediaDevices?.getUserMedia && self.MediaRecorder);
+export const supported = () => !!phone || !!(navigator.mediaDevices?.getUserMedia && self.MediaRecorder);
 
 export async function start(sessId, o = {}) {
   if (rec.on) return; opts = o;
+  if (phone) { await phone.start({ sess: sessId, base: Math.round(audioEnd(S.docs.get(sessId))), mic: o.mic || '', bits: o.bits || 32000, clean: !!o.clean }); return follow(); }
   if (navigator.locks) { // one recording per device, and recovery never touches a live one
     const got = await new Promise(ok => navigator.locks.request('recording', { ifAvailable: true }, l => { ok(!!l); return l && new Promise(r => { freeLock = r; }); }));
     if (!got) throw new Error('Another tab or window is already recording.');
@@ -44,23 +46,46 @@ function part() {
 }
 async function assemble(r) {
   const chunks = await S.getChunks(r.id);
-  if (chunks.length && r.dur > 0) {
-    const ref = await S.saveBlob(new Blob(chunks, { type: r.type }), r.type, r.id), s = S.docs.get(r.sess);
+  if (chunks.length && r.dur > 0) await attach(r, new Blob(chunks, { type: r.type }));
+  await S.idbDel('recs', r.id); await S.dropChunks(r.id);
+}
+async function attach(r, blob) {
+    const ref = await S.saveBlob(blob, r.type, r.id), s = S.docs.get(r.sess);
     const p = { id: r.id, ...ref, t0: r.t0, dur: r.dur, at: r.at };
     if (s && !s.deleted) { if (!(s.audio || []).some(x => x.id === r.id)) S.patch(r.sess, { audio: [...(s.audio || []), p].sort((a, b) => a.t0 - b.t0) }); }
     else S.put({ kind: 'sess', camp: s?.camp || S.list('camp')[0]?.id, title: 'Recovered recording', date: localDate(new Date(r.at)), audio: [p] });
-  }
-  await S.idbDel('recs', r.id); await S.dropChunks(r.id);
 }
+
+// On Android a service of the app records, so it carries on with the screen off or the app closed.
+// It leaves finished parts and marked moments on the device, and they are taken in here.
+let seen = 0, taking = Promise.resolve();
+const take = () => { const p = taking.then(async () => {
+  const { parts, marks } = await phone.pending(); let cut = 0;
+  for (const r of parts.sort((a, b) => a.t0 - b.t0)) {
+    await attach({ ...r, type: 'audio/ogg' }, new Blob([await (await fetch('rec/' + r.id)).arrayBuffer()], { type: 'audio/ogg' }));
+    await S.idbGet('docs', r.sess); await phone.drop(r.id); if (!r.whole) cut++; // reading back waits until the session itself is stored
+  }
+  for (const m of marks) { const s = S.docs.get(m.sess); if (s && !s.deleted && !(s.marks || []).some(x => x.id === m.id)) S.patch(m.sess, { marks: [...(s.marks || []), { id: m.id, t: m.t, n: '' }] }); await S.idbGet('docs', m.sess); }
+  if (marks.length) await phone.dropMarks(marks.map(m => m.id)); return cut;
+}); taking = p.catch(() => {}); return p; };
+function follow() { // also picks up a recording that was started before the screens were last opened
+  const s = phone.state(); seen = s.seq; if (!s.on || rec.on) return; Object.assign(rec, { on: true, paused: s.paused, sess: s.sess, warn: s.warn, level: 0 }); clearInterval(timer); timer = setInterval(watch, 200); emit();
+}
+function watch() {
+  const s = phone.state(); Object.assign(rec, { paused: s.paused, level: s.level, warn: s.warn }); if (s.seq !== seen) { seen = s.seq; take().catch(() => {}); }
+  if (!s.on) return ended(); emit();
+}
+let ending = null; const ended = () => ending ||= (async () => { clearInterval(timer); await take().catch(() => {}); rec.on = false; rec.level = 0; rec.warn = phone.state().warn; emit(); ending = null; })();
+
 export const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function pause() {
-  if (!rec.on) return;
+  if (!rec.on) return; if (phone) return phone.pause(!rec.paused).then(watch);
   if (rec.paused) { mr.resume(); since = Date.now(); rec.paused = false; }
   else { mr.pause(); activeMs += Date.now() - since; since = 0; rec.paused = true; }
   emit();
 }
 export async function stop() {
-  if (!rec.on) return; if (mr.state !== 'inactive') mr.stop();
+  if (!rec.on) return; if (phone) { await phone.stop(); return ended(); } if (mr.state !== 'inactive') mr.stop();
   if (since) { activeMs += Date.now() - since; since = 0; }
   clearInterval(timer); rec.on = false; rec.level = 0;
   await Promise.all(finishing);
@@ -71,6 +96,7 @@ document.addEventListener('visibilitychange', () => { if (rec.on && document.vis
 
 // After a crash or a closed app: turn whatever was written into a normal recording.
 export async function recover() {
+  if (phone) { const n = await take(); follow(); return n; }
   const go = async lock => { if (lock === null) return 0; const l = await S.idbAll('recs'); for (const r of l) await assemble(r); return l.filter(r => r.dur > 0).length; };
   return navigator.locks ? navigator.locks.request('recording', { ifAvailable: true }, go) : go();
 }

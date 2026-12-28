@@ -104,7 +104,7 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 @media(max-width:699px){
   :root{--foot:calc(60px + env(safe-area-inset-bottom))}body:has(#nav[hidden]){--foot:0px}
   #nav{left:0;right:0;bottom:0;padding-bottom:env(safe-area-inset-bottom)}#nav a{flex:1;flex-direction:column;justify-content:center;font-size:13px;height:60px;gap:2px}#nav .n-maps,#nav .n-rules{display:none}
-  .sync span{display:none}.sync{width:30px;justify-content:center}.head>.go{flex:none}.lv{display:none}.hello form{flex-direction:column}
+  .sync span{display:none}.sync{width:30px;justify-content:center}.head>.go{flex:none}.lv,#bar a span{display:none}#bar{gap:6px}#bar a{flex:1 1 50px}#bar button{padding:8px 11px}.hello form{flex-direction:column}
   .cards,.cols{columns:1}
 }
 @media(min-width:700px){
