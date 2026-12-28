@@ -132,3 +132,6 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 .desktop body{height:100vh;overflow:hidden}.desktop main{height:100%;overflow-y:auto;max-width:none;padding:22px max(28px,calc((100% - 1240px)/2)) 40px}.desktop main:has(>.map){padding:0}.desktop .taping main,.desktop body.taping main{padding-bottom:90px}
 .desktop .side{top:0;max-height:calc(100dvh - var(--bar) - 40px)}.desktop .sticky{top:-22px}.desktop .map{margin:0;min-height:100%}.desktop #toast{left:calc(50% + var(--side)/2)}.desktop h1{font-size:34px}
 @media(max-width:959px){.desktop{--side:66px}.desktop #nav>a{justify-content:center;padding:11px 0}.desktop #nav span,.recent>*{display:none!important}.desktop #nav .rec{margin:0 9px;padding:0}.desktop .find kbd{display:none}}
+
+.ddb{margin:0 0 16px}.ddb p{margin:0 0 6px}
+#derr{white-space:pre-line;overflow-wrap:anywhere}#dlg form[data-form=ddb]{display:block}#dlg form[data-form=ddb] textarea{width:100%}

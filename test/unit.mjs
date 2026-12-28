@@ -32,3 +32,21 @@ test('zip round trip', async () => {
   const z = await zip([{ name: 'é.md', data: 'hello' }, { name: 'm/x', data: new Blob([new Uint8Array([1, 2, 3])]) }]), m = await unzip(z);
   assert.equal(await (await m.get('é.md')()).text(), 'hello'); assert.equal((await m.get('m/x')()).size, 3);
 });
+import { ddbId, fromDdb, updates } from '../js/ddb.js'; import { hero } from './ddb-sample.mjs';
+test('D&D Beyond: links', () => {
+  assert.deepEqual(['https://www.dndbeyond.com/characters/12345678/AbCdEf', 'dndbeyond.com/profile/Bob/characters/99999', ' 1234567 ', 'https://evil.test/characters/12345', 'hello', ''].map(ddbId), ['12345678', '99999', '1234567', null, null, null]);
+});
+test('D&D Beyond: a character becomes a sheet', () => {
+  const x = fromDdb(hero()), s = x.sheet;
+  assert.deepEqual(s.ab, { str: 8, dex: 20, con: 16, int: 10, wis: 14, cha: 13 }); assert.equal(s.max, 43); assert.equal(s.ac, 18); // 12 + 5 Dex (capped at 20) + 1 cloak, not the unattuned relic
+  assert.equal(s.initB, 3); assert.equal(s.speed, 35); assert.deepEqual(s.saves, { str: 1, dex: 1 }); assert.equal(s.saveB.wis, 1); assert.deepEqual(s.skills, { Perception: 1, Stealth: 2, Survival: 1 });
+  assert.deepEqual(x.slots, { 1: { max: 4, used: 3 }, 2: { max: 2, used: 0 } }); assert.deepEqual(x.lists.attacks[0], { id: 'ddb-w2', n: 'Longbow, +1', b: '+11', d: '1d8+6' });
+  assert.equal(x.lists.spells[0].i, 'hunters-mark'); assert.deepEqual([x.lists.res[0].max, x.lists.res[0].used], [3, 1]); assert.equal(s.gold, '1 pp, 52 gp, 4 sp'); assert.ok(!s.features.includes('Roving')); assert.deepEqual(x.mates, [{ id: '4100002', n: 'Pell' }, { id: '4100009', n: 'Hidden One' }]);
+});
+test('D&D Beyond: missing parts do not break a character', () => { const x = fromDdb({ id: 1, classes: [] }); assert.equal(x.sheet.name, 'Unnamed'); assert.ok(Number.isFinite(x.sheet.max) && Number.isFinite(x.sheet.ac)); });
+test('D&D Beyond: an update follows the player and keeps what was added here', () => {
+  const x = fromDdb(hero()); let d = { id: 'p', notes: 'mine', conds: ['Prone'], inv: [{ id: 'a', n: 'Secret map', q: 1 }] }; d = { ...d, ...updates(d, x) };
+  assert.equal(d.hp, 34); assert.equal(d.notes, 'mine'); assert.deepEqual(d.conds, ['Prone']); assert.ok(d.inv.some(i => i.n === 'Secret map')); assert.deepEqual(updates(d, x), {});
+  d = { ...d, ac: 19, hp: 5 }; assert.deepEqual(updates(d, x, true), {}); assert.deepEqual(updates(d, x), { hp: 34 }); // a corrected AC stays; hit points follow, except mid-fight
+  const y = fromDdb(hero(4100001, { inventory: [], modifiers: {}, removedHitPoints: 0 })), u = updates(d, y); assert.equal(u.ac, 13); assert.equal(u.hp, 38); assert.deepEqual(u.inv.map(i => i.n), ['Brass key', 'Secret map']); assert.deepEqual(u.attacks, []);
+});

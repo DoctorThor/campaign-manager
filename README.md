@@ -20,6 +20,10 @@ The same files also run as a web version on GitHub Pages, served from the root o
     npm run test:desktop  # drives the desktop program
     npm run test:web      # drives the web version
 
+## Characters from D&D Beyond
+
+In the Windows app, Party > Add from D&D Beyond takes links to characters whose privacy is set to Public. Each time the app opens with a connection it reads them again; without one, the last copy stays. It only reads. D&D Beyond has no documented public API, so this uses the address its own character sheet uses and may stop working if they change it. `js/ddb.js` turns that data into a sheet.
+
 ## Releasing
 
 Raise `version` in `package.json`, commit, then publish a GitHub release (or push a tag) with the matching name, such as `v1.0.1`. GitHub Actions tests it on Windows, builds the installer and adds it to the release about five minutes later. Installed copies update themselves.

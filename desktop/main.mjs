@@ -56,6 +56,14 @@ handle('backup', async bytes => { // one a day, the last 14 kept
   await fs.writeFile(path.join(dir, name + '.part'), Buffer.from(bytes)); await fs.rename(path.join(dir, name + '.part'), path.join(dir, name));
   for (const f of (await fs.readdir(dir)).filter(f => /^Campaign backup \d{4}-\d\d-\d\d\.zip$/.test(f)).sort().slice(0, -14)) await fs.rm(path.join(dir, f)); return path.join(dir, name);
 });
+handle('ddb', async id => { // one shared D&D Beyond character; reads only, and sends nothing about you
+  if (!/^\d{1,12}$/.test(id)) throw new Error('refused');
+  try {
+    const r = await net.fetch((TEST && process.env.CM_DDB || 'https://character-service.dndbeyond.com/character/v5/character/') + id, { credentials: 'omit', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+    const j = await r.json().catch(() => null); if (r.ok && j?.data?.classes && String(j.data.id) === id) return { data: j.data };
+    return { why: r.status === 403 || r.status === 401 ? 'private' : r.status === 404 ? 'missing' : r.status === 429 ? 'busy' : 'changed' };
+  } catch { return { why: 'offline' }; }
+});
 handle('show-backups', async () => { await fs.mkdir(backups(), { recursive: true }); return shell.openPath(backups()); });
 handle('update', () => { if (!recording) { quitting = true; updater.autoUpdater.quitAndInstall(); } });
 

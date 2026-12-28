@@ -7,6 +7,7 @@ import * as Rec from './rec.js';
 import * as Sync from './sync.js';
 import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
+import { ddbId, fromDdb, updates } from './ddb.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const { rec, player } = Rec, sid = S.uid, desk = self.desktop;
@@ -198,9 +199,12 @@ const A = {
   },
   // party
   newPc() { const d = make('pc', { name: '', level: 1, ab: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hp: 10, max: 10, temp: 0, ac: 10, speed: 30, active: true, conds: [] }); st.open[d.id + 'ed'] = 1; go('d-' + d.id); setTimeout(() => $(`#f-${d.id}-name`)?.focus(), 50); },
+  ddbAdd(id) { modal(id ? 'Follow a D&D Beyond character' : 'Add from D&D Beyond', `<form data-form="ddb" data-x="${id || ''}"><label class="fld"><span>${id ? 'Character link' : 'Character links, one on each line'}</span><textarea id="dl" name="l" rows="${id ? 2 : 5}" required placeholder="https://www.dndbeyond.com/characters/12345678"></textarea></label><p class="mut">Each player sets Character Privacy to Public on D&amp;D Beyond and sends you the link to their sheet. You paste it once. ${id ? 'What D&amp;D Beyond holds replaces what is on this sheet. Your notes and conditions stay.' : 'The app then updates the character each time it opens with a connection.'}</p><p class="err" id="derr"></p><button class="go">${id ? 'Follow' : 'Add'}</button></form>`); $('#dl').focus(); },
+  ddbAll: () => ddbUpdate(true), ddbUnlink(id) { const { ddb, ddbWas } = S.docs.get(id); S.patch(id, { ddb: undefined, ddbWas: undefined }); toast('This sheet no longer follows D&D Beyond', 'Undo', () => S.patch(id, { ddb, ddbWas })); },
+  async ddbMate(x) { const l = x.split(' '), bad = []; for (const id of l) { if (live('pc').some(d => d.ddb === id)) continue; const why = await ddbTake(id); if (why) bad.push(`${st.ddb.mates.find(m => m.id === id)?.n || 'Character'}: ${V.DDB_WHY[why]}`); } if (bad.length === 1) toast(bad[0]); else if (bad.length) modal('Some characters were not added', bad.map(t => `<p>${esc(t)}</p>`).join('')); },
   togglePc(id) { flush(); st.open[id + 'ed'] = !st.open[id + 'ed']; draw(); }, openSec(k) { flush(); st.open[k] = !st.open[k]; draw(); },
   classSetup(id) { const d = S.docs.get(id), c = CLASSES[d.cls]; if (!c) return toast('Choose a class first.'); const s = slotsFor(d.cls, d.level); S.patch(id, { saves: Object.fromEntries(c[2].split(' ').map(a => [a, 1])), slots: Object.fromEntries(Object.entries(s).map(([l, n]) => [l, { max: n, used: Math.min(n, d.slots?.[l]?.used || 0) }])) }); toast('Saves and spell slots set for ' + d.cls); },
-  prof(x) { const [id, k, ...n] = x.split(' '), key = n.join(' '), d = S.docs.get(id), v = ((d[k]?.[key] || 0) + 1) % (k === 'saves' ? 2 : 3); S.patch(id, { [k]: { ...d[k], [key]: v } }); },
+  prof(x) { const [id, k, ...n] = x.split(' '), key = n.join(' '), d = S.docs.get(id), v = (Math.floor(d[k]?.[key] || 0) + 1) % (k === 'saves' ? 2 : 3); S.patch(id, { [k]: { ...d[k], [key]: v } }); },
   insp: id => S.patch(id, { insp: !S.docs.get(id).insp }),
   ds(x) { const [id, k, n] = x.split(' '), d = S.docs.get(id), v = +n; S.patch(id, { ds: { ...d.ds, [k]: d.ds?.[k] === v ? v - 1 : v } }); },
   slot(x) { const [id, l, i] = x.split(' '), s = S.docs.get(id).slots, left = s[l].max - (s[l].used || 0); S.patch(id, { slots: { ...s, [l]: { ...s[l], used: (s[l].used || 0) + (+i < left ? 1 : -1) } } }); },
@@ -276,6 +280,12 @@ const FORM = {
   hp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const d = S.docs.get(x), o = hurt(d.hp || 0, d.max || 0, d.temp, k, n); f.n.value = ''; if (o.hp > 0) o.ds = {}; S.patch(x, o); },
   chp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const [en, c] = x.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), o = hurt(y.hp, y.max, y.src?.temp ?? y.temp, k, n); f.n.value = ''; y.pc ? S.patch(y.pc, o) : comb(en, c, o); if (y.src && k === 'dmg' && y.conds?.length === 0 && o.hp === 0) toast(`${y.n} is down`); },
   custom(f, en) { addFoes(en, [{ id: sid(), n: f.n.value.trim(), ac: +f.ac.value, hp: +f.hp.value || 1, max: +f.hp.value || 1, im: +f.im.value || 0, xp: 0, conds: [], ally: f.ally.checked }]); dlg.close(); },
+  async ddb(f, x) {
+    const lines = f.l.value.split(/[\n,]+|\s+(?=https?:)/).map(s => s.trim()).filter(Boolean), b = f.querySelector('.go'), left = [], errs = [], label = b.textContent; b.disabled = true; b.textContent = 'Reading D&D Beyond…'; let n = 0;
+    for (const s of x ? lines.slice(0, 1) : lines) { const id = ddbId(s), why = !id ? 'That is not a link to a D&D Beyond character.' : live('pc').some(d => d.ddb === id && d.id !== x) ? 'That character is already in the party.' : V.DDB_WHY[await ddbTake(id, x)]; if (why) { left.push(s); errs.push(`${s}: ${why}`); } else n++; }
+    if (n) toast(`${n} character${n > 1 ? 's' : ''} added from D&D Beyond`); if (!left.length) return dlg.open && f.isConnected && dlg.close();
+    if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
+  },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
@@ -323,6 +333,26 @@ player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#
 for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
 addEventListener('beforeunload', e => { flush(); if (rec.on && !desk) e.preventDefault(); });
 
+// ---- characters that follow D&D Beyond (desktop only: a web page may not read that site)
+const fighting = id => [...S.docs.values()].some(e => e.kind === 'enc' && !e.deleted && e.round > 0 && (e.list || []).some(c => c.pc === id));
+const mates = (x, camp) => { const m = new Map(st.ddb.mates.map(y => [y.id, y])); x.mates.forEach(y => m.set(y.id, { ...y, camp })); st.ddb.mates = [...m.values()]; };
+async function ddbTake(id, into) { // adds one character, or links a sheet already here; returns why it could not
+  const camp = st.camp, r = await desk.ddb(id); if (!r.data) return r.why; let x; try { x = fromDdb(r.data); } catch { return 'changed'; }
+  mates(x, camp); flush(); st.ddb.at = Date.now(); const d = into ? S.docs.get(into) : { kind: 'pc', camp, active: true, conds: [] }; if (!d || d.deleted) return;
+  const u = updates({ ...d, ddbWas: undefined }, x, into && fighting(into)); into ? S.patch(into, { ...u, ddb: id }) : S.put({ id: sid(), ...d, ...u, ddb: id }); delete st.ddb.bad[into]; refresh();
+}
+async function ddbUpdate(asked) {
+  const s = st.ddb, l = S.list('pc').filter(d => d.ddb && d.active !== false); if (s.busy || !l.length) return; if (asked && Date.now() - s.at < 10000) return toast('Just updated. Try again in a moment.'); s.busy = true; refresh(); let ok = 0; const bad = {};
+  for (const { id, ddb } of l) { // one at a time, to go easy on their site
+    const r = await desk.ddb(ddb).catch(() => ({ why: 'offline' })); let why = r.why;
+    if (r.data) try { const x = fromDdb(r.data); flush(); const d = S.docs.get(id); if (d && !d.deleted && d.ddb === ddb) { mates(x, d.camp); const u = updates(d, x, fighting(id)); if (Object.keys(u).length) S.patch(id, u); } ok++; } catch { why = 'changed'; }
+    if (why) bad[id] = why;
+    if (why === 'offline' || why === 'busy') { l.slice(l.findIndex(y => y.id === id)).forEach(y => { bad[y.id] = why; }); break; }
+  }
+  s.bad = bad; s.busy = false; if (ok) s.at = Date.now(); refresh();
+  const n = Object.keys(bad).length; if (asked || ok) toast(n ? `${ok} of ${l.length} characters updated. See Party for the rest` : `${ok} character${ok > 1 ? 's' : ''} updated from D&D Beyond`);
+}
+
 // ---- backups
 async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
@@ -340,6 +370,7 @@ async function autoBackup() { // desktop only: a daily copy in Documents
 // ---- the desktop program's menus, shortcuts and closing
 function desktop() {
   setInterval(autoBackup, 20 * 60e3);
+  ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); });
   desk.onCommand(async (c, x) => {
     if (c === 'go') return go(x);
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
