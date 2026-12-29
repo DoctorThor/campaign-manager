@@ -8,7 +8,7 @@ import { job, script, lines, waiting as unheard } from './scribe.js';
 import { lexicon, mentions } from './mentions.js';
 import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
-import { address, isShared, preview, notice, fieldsOf, shows, broken } from './public.js';
+import { address, apart, isShared, preview, notice, fieldsOf, shows, broken } from './public.js';
 import { desk, phone, host } from './host.js';
 import * as Far from './measure.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
@@ -170,11 +170,11 @@ const shareBtn = d => btn('share', isShared(d) ? 'Shared with players' : 'Share 
 const quote = l => l.map(n => `<li><b>${esc(n.name)}</b> ${esc(n.why)}</li>`).join('');
 export function shareBox(d) { // exactly what players would get, before they get it
   const on = isShared(d), p = d.kind === 'map' ? null : preview(d), n = notice(d, [...S.docs.values()].filter(x => x.camp === d.camp)), f = d.kind === 'map' ? [] : fieldsOf(d), bad = broken(d);
-  const pins = (d.pins || []).map(x => S.docs.get(x.to)).filter(isShared);
+  const pins = (d.pins || []).map(x => S.docs.get(x.to)).filter(isShared), far = apart(d, [...S.docs.values()].filter(x => x.camp === d.camp && x.id !== d.id && isShared(x)).sort(byTitle));
   return `<div class="share">${d.gm ? '<p>This page is hidden from players now. Sharing it also shows it in player view.</p>' : ''}
   ${f.length ? `<fieldset><legend>Details players can see</legend>${f.map(k => `<label class="chk"><input type="checkbox" id="sh-${esc(k.replace(/\W/g, '_'))}" data-show="${d.id}" data-k="${esc(k)}"${shows(d, k) ? ' checked' : ''}> ${esc(k)}</label>`).join('')}</fieldset>` : ''}
   ${d.img ? inp(d, 'alt', 'Describe the picture, for players who cannot see it', { ph: d.kind === 'map' ? 'A harbour town on the north shore' : 'A tall figure in a grey coat' }) : ''}
-  <h3>What players will see</h3><div class="seen"><h2>${esc(titleOf(d))}</h2>${picture(d.img, 'pic', titleOf(d))}${p?.fields.length ? `<dl>${p.fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}${p ? `<div class="md">${p.body || '<p class="mut">No text.</p>'}</div>` : `<p>${pins.length ? 'Pins: ' + pins.map(x => esc(titleOf(x))).join(', ') + '.' : 'No pins. A pin appears once the page it opens is shared.'} Anything drawn on the picture itself will show.</p>`}</div>
+  <h3>What players will see</h3><div class="seen"><h2>${esc(titleOf(d))}</h2>${picture(d.img, 'pic', titleOf(d))}${p?.fields.length ? `<dl>${p.fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}${p ? `<div class="md">${p.body || '<p class="mut">No text.</p>'}</div>` : `<p>${pins.length ? 'Pins: ' + pins.map(x => esc(titleOf(x))).join(', ') + '.' : 'No pins. A pin appears once the page it opens is shared.'} Anything drawn on the picture itself will show.${Far.ok(d.scale) ? ` Players can measure on it: the whole map is ${esc(Far.say(d.scale[0], d.scale[1]))} across.` : ''}</p>`}${far.length ? `<p>Distances to other shared places on ${far.map(([m]) => esc(titleOf(m))).join(' and ')}.</p>` : ''}</div>
   ${n.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these here:</p><ul>${quote(n)}</ul></div>` : ''}
   ${bad ? '<div class="conf"><p><b>This page cannot be shared yet.</b> It has a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p></div>' : ''}
   <div class="acts">${on ? btn('unshare', 'Stop sharing', d.id, 'bad') + btn('close', 'Done', '', 'go') : bad ? '' : btn('shareYes', 'Share this page', d.id, 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;

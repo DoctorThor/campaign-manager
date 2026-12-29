@@ -3,6 +3,7 @@
 import { esc, render, inline, plain, strip, links } from './md.js';
 import { TYPES, PLURAL } from './rules.js';
 import { lexicon, mentions } from './mentions.js';
+import * as Far from './measure.js';
 
 export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
 const NOTES = { npc: ['Wants', 'Voice and manner'], creature: ['AC', 'HP', 'Initiative bonus', 'CR'] }; // written for the GM, so off until turned on
@@ -18,6 +19,12 @@ const pic = (d, up = '../', cls = '') => d.img?.blob ? `<img${cls} src="${up}med
 
 // What one page says to players, without links: shown in the app before a page is shared
 export const preview = d => { const o = { player: true, dice: false, link: (t, a) => `<b>${esc(a || t)}</b>` }; return { fields: seen(d).map(([k, v]) => [k, inline(v, o)]), body: render(textOf(d), o) }; };
+
+// How far a page is from the shared places pinned beside it, map by map. `pages` holds shared pages only, so nothing else is ever counted
+export function apart(d, pages) {
+  const place = id => pages.some(x => x.id === id && (x.kind === 'map' || x.type === 'place'));
+  return pages.filter(m => m.kind === 'map' && m.img).map(m => [m, Far.from(d.id, m, place)]).filter(x => x[1].length);
+}
 
 // Things worth a second look: [{ name, why }]. `docs` is everything in the campaign
 export function notice(d, docs) {
@@ -75,10 +82,12 @@ export function build(docs, camp) {
     if (d.img?.blob) media.set(d.img.blob, { ref: d.img, max: d.kind === 'map' ? 3200 : 1400, page: d });
     const back = pages.filter(x => x !== d && (out.get(x).has(d) || pins(x).some(p => p.d === d))), ps = pins(d), f = seen(d), body = d.kind === 'map' ? '' : outline(render(textOf(d), o));
     const side = f.length || (d.img && d.kind === 'entry') ? `<aside class="info" aria-label="At a glance">${pic(d)}${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}</aside>` : '';
-    const map = d.kind === 'map' && d.img ? `<div class="map" tabindex="0" role="region" aria-label="${esc(titleOf(d))}, scrolls"><div class="sheet">${pic(d)}${ps.map(p => `<a class="pin" style="left:${p.x}%;top:${p.y}%" href="${p.d.id}.html">${esc(titleOf(p.d))}</a>`).join('')}</div></div><p><a href="../media/${d.img.blob}.webp">Open the map picture on its own</a></p>` : '';
+    const row = x => `<li><a href="${x.to}.html">${esc(titleOf(pages.find(p => p.id === x.to)))}</a> <span>${esc(Far.say(x.n, x.unit, 'en'))}</span></li>`; // always 'en', so that every device writes the same page
+    const near = apart(d, pages).map(([m, l]) => { const r = l.map(x => row({ ...x, unit: m.scale[1] })), n = r.length > 9 ? 8 : 9; return `<p class="mut">In a straight line on <a href="${m.id}.html">${esc(titleOf(m))}</a></p><ul class="list">${r.slice(0, n).join('')}</ul>${r.length > n ? `<details><summary>Show ${r.length - n} more</summary><ul class="list">${r.slice(n).join('')}</ul></details>` : ''}`; }).join('');
+    const map = d.kind === 'map' && d.img ? `<div class="map"${Far.ok(d.scale) ? ` data-wide="${+d.scale[0]}" data-unit="${esc(d.scale[1])}" data-tall="${+d.scale[2]}"` : ''} tabindex="0" role="region" aria-label="${esc(titleOf(d))}, scrolls"><div class="sheet">${pic(d)}${ps.map(p => `<a class="pin" style="left:${p.x}%;top:${p.y}%" href="${p.d.id}.html">${esc(titleOf(p.d))}</a>`).join('')}</div></div><p><a href="../media/${d.img.blob}.webp">Open the map picture on its own</a></p>` : '';
     files.set(`p/${d.id}.html`, shell(site, titleOf(d), `<article class="${side ? 'with' : ''}">
 <div class="title"><p class="kind">${kindOf(d)}</p><h1>${esc(titleOf(d))}</h1></div>
-${side}<div class="text">${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}</div>
+${side}<div class="text">${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}${near ? `<section class="far"><h2>Distances</h2>${near}</section>` : ''}</div>
 ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Mentioned in</h2><ul class="list">${back.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a> <span class="mut">${kindOf(x)}</span></li>`).join('')}</ul></section>` : ''}
 </article>`, '../'));
   }

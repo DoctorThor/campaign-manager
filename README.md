@@ -36,7 +36,7 @@ GitHub Actions builds it and tests it on an emulator (`.github/workflows/android
 
 ## The players' website
 
-World > Player website publishes the pages marked with "Share with players" as a small website in a public GitHub repository of its own, served by GitHub Pages. `js/public.js` builds it, starting from nothing and adding only shared pages, allowed fields and text outside GM only blocks. `js/publish.js` sends it, as one commit with no history, and refuses a repository that holds anything else. `js/site.css` and `js/site.js` are the website's own style and script. They sit directly in `js/` because the installed apps only serve files one folder deep. Anyone with the link can read it. `npm run test:site` publishes to a stand-in GitHub and opens the result.
+World > Player website publishes the pages marked with "Share with players" as a small website in a public GitHub repository of its own, served by GitHub Pages. `js/public.js` builds it, starting from nothing and adding only shared pages, allowed fields and text outside GM only blocks. `js/publish.js` sends it, as one commit with no history, and refuses a repository that holds anything else. `js/site.css` and `js/site.js` are the website's own style and script. It also gets `js/measure.js`, for measuring on maps that have a scale. Zoom, measuring and the full-screen map are made for fingers first, since most players read it on phones and tablets. Distances are written into the pages when they are built, and only between shared places on shared maps. These files sit directly in `js/` because the installed apps only serve files one folder deep. Anyone with the link can read it. `npm run test:site` publishes to a stand-in GitHub and opens the result.
 
 ## Characters from D&D Beyond
 
