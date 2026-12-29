@@ -1,5 +1,6 @@
-// The players' website works without this file. It adds the light and dark switch, the search, and the map tools.
+// The players' website works without this file. It adds the light and dark switch, the search, the map tools, and finding words in a transcript.
 (() => {
+  const flat = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
   const root = document.documentElement, KEY = 'encyclopedia-theme'; let t = null;
   try { t = localStorage.getItem(KEY); } catch {}
   root.dataset.theme = t === 'light' ? 'light' : 'dark';
@@ -7,23 +8,40 @@
     const b = document.createElement('button'), name = () => { b.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; };
     b.type = 'button'; b.className = 'theme'; name(); document.querySelector('header').append(b);
     b.onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; name(); try { localStorage.setItem(KEY, root.dataset.theme); } catch {} };
-    const m = document.querySelector('.map'); if (m) mapTools(m);
+    const m = document.querySelector('.map'); if (m) mapTools(m); const talk = document.querySelector('.talk'); if (talk) sift(talk);
     const form = document.querySelector('#find'); if (!form) return;
-    const q = form.querySelector('#q'), hits = document.querySelector('#hits'), all = document.querySelector('#all'), count = document.querySelector('#count'); let list = null, timer;
-    const flat = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
+    const q = form.querySelector('#q'), hits = document.querySelector('#hits'), all = document.querySelector('#all'), count = document.querySelector('#count'), more = document.querySelector('#more'), sess = [...document.querySelectorAll('#sessions a')], ask = document.createElement('button'); let list = null, talks = null, timer, turn = 0;
+    ask.type = 'button'; ask.textContent = `Also search what was said in ${sess.length === 1 ? 'the session' : `all ${sess.length} sessions`}`; ask.onclick = hear; more?.append(ask);
+    // Transcripts are long, so they are only fetched when asked for. Then each one adds its first matching line
+    async function hear() {
+      ask.disabled = true; try { talks = await Promise.all(sess.map(async a => { const r = await fetch(a.getAttribute('href')); if (!r.ok) throw new Error(r.status); return { a, l: [...new DOMParser().parseFromString(await r.text(), 'text/html').querySelectorAll('.talk p')].map(p => ({ x: p.textContent, b: flat(p.textContent) })) }; })); show(); }
+      catch { count.textContent = 'The sessions could not load. Check your connection and try again.'; } ask.disabled = false;
+    }
     async function show() {
-      const words = flat(q.value).split(/\s+/).filter(Boolean); hits.hidden = !words.length; all.hidden = !!words.length; if (!words.length) { count.textContent = ''; return; }
+      const words = flat(q.value).split(/\s+/).filter(Boolean); const now = ++turn; hits.hidden = !words.length; if (more) more.hidden = !words.length || !!talks; all.hidden = !!words.length; if (!words.length) { count.textContent = ''; return; }
       try { list ??= (await (await fetch('search.json')).json()).map(p => ({ ...p, a: flat(p.t), b: flat(p.x) })); } catch { hits.hidden = true; all.hidden = false; count.textContent = 'Search needs a connection. Every page is listed below.'; return; }
       const found = list.map(p => [p, words.every(w => p.a.includes(w)) ? (p.a.startsWith(words[0]) ? 0 : 1) : words.every(w => p.a.includes(w) || p.b.includes(w)) ? 2 : 9]).filter(x => x[1] < 9).sort((x, y) => x[1] - y[1]);
       hits.replaceChildren(...found.map(([p]) => {
         const li = document.createElement('li'), a = document.createElement('a'), k = document.createElement('span'), d = document.createElement('p'), i = Math.max(0, p.b.indexOf(words[0]) - 50);
         a.href = p.u; a.textContent = p.t; k.className = 'mut'; k.textContent = ' ' + p.k; d.textContent = p.x ? (i ? '…' : '') + p.x.slice(i, i + 150).trim() + (p.x.length > i + 150 ? '…' : '') : ''; li.append(a, k, d); return li;
       }));
+      if (now !== turn) return; const heard = [];
+      for (const { a: s, l } of talks || []) { const f = l.filter(x => words.every(w => x.b.includes(w))); if (!f.length) continue; const li = document.createElement('li'), a = document.createElement('a'), k = document.createElement('span'), d = document.createElement('p'); a.href = s.getAttribute('href') + '?find=' + encodeURIComponent(q.value.trim()); a.textContent = s.textContent; k.className = 'mut'; k.textContent = ` Said in ${f.length} ${f.length === 1 ? 'line' : 'lines'}`; d.textContent = f[0].x; li.append(a, k, d); heard.push(li); } hits.append(...heard);
+      const n = found.length + heard.length; if (talks) { count.textContent = n ? `${n} ${n === 1 ? 'result' : 'results'} found` : 'Nothing matches that.'; return; }
       count.textContent = found.length ? `${found.length} ${found.length === 1 ? 'page' : 'pages'} found` : 'No page matches that.';
     }
     q.oninput = () => { clearTimeout(timer); timer = setTimeout(show, 150); }; form.onsubmit = e => { e.preventDefault(); show(); };
     q.value = new URLSearchParams(location.search).get('q') || ''; if (q.value) show();
   });
+
+  // Finds words in a transcript. Choosing a time shows everything around that line again
+  function sift(talk) {
+    const box = document.createElement('div'), l = document.createElement('label'), q = document.createElement('input'), n = document.createElement('p'), rows = [...talk.children].map(li => ({ li, b: flat(li.querySelector('p').textContent) })); let timer;
+    q.type = 'search'; q.id = 'find-said'; q.autocomplete = 'off'; l.htmlFor = q.id; l.textContent = 'Find what was said'; n.setAttribute('role', 'status'); box.className = 'sift'; box.append(l, q, n); talk.before(box);
+    const run = () => { const w = flat(q.value).split(/\s+/).filter(Boolean); let k = 0; for (const r of rows) { r.li.hidden = !w.every(x => r.b.includes(x)); if (!r.li.hidden) k++; } n.textContent = w.length ? k ? `${k} ${k === 1 ? 'line' : 'lines'}. Choose a time to see what was said around it.` : 'Nobody said that.' : ''; };
+    q.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 150); }; talk.addEventListener('click', e => { if (e.target.closest('.at') && q.value) { q.value = ''; run(); } });
+    q.value = new URLSearchParams(location.search).get('find') || ''; if (q.value) run();
+  }
 
   // Zoom for every map, and measuring for those with a scale. Nothing a player draws is kept or sent anywhere
   function mapTools(map) {

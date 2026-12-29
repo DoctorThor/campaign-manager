@@ -8,6 +8,7 @@ import * as Rec from './rec.js';
 import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
 import { misheard } from './mentions.js';
+import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
@@ -62,7 +63,7 @@ addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
 function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
@@ -191,6 +192,17 @@ function pickRows() {
 let near = []; // the misheard names last offered
 function correct(id, a, b) { const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); return Ear.refix(id, [one]); }
 const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).join('\n');
+// ---- choosing lines of a transcript: st.local.cut is { id, sel: Set of "part place", last }
+const boxes = () => [...document.querySelectorAll('#script [data-cut]')];
+function choose(box, reach) { // with Shift, everything from the last one
+  const c = st.local.cut, l = boxes(), a = l.findIndex(b => b.dataset.cut === c.last), z = l.indexOf(box); if (reach && a >= 0) for (const b of l.slice(Math.min(a, z), Math.max(a, z) + 1)) b.checked = box.checked;
+  c.last = box.dataset.cut; chosen();
+}
+function chosen() { const c = st.local.cut; for (const b of boxes()) c.sel[b.checked ? 'add' : 'delete'](b.dataset.cut); $('#cutbar').innerHTML = V.cutBar(c.id); }
+function cutTo(id, how, words) {
+  const { sel } = st.local.cut, d = Ear.script(id), there = new Set(Ear.lines(id).map(l => `${l[3]} ${l[4]}`)), { fields, was } = mark(d, [...sel].filter(k => there.has(k)), how), n = was.length; sel.clear(); st.local.cut.last = null; if (!n) return draw();
+  S.patch(d.id, fields); draw(); $('#script')?.focus({ preventScroll: true }); toast(`${n} line${n > 1 ? 's' : ''} ${words}`, 'Undo', () => { const x = Ear.script(id); if (x) S.patch(x.id, unmark(x, was)); });
+}
 // ---- actions
 let ready = null; // what was checked and is waiting for a yes
 const A = {
@@ -219,6 +231,13 @@ const A = {
   share(id) { flush(); modal(titleOf(S.docs.get(id)), V.shareBox(S.docs.get(id))); },
   shareYes(id) { flush(); S.patch(id, { share: true, gm: false }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
   unshare(id) { flush(); S.patch(id, { share: false }); dlg.close(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
+  tell(id) { flush(); modal('Share this transcript', V.tellBox(S.docs.get(id))); },
+  tellYes(id) { const d = Ear.script(id); S.patch(d.id, { share: true, told: Object.fromEntries(Object.keys(d.parts).map(p => [p, 1])) }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
+  untell(id) { S.patch(Ear.script(id).id, { share: false, told: {} }); dlg.close(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
+  cutOn(id) { flush(); st.local.cut = { id, sel: new Set(), last: null }; if (dlg.open) dlg.close(); draw(); $('.script').scrollIntoView({ block: 'start' }); $('#script').focus({ preventScroll: true }); },
+  cutOff() { st.local.cut = null; draw(); }, cutNone() { st.local.cut.sel.clear(); draw(); },
+  cutFill() { const l = boxes(), on = l.filter(b => b.checked); for (const b of l.slice(l.indexOf(on[0]), l.indexOf(on.at(-1)) + 1)) b.checked = true; chosen(); },
+  cutGone: id => cutTo(id, GONE, 'deleted'), cutHide: id => cutTo(id, HID, 'hidden from players'), cutShow: id => cutTo(id, 0, 'shown to players'),
   async copySite(u) { await navigator.clipboard.writeText(u); toast('Link copied'); },
   siteOff() { flush(); const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, repo: '', at: 0 } }); },
   async pubCheck() {
@@ -377,6 +396,7 @@ document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac') |
 document.addEventListener('click', e => {
   const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
   const gs = e.target.closest('.msheet.gauging'); if (gs) return gaugeTap(e);
+  if (e.target.dataset?.cut) return choose(e.target, e.shiftKey);
   const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
   const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
 });
