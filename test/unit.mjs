@@ -38,6 +38,16 @@ test('the website holds only what is shared', () => {
   assert.equal(build([camp, e('x', 'note', 'X', { share: true, body: ':::gm\nhm\n:::' })], camp).stop.length, 1); assert.ok(!build([camp, e('x', 'note', '<img src=x>', { share: true, body: '<script>1</script>' })], camp).files.get('p/x.html').match(/<img|<script>1/));
   assert.equal(address('DoctorThor/Our-Game'), 'https://doctorthor.github.io/Our-Game/'); assert.equal(address('Me/me.github.io'), 'https://me.github.io/');
 });
+test('the website gives distances between shared places on shared maps only', () => {
+  const camp = { id: 'camp', kind: 'camp', name: 'C' }, e = (id, x) => ({ id, kind: 'entry', type: 'place', title: 'T' + id, camp: 'camp', body: '', share: true, ...x }), m = (id, x) => ({ id, kind: 'map', camp: 'camp', title: 'M' + id, share: true, img: { blob: 'pic' + id }, scale: [100, 'miles', 1], ...x });
+  const pins = [['a', 0, 0], ['b', 30, 40], ['hid', 1, 0], ['gone', 2, 0], ['gmonly', 3, 0], ['npc', 4, 0]].map(([to, x, y]) => ({ id: 'p' + to, to, x, y }));
+  const docs = [camp, e('a'), e('b'), e('hid', { share: false }), e('gone', { deleted: true }), e('gmonly', { gm: true }), e('npc', { type: 'npc' }), m('one', { pins }), m('two', { pins, share: false, scale: [777, 'SECRETUNIT', 1] }), m('three', { pins, scale: null }), m('four', { pins: [], scale: [9, '"><b>x', .5] })];
+  const f = build(docs, camp).files, all = [...f.values()].join('\n'), a = f.get('p/a.html'), far = a.slice(a.indexOf('class="far"'), a.indexOf('</section>', a.indexOf('class="far"')));
+  assert.equal(far.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(), 'class="far"> Distances In a straight line on Mone Tb 50 miles'); assert.match(f.get('p/npc.html'), /<span>4 miles/); // from a person's pin too, but never to one
+  assert.match(f.get('p/one.html'), /data-wide="100" data-unit="miles" data-tall="1"/); assert.ok(!f.get('p/three.html').includes('data-wide')); assert.ok(!f.get('p/four.html').includes('<b>x'));
+  for (const w of ['SECRETUNIT', '777', 'Thid', 'Tgone', 'Tgmonly', '"hid', 'Mtwo', 'two.html', '1 mile<', '2 miles', '3 miles']) assert.ok(!all.includes(w), w + ' got out');
+  const many = [camp, ...Array.from({ length: 13 }, (_, i) => e('n' + i)), m('big', { pins: Array.from({ length: 13 }, (_, i) => ({ id: 'q' + i, to: 'n' + i, x: i, y: 0 })) })], n0 = build(many, camp).files.get('p/n0.html'); assert.match(n0, /Show 4 more/); assert.equal(n0.match(/<span>\d+ miles?</g).length, 12);
+});
 test('markdown escapes, links and hides secrets', () => {
   assert.ok(!render('<img src=x onerror=1> [x](javascript:1)').match(/<img|<a/));
   assert.deepEqual(links('[[A|b]] and [[C]]'), ['A', 'C']);

@@ -6,8 +6,8 @@ export const ok = s => Array.isArray(s) && s[0] > 0 && s[2] > 0;
 const leg = (a, b, tall) => Math.hypot(b.x - a.x, (b.y - a.y) * tall) / 100; // as a share of the picture's width
 export const length = (pts, s) => pts.slice(1).reduce((n, p, i) => n + leg(pts[i], p, s[2]), 0) * s[0];
 export const scaleFrom = ([a, b], n, unit, tall) => [n / leg(a, b, tall), unit, tall];
-export function say(n, unit) {
-  const t = n.toLocaleString(undefined, { maximumFractionDigits: n >= 100 ? 0 : n >= 10 ? 1 : 2 });
+export function say(n, unit, lang) {
+  const t = n.toLocaleString(lang, { maximumFractionDigits: n >= 100 ? 0 : n >= 10 ? 1 : 2 });
   return `${t} ${(t === '1' && ONE[unit]) || unit}`;
 }
 // How far one page's pin is from the pins of others, nearest first. A page pinned twice counts from its nearest pin.

@@ -5,7 +5,7 @@ import * as Sync from './sync.js';
 import { address, build, isShared, MARK, notice, titleOf } from './public.js';
 
 const J = b => ({ method: 'POST', body: JSON.stringify(b) }), wait = ms => new Promise(r => setTimeout(r, ms));
-export const EXTRA = [['site.css', 'js/site.css'], ['site.js', 'js/site.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
+export const EXTRA = [['site.css', 'js/site.css'], ['site.js', 'js/site.js'], ['measure.js', 'js/measure.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
 // The website's own files come out of the app. In the installed apps that can fail, and then nothing may be sent
 export async function own(from) { const r = await fetch(from); if (!r.ok) throw new Error(`A part of the website is missing from this app (${from}), so nothing was published.`); return r.blob(); }
 export const cleanRepo = s => s.trim().replace(/^https:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
