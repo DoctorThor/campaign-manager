@@ -11,9 +11,10 @@ import { misheard } from './mentions.js';
 import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
+import { desk, phone, host } from './host.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
-const { rec, player } = Rec, sid = S.uid, desk = self.desktop;
+const { rec, player } = Rec, sid = S.uid;
 if (desk) document.documentElement.classList.add('desktop');
 
 // ---- routing and drawing
@@ -43,7 +44,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph();
+  pictures(); if (route === 'graph') graph(); frame();
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -108,6 +109,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
+  if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
   if (t.dataset.opt === 'audio') { await Sync.setOpt({ audio: t.checked }); return refresh(); }
 });
 addEventListener('pagehide', flush);
@@ -142,6 +144,7 @@ async function shrink(file, max) { // keep pictures small enough to sync
   const c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', .86));
 }
 async function save(name, blob) {
+  if (phone) return phone.save(name, blob).then(() => toast('Saved in Downloads, Campaign Manager'), () => toast('That file could not be saved. Check that this device has space.'));
   const f = new File([blob], name, { type: blob.type });
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
 }
@@ -194,6 +197,7 @@ const A = {
   newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
   edit(id) { st.edit = id; draw(); $(`#f-${id}-body, #f-${id}-notes`)?.focus({ preventScroll: true }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
+  fmtHelp() { modal('Formatting guide', V.guide()); },
   fmt(k) { const t = $('.ta textarea'), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
     if (['head', 'list', 'task'].includes(k)) { const p = { head: '## ', list: '- ', task: '- [ ] ' }[k], block = t.value.slice(ls, b).split('\n').map(l => p + l).join('\n'); v = t.value.slice(0, ls) + block + t.value.slice(b); c = ls + block.length; }
     else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }
@@ -258,7 +262,7 @@ const A = {
   monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
   // sessions
   newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
-  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
+  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); go('d-' + s); refresh(); },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = live('sess').find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
@@ -268,7 +272,7 @@ const A = {
   play(id) { if (rec.on) return toast('Playback waits until recording stops.'); if (player.sess === id && !player.el.paused) { player.el.pause(); return refresh(); } const p = player.sess === id ? Rec.position() : 0; playAt(id, p >= Rec.audioEnd(S.docs.get(id)) - 500 ? 0 : p); },
   skip(x) { const [id, n] = x.split(' '); if (!rec.on) playAt(id, Math.max(0, (player.sess === id ? Rec.position() : 0) + +n)); },
   rate() { player.rate = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 }[player.rate]; player.el.playbackRate = player.rate; draw(); },
-  async recOpts() { const o = await S.getKV('mic') || {}, l = (await navigator.mediaDevices?.enumerateDevices?.() || []).filter(d => d.kind === 'audioinput' && d.deviceId); modal('Microphone', `<form data-form="mic" class="grid"><label class="fld"><span>Microphone</span><select name="mic" id="mmic"><option value="">Device default</option>${l.map((d, i) => `<option value="${esc(d.deviceId)}"${o.mic === d.deviceId ? ' selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}</option>`).join('')}</select></label><label class="fld"><span>Quality</span><select name="bits" id="mbits">${[[24000, 'Small, 11 MB an hour'], [32000, 'Standard, 14 MB an hour'], [64000, 'High, 29 MB an hour']].map(([v, t]) => `<option value="${v}"${(o.bits || 32000) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="clean" id="mclean"${o.clean ? ' checked' : ''}> Reduce background noise. Leave this off if quiet players sound cut off</label><button class="go">Save</button></form>${l.some(d => d.label) ? '' : '<p class="mut">Names appear after you have recorded once.</p>'}`); },
+  async recOpts() { const o = await S.getKV('mic') || {}, l = phone ? await phone.mics() : (await navigator.mediaDevices?.enumerateDevices?.() || []).filter(d => d.kind === 'audioinput' && d.deviceId); modal('Microphone', `<form data-form="mic" class="grid"><label class="fld"><span>Microphone</span><select name="mic" id="mmic"><option value="">Device default</option>${l.map((d, i) => `<option value="${esc(d.deviceId)}"${o.mic === d.deviceId ? ' selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}</option>`).join('')}</select></label><label class="fld"><span>Quality</span><select name="bits" id="mbits">${[[24000, 'Small, 11 MB an hour'], [32000, 'Standard, 14 MB an hour'], [64000, 'High, 29 MB an hour']].map(([v, t]) => `<option value="${v}"${(o.bits || 32000) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="clean" id="mclean"${o.clean ? ' checked' : ''}> Reduce background noise. Leave this off if quiet players sound cut off</label><button class="go">Save</button></form>${l.some(d => d.label) ? '' : '<p class="mut">Names appear after you have recorded once.</p>'}`); },
   async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); },
   async hear(id) {
     if (rec.on) return toast('Transcription waits until recording stops.'); let why;
@@ -299,7 +303,8 @@ const A = {
   // options
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
-  async backup(k = 'all') { toast('Packing your backup…'); save(`Campaign backup ${Rec.localDate()}.zip`, await pack(k)); if (!desk) toast('Backup saved'); },
+  async backup(k = 'all') { toast('Packing your backup…'); save(`Campaign backup ${Rec.localDate()}.zip`, await pack(k)); if (!host) toast('Backup saved'); },
+  appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true),
   async restore() {
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()); let n = 0; const ok = x => /^[a-z0-9]{4,40}$/.test(x);
@@ -368,7 +373,7 @@ function graph() {
 // ---- recording bar and playback clock
 let barKey = ''; Rec.onRec(() => {
   const b = $('#bar'), k = rec.on ? `${rec.paused}${rec.warn}${rec.sess}` : ''; b.hidden = !rec.on; document.body.classList.toggle('taping', rec.on);
-  if (k !== barKey) { if (!!barKey !== rec.on) desk?.recording(rec.on); barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
+  if (k !== barKey) { if (!!barKey !== rec.on) { desk?.recording(rec.on); if (!rec.on && phone) { if (rec.warn) toast(rec.warn); here().then(refresh); } } barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
 });
 player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
 player.el.addEventListener('timeupdate', () => { // the line being heard
@@ -377,20 +382,20 @@ player.el.addEventListener('timeupdate', () => { // the line being heard
 });
 Ear.onScribe(soft => { const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; });
 for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
-addEventListener('beforeunload', e => { flush(); if (rec.on && !desk) e.preventDefault(); });
+addEventListener('beforeunload', e => { flush(); if (rec.on && !host) e.preventDefault(); });
 
-// ---- characters that follow D&D Beyond (desktop only: a web page may not read that site)
+// ---- characters that follow D&D Beyond (not on the web: a page may not read that site)
 const fighting = id => [...S.docs.values()].some(e => e.kind === 'enc' && !e.deleted && e.round > 0 && (e.list || []).some(c => c.pc === id));
 const mates = (x, camp) => { const m = new Map(st.ddb.mates.map(y => [y.id, y])); x.mates.forEach(y => m.set(y.id, { ...y, camp })); st.ddb.mates = [...m.values()]; };
 async function ddbTake(id, into) { // adds one character, or links a sheet already here; returns why it could not
-  const camp = st.camp, r = await desk.ddb(id); if (!r.data) return r.why; let x; try { x = fromDdb(r.data); } catch { return 'changed'; }
+  const camp = st.camp, r = await host.ddb(id); if (!r.data) return r.why; let x; try { x = fromDdb(r.data); } catch { return 'changed'; }
   mates(x, camp); flush(); st.ddb.at = Date.now(); const d = into ? S.docs.get(into) : { kind: 'pc', camp, active: true, conds: [] }; if (!d || d.deleted) return;
   const u = updates({ ...d, ddbWas: undefined }, x, into && fighting(into)); into ? S.patch(into, { ...u, ddb: id }) : S.put({ id: sid(), ...d, ...u, ddb: id }); delete st.ddb.bad[into]; refresh();
 }
 async function ddbUpdate(asked) {
   const s = st.ddb, l = S.list('pc').filter(d => d.ddb && d.active !== false); if (s.busy || !l.length) return; if (asked && Date.now() - s.at < 10000) return toast('Just updated. Try again in a moment.'); s.busy = true; refresh(); let ok = 0; const bad = {};
   for (const { id, ddb } of l) { // one at a time, to go easy on their site
-    const r = await desk.ddb(ddb).catch(() => ({ why: 'offline' })); let why = r.why;
+    const r = await host.ddb(ddb).catch(() => ({ why: 'offline' })); let why = r.why;
     if (r.data) try { const x = fromDdb(r.data); flush(); const d = S.docs.get(id); if (d && !d.deleted && d.ddb === ddb) { mates(x, d.camp); const u = updates(d, x, fighting(id)); if (Object.keys(u).length) S.patch(id, u); } ok++; } catch { why = 'changed'; }
     if (why) bad[id] = why;
     if (why === 'offline' || why === 'busy') { l.slice(l.findIndex(y => y.id === id)).forEach(y => { bad[y.id] = why; }); break; }
@@ -408,15 +413,16 @@ async function pack(k) {
     for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
 }
-async function autoBackup() { // desktop only: a daily copy in Documents
+async function autoBackup() { // not on the web: a daily copy in Documents
   if (!changed || !S.list('camp').length) return; changed = false;
-  try { await desk.backup(await (await pack('small')).arrayBuffer()); } catch { changed = true; }
+  try { const z = await pack('small'); await (phone ? phone.backup(z) : desk.backup(await z.arrayBuffer())); } catch { changed = true; }
 }
+
+const follow = () => { ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); }); };
 
 // ---- the desktop program's menus, shortcuts and closing
 function desktop() {
-  setInterval(autoBackup, 20 * 60e3); Ear.init();
-  ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); });
+  setInterval(autoBackup, 20 * 60e3); Ear.init(); follow();
   desk.onCommand(async (c, x) => {
     if (c === 'go') return go(x); if (c === 'scribe') return Ear.progress(x);
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
@@ -426,15 +432,36 @@ function desktop() {
   });
 }
 
+// ---- the Android app's theme, back button and updates
+function theme(k) { st.theme = k; document.documentElement.style.colorScheme = k === 'system' ? 'light dark' : k; frame(); }
+let framed = ''; function frame() { // the system bars take the colours beside them
+  if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && $('#nav').offsetHeight ? '#nav' : 'body')].join(' ');
+  if (k !== framed && !/rgba/.test(k)) { framed = k; phone.bars(...k.split(' ')); }
+}
+async function lookForUpdate(asked) { // Android asks before installing, so this only leads to the download
+  try {
+    const r = await fetch('https://api.github.com/repos/DoctorThor/campaign-manager/releases/latest'); if (!r.ok && r.status !== 404) throw 0; const j = r.ok ? await r.json() : {}, v = String(j.tag_name || '').replace(/^v/, ''), a = (j.assets || []).find(x => /\.apk$/.test(x.name)), num = x => x.split('.').reduce((n, y) => n * 1000 + (parseInt(y) || 0), 0);
+    S.setKV('looked', Date.now()); if (a && num(v) > num(phone.version)) toast(`Version ${v} is ready`, 'Download', () => phone.outside(a.browser_download_url)); else if (asked) toast('This is the newest version');
+  } catch { if (asked) toast('GitHub could not be reached. Try again when you are online.'); }
+}
+function android() {
+  self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
+  let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
+  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); daily(); } });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow();
+  S.getKV('looked').then(t => { if (navigator.onLine && Date.now() - (t || 0) > 864e5) lookForUpdate(); });
+}
+
 // ---- start
 let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
-  try { await S.open(); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
+  if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
+  try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
   await loadRules(); ownRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
   Sync.init(flush);
-  if (desk) return desktop();
+  if (desk) return desktop(); if (phone) return android();
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js').catch(() => null); if (!r) return; let re = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !re && !rec.on) { re = true; flush(); location.reload(); } });

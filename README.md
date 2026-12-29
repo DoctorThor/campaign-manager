@@ -1,8 +1,8 @@
 # Campaign Manager
 
-A Windows program for running and writing D&D campaigns. It works with no connection and records sessions on the computer. Download it from [Releases](https://github.com/DoctorThor/campaign-manager/releases/latest).
+A Windows program and an Android app for running and writing D&D campaigns. They work with no connection, record sessions on the device and sync with each other. Download them from [Releases](https://github.com/DoctorThor/campaign-manager/releases/latest).
 
-- **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, and secrets hidden in player view
+- **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, secrets hidden in player view, and a formatting guide in the editor
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative and hit points
 - **Sessions**: notes, audio recording with marked moments, and transcripts made on the computer itself
 - **Maps**: images with pins that open pages
@@ -12,6 +12,8 @@ A Windows program for running and writing D&D campaigns. It works with no connec
 
 The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/scribe.js` keeps transcripts, `js/mentions.js` finds page names in them, `js/brew.js` turns homebrew into the same shape as the built-in rules, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
 
+`android/` wraps the same screens in an Android app. `js/host.js` tells the screens what they are running in.
+
 The same files also run as a web version on GitHub Pages, served from the root of `main`. **When you change any file, raise `VERSION` in `sw.js`**, or installed web copies will not pick the change up. New files also need adding to its list.
 
     npm install
@@ -19,6 +21,13 @@ The same files also run as a web version on GitHub Pages, served from the root o
     npm test              # logic
     npm run test:desktop  # drives the desktop program
     npm run test:web      # drives the web version
+    npm run test:android  # drives the test build of the Android app on a running emulator
+
+## Android
+
+`MainActivity.java` shows the screens in a WebView from files packed in the app, so nothing is loaded from the internet. `RecService.java` records: it is a foreground service, so it carries on with the screen off or the app swiped away, and its notification can mark a moment, pause and stop. `Ogg.java` writes Opus sound a second at a time, so a flat battery loses seconds. `Tape.java` holds finished parts until `js/rec.js` takes them in. There are no libraries. Android 10 is the oldest supported.
+
+GitHub Actions builds it and tests it on an emulator (`.github/workflows/android.yml`). To build it yourself, run `gradle assembleDebug` in `android/` with the Android SDK installed. Released copies are signed with a key held in the repository's Actions secrets (`ANDROID_KEYSTORE`, a keystore file in base64). An update installs only over a copy signed with the same key.
 
 ## Transcription
 
@@ -26,8 +35,8 @@ The same files also run as a web version on GitHub Pages, served from the root o
 
 ## Characters from D&D Beyond
 
-In the Windows app, Party > Add from D&D Beyond takes links to characters whose privacy is set to Public. Each time the app opens with a connection it reads them again; without one, the last copy stays. It only reads. D&D Beyond has no documented public API, so this uses the address its own character sheet uses and may stop working if they change it. `js/ddb.js` turns that data into a sheet.
+In the Windows and Android apps, Party > Add from D&D Beyond takes links to characters whose privacy is set to Public. Each time the app opens with a connection it reads them again; without one, the last copy stays. It only reads. D&D Beyond has no documented public API, so this uses the address its own character sheet uses and may stop working if they change it. `js/ddb.js` turns that data into a sheet.
 
 ## Releasing
 
-Raise `version` in `package.json`, commit, then publish a GitHub release (or push a tag) with the matching name, such as `v1.0.1`. GitHub Actions tests it on Windows, builds the installer and adds it to the release about five minutes later. Installed copies update themselves.
+Raise `version` in `package.json`, commit, then publish a GitHub release (or push a tag) with the matching name, such as `v1.0.1`. GitHub Actions tests it on Windows and Android, and adds the installer and the APK to the release some minutes later. The Windows program updates itself. The Android app says when a new version is out and opens the download.

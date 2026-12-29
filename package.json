@@ -1,7 +1,7 @@
 {
   "name": "campaign-manager",
   "productName": "Campaign Manager",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Campaign and worldbuilding manager for D&D",
   "author": "DoctorThor",
   "private": true,
@@ -16,6 +16,7 @@
     "test": "node --test test/unit.mjs",
     "test:web": "node test/e2e.mjs",
     "test:desktop": "node test/desktop.mjs",
+    "test:android": "node test/android.mjs",
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {

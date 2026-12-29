@@ -97,6 +97,7 @@ body.taping main{padding-bottom:calc(150px + var(--foot))}
 .mscroll{overflow:auto;height:calc(100dvh - 200px - var(--foot));min-height:300px;background:var(--rock)}.msheet{position:relative}.msheet img{display:block;width:100%;max-width:none}.adding{cursor:crosshair}.adding .pin{pointer-events:none;opacity:.6}.pin{position:absolute;transform:translate(-50%,-100%);min-height:36px;padding:4px 10px;background:#fff;color:#0c2430;border-color:#0c2430;white-space:nowrap;font-size:15px;margin-top:-9px}.pin::after{content:"";position:absolute;left:50%;bottom:-10px;border:8px solid transparent;border-top-color:#0c2430;border-bottom:0;margin-left:-8px}.pin.t-quest,.pin.t-npc{background:var(--redbg);color:#fff}
 
 /* dialogs */
+.fg{margin:0}.fg>div{padding:14px 0;border-top:1px solid var(--line)}.fg dt{font:600 18px var(--head);margin-bottom:8px}.fg dd{margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 18px;align-items:start}.fg pre{margin:0}.fg .md>:last-child{margin-bottom:0}.fg .md>:first-child{margin-top:0}.fg .wl{color:var(--blue);text-decoration:underline}.fg .mut{grid-column:1/-1;margin:0}
 dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc(100dvh - 40px);background:var(--bg);color:var(--ink);border-top:10px solid var(--rock);border-radius:3px;overflow:auto}dialog::backdrop{background:#06222ecc}.dh{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.types,.dq{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}.dq{grid-template-columns:repeat(auto-fill,minmax(64px,1fr));margin-bottom:12px}.dq button{min-height:54px;font:600 20px var(--head)}#palr,#pkr{min-height:200px}.dlog li{display:flex;gap:14px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}.dlog b{font:600 26px var(--head);min-width:44px;text-align:right}.dlog small,#toast small{display:block;color:var(--mut)}.crit{color:var(--blue)}.fumble{color:var(--red)}dialog form:not(.grid):not(.inline){display:flex;gap:8px}
 #toast{position:fixed;z-index:9;left:50%;bottom:calc(20px + var(--foot));transform:translate(-50%,200%);visibility:hidden;background:light-dark(#0c2430,#e6f1f5);color:light-dark(#fff,#0c2430);padding:10px 18px;border-radius:3px;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);width:max-content;font-weight:600;transition:transform .18s,visibility .18s}#toast.on{transform:translate(-50%,0);visibility:visible}body.taping #toast{bottom:calc(130px + var(--foot))}#toast button{background:none;color:inherit;border-color:currentColor;flex:none}#toast b{font:600 40px/1 var(--head)}#toast small{color:inherit;opacity:.85;font-weight:400;overflow-wrap:anywhere}
 .opts{max-width:760px}.opts section{margin-bottom:34px}.opts section>h2{margin-bottom:8px}.opts li{margin-bottom:6px}.inst{background:var(--wash);padding:16px 18px}
@@ -104,7 +105,7 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 @media(max-width:699px){
   :root{--foot:calc(60px + env(safe-area-inset-bottom))}body:has(#nav[hidden]){--foot:0px}
   #nav{left:0;right:0;bottom:0;padding-bottom:env(safe-area-inset-bottom)}#nav a{flex:1;flex-direction:column;justify-content:center;font-size:13px;height:60px;gap:2px}#nav .n-maps,#nav .n-rules{display:none}
-  .sync span{display:none}.sync{width:30px;justify-content:center}.head>.go{flex:none}.lv{display:none}.hello form{flex-direction:column}
+  .sync span{display:none}.sync{width:30px;justify-content:center}.head>.go{flex:none}.lv,#bar a span{display:none}#bar{gap:6px}#bar a{flex:1 1 50px}#bar button{padding:8px 11px}.hello form{flex-direction:column}
   .cards,.cols{columns:1}
 }
 @media(min-width:700px){
@@ -151,3 +152,6 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 .bl{margin-bottom:14px}.bl .ln{margin-bottom:4px}.bl .ln input{font-weight:600}.brew .sec h2 .lk{font-size:15px}.brew .sec h2 .lk:first-of-type{margin-left:auto}
 .brewp{background:var(--wash);padding:16px 18px;margin-top:20px;overflow-wrap:break-word}.brewp .sab div{background:var(--bg)}.brewp .dice{background:var(--bg)}.brew1{max-width:760px}
 @media(min-width:1100px){.brew{display:grid;grid-template-columns:minmax(0,3fr) minmax(320px,2fr);gap:32px;align-items:start}.brewp{position:sticky;top:78px;margin:0;max-height:calc(100dvh - 100px);overflow:auto}.desktop .brewp{top:0;max-height:calc(100dvh - var(--bar) - 44px)}}
+
+/* the Android app: the keyboard is up, so the room goes to the text */
+@media(max-width:699px) and (max-height:540px){.phone{--foot:0px}.phone #nav{display:none}}

@@ -2,7 +2,8 @@
 // The desktop program does the listening; every device can read, search and correct the result.
 import * as S from './store.js';
 import { rec } from './rec.js';
-const desk = self.desktop, RATE = 16000, MINUTE = RATE * 60;
+import { desk } from './host.js';
+const RATE = 16000, MINUTE = RATE * 60;
 export const job = { ready: false, total: 0, getting: null, sess: null, done: 0, paused: false }; let cancel = false;
 const subs = new Set(); export const onScribe = f => subs.add(f); const emit = soft => subs.forEach(f => f(soft));
 
