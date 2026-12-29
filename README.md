@@ -5,7 +5,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, secrets hidden in player view, and a formatting guide in the editor
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative, hit points and temporary hit points
 - **Sessions**: notes, audio recording with marked moments, and transcripts made on the computer itself
-- **Maps**: images with pins that open pages
+- **Maps**: images with pins that open pages. Ctrl + mouse wheel zooms, and dragging with the middle button moves the map
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
 
 ## How it is put together

@@ -78,6 +78,17 @@ try {
     const ils = (await docs(p, 'pc')).find(d => d.name.startsWith('Ils')); await goto(p, 'd-' + ils.id); assert.equal(await save(), 'Save +1'); // each sheet has its own switch
     for (const [k, q] of [['spells', '.slot .pip'], ['inv', '[data-f=gold]'], ['features', '.s-features'], ['notes', '.s-notes']]) { await p.click('#tab-' + k); await p.waitForSelector('#panel ' + q); await shot(p, 'desk-tab-' + k); } await p.keyboard.press('ArrowRight'); await p.waitForSelector('#panel .s-att');
   });
+  await step('Ctrl + wheel zooms a map at the pointer, and the middle button drags it', async () => {
+    await goto(p, 'maps'); const [fc] = await Promise.all([p.waitForEvent('filechooser'), act(p, 'newMap').click()]); await fc.setFiles(path.join(root, 'icons/icon-512.png')); await p.waitForSelector('.msheet img[src]'); await wait(300);
+    const at = () => p.evaluate(() => { const b = document.querySelector('#mscroll'), s = document.querySelector('.msheet').getBoundingClientRect(), r = b.getBoundingClientRect(); return { l: r.left, t: r.top, w: s.width, x: s.left, y: s.top, sl: b.scrollLeft, st: b.scrollTop }; });
+    const a = await at(), mx = a.l + 300, my = a.t + 200, spot = v => [(mx - v.x) / v.w, (my - v.y) / v.w]; await p.mouse.move(mx, my);
+    await p.mouse.wheel(0, 100); await wait(200); const s = await at(); assert.equal(s.w, a.w); assert.ok(s.st > a.st, 'a plain wheel still scrolls');
+    await p.keyboard.down('Control'); for (let i = 0; i < 4; i++) await p.mouse.wheel(0, -100); await wait(200); const z = await at(); assert.ok(z.w > s.w * 2, 'zoomed in');
+    spot(z).forEach((v, i) => assert.ok(Math.abs(v - spot(s)[i]) * z.w < 5, 'the spot under the pointer stays'));
+    await p.keyboard.up('Control'); await p.mouse.down({ button: 'middle' }); await p.mouse.move(mx - 120, my - 80, { steps: 4 }); await shot(p, 'desk-map-pan'); await p.mouse.up({ button: 'middle' }); const d = await at(); assert.ok(Math.abs(d.sl - z.sl - 120) < 2 && Math.abs(d.st - z.st - 80) < 2, 'dragged with the pointer');
+    await p.mouse.move(mx, my); await wait(300); const e = await at(); assert.deepEqual([e.sl, e.st], [d.sl, d.st], 'stops when the button is let go'); assert.equal(await p.locator('.panning').count(), 0);
+    await p.keyboard.down('Control'); for (let i = 0; i < 12; i++) await p.mouse.wheel(0, 100); await p.keyboard.up('Control'); await wait(200); assert.ok(Math.abs((await at()).w - a.w) < 1, 'zooms back out to the whole width');
+  });
   if (process.platform === 'win32') await step('the sync token is stored encrypted', async () => { await p.evaluate(() => desktop.setSecret('tok-123')); assert.equal(await p.evaluate(() => desktop.getSecret()), 'tok-123'); assert.ok(!fs.readFileSync(path.join(dir, 'token.bin')).includes('tok-123')); });
   await quit(app);
   assert.deepEqual(errors, []); console.log('no page errors');
