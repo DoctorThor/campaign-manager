@@ -21,6 +21,7 @@ The same files also run as a web version on GitHub Pages, served from the root o
     npm test              # logic
     npm run test:desktop  # drives the desktop program
     npm run test:web      # drives the web version
+    npm run test:site     # publishes the players' website and opens it
     npm run test:android  # drives the test build of the Android app on a running emulator
 
 ## Android
@@ -32,6 +33,10 @@ GitHub Actions builds it and tests it on an emulator (`.github/workflows/android
 ## Transcription
 
 `desktop/scribe.mjs` downloads the speech model once (NVIDIA Parakeet TDT 0.6B v2, English, pinned with checksums in `desktop/model.mjs`) and `desktop/scribe-worker.mjs` runs it in a separate process through sherpa-onnx. Audio never leaves the computer. To include it in `npm run test:desktop`, set `MODEL_DIR` to a folder holding the files that `desktop/model.mjs` lists. `test/speech.wav` is a LibriSpeech clip (CC BY 4.0) and `desktop/vad.onnx` is Silero VAD v5 (MIT).
+
+## The players' website
+
+World > Player website publishes the pages marked with "Share with players" as a small website in a public GitHub repository of its own, served by GitHub Pages. `js/public.js` builds it, starting from nothing and adding only shared pages, allowed fields and text outside GM only blocks. `js/publish.js` sends it, as one commit with no history, and refuses a repository that holds anything else. `js/site/` is the website's own style and script. Anyone with the link can read it. `npm run test:site` publishes to a stand-in GitHub and opens the result.
 
 ## Characters from D&D Beyond
 

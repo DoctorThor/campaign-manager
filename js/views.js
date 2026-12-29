@@ -7,6 +7,8 @@ import { rec, now, audioEnd, player, position } from './rec.js';
 import { job, script, lines, waiting as unheard } from './scribe.js';
 import { lexicon, mentions } from './mentions.js';
 import { sync, config, available } from './sync.js';
+import { shared } from './publish.js';
+import { address, isShared, preview, notice, fieldsOf, shows, broken } from './public.js';
 import { desk, phone, host } from './host.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
@@ -117,11 +119,11 @@ export function home() {
 const pct = x => Math.max(0, Math.min(100, 100 * (x.hp || 0) / (x.max || 1)));
 
 // ---- world
-const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
+const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
 export function pageList(cur) {
   const q = st.filter.toLowerCase(), l = visible(live('entry')).filter(d => (!st.type || d.type === st.type) && (!q || (titleOf(d) + ' ' + (d.tags || []).map(t => '#' + t).join(' ')).toLowerCase().includes(q))).sort(byTitle);
   const g = Object.keys(TYPES).map(t => [t, l.filter(d => d.type === t)]).filter(x => x[1].length);
-  return g.map(([t, x]) => `<h3>${PLURAL[t]} <small>${x.length}</small></h3><ul class="pl">${x.map(d => `<li><a href="#d-${d.id}" class="${d.id === cur ? 'on' : ''}">${esc(titleOf(d))}${d.gm ? ' <em>GM</em>' : ''}${t === 'quest' && d.fields?.Status ? ` <small>${esc(d.fields.Status)}</small>` : ''}</a></li>`).join('')}</ul>`).join('') || `<p class="mut">${live('entry').length ? 'Nothing matches.' : 'No pages yet.'}</p>`;
+  return g.map(([t, x]) => `<h3>${PLURAL[t]} <small>${x.length}</small></h3><ul class="pl">${x.map(d => `<li><a href="#d-${d.id}" class="${d.id === cur ? 'on' : ''}">${esc(titleOf(d))}${d.gm ? ' <em>GM</em>' : isShared(d) ? ' <small class="pub">Shared</small>' : ''}${t === 'quest' && d.fields?.Status ? ` <small>${esc(d.fields.Status)}</small>` : ''}</a></li>`).join('')}</ul>`).join('') || `<p class="mut">${live('entry').length ? 'Nothing matches.' : 'No pages yet.'}</p>`;
 }
 const listTools = () => `<div class="tools"><input id="flt" data-live="filter" type="search" placeholder="Filter by name or #tag" aria-label="Filter pages" value="${esc(st.filter)}"><select id="ftype" data-live="type" aria-label="Type"><option value="">All types</option>${Object.keys(TYPES).map(t => `<option value="${t}"${st.type === t ? ' selected' : ''}>${PLURAL[t]}</option>`).join('')}</select></div>`;
 export const world = () => `<div class="head"><h1>World</h1>${btn('newMenu', 'New page', '', 'go')}</div>${views('world')}${listTools()}<div id="plist" class="cols">${pageList()}</div>`;
@@ -141,9 +143,9 @@ export function entry(d) {
     <div class="mdt">${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('fmtHelp', 'Formatting guide')}</div>
     <div class="ta">${inp(d, 'body', null, { area: 16, aria: 'Page text', ph: 'Write here. Type [[ to link to another page.' })}<div id="ac" hidden></div></div>
     <div class="grid">${inp(d, 'tagText', 'Tags, separated by commas').replace('value=""', `value="${esc((d.tags || []).join(', '))}"`)}${inp(d, 'alias', 'Other names, separated by commas')}</div>
-    <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
+    <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
   return `<div class="two">${side}<article class="page">
-    <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : btn('edit', 'Edit', d.id, 'go')}</div>
+    <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : `<div class="acts">${shareBtn(d)}${btn('edit', 'Edit', d.id, 'go')}</div>`}</div>
     ${conflicts(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
@@ -155,6 +157,43 @@ function snippet(b, d) {
   const f = Object.entries(b.fields || {}).find(([, v]) => String(v).toLowerCase().includes(t)); return f ? esc(f[0]) : (b.pins || []).length ? 'Pinned on this map' : '';
 }
 const conflicts = d => (d.conflicts || []).map(c => `<div class="conf"><p><b>Two devices changed this at once.</b> The newer text is shown. This is the other version:</p><pre>${esc(c.text)}</pre>${btn('useConf', 'Use this version', d.id + ' ' + c.id)}${btn('dropConf', 'Discard it', d.id + ' ' + c.id)}</div>`).join('');
+
+// ---- the players' website
+const shareBtn = d => btn('share', isShared(d) ? 'Shared with players' : 'Share with players', d.id, isShared(d) ? 'on' : '');
+const quote = l => l.map(n => `<li><b>${esc(n.name)}</b> ${esc(n.why)}</li>`).join('');
+export function shareBox(d) { // exactly what players would get, before they get it
+  const on = isShared(d), p = d.kind === 'map' ? null : preview(d), n = notice(d, [...S.docs.values()].filter(x => x.camp === d.camp)), f = d.kind === 'map' ? [] : fieldsOf(d), bad = broken(d);
+  const pins = (d.pins || []).map(x => S.docs.get(x.to)).filter(isShared);
+  return `<div class="share">${d.gm ? '<p>This page is hidden from players now. Sharing it also shows it in player view.</p>' : ''}
+  ${f.length ? `<fieldset><legend>Details players can see</legend>${f.map(k => `<label class="chk"><input type="checkbox" id="sh-${esc(k.replace(/\W/g, '_'))}" data-show="${d.id}" data-k="${esc(k)}"${shows(d, k) ? ' checked' : ''}> ${esc(k)}</label>`).join('')}</fieldset>` : ''}
+  ${d.img ? inp(d, 'alt', 'Describe the picture, for players who cannot see it', { ph: d.kind === 'map' ? 'A harbour town on the north shore' : 'A tall figure in a grey coat' }) : ''}
+  <h3>What players will see</h3><div class="seen"><h2>${esc(titleOf(d))}</h2>${picture(d.img, 'pic', titleOf(d))}${p?.fields.length ? `<dl>${p.fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}${p ? `<div class="md">${p.body || '<p class="mut">No text.</p>'}</div>` : `<p>${pins.length ? 'Pins: ' + pins.map(x => esc(titleOf(x))).join(', ') + '.' : 'No pins. A pin appears once the page it opens is shared.'} Anything drawn on the picture itself will show.</p>`}</div>
+  ${n.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these here:</p><ul>${quote(n)}</ul></div>` : ''}
+  ${bad ? '<div class="conf"><p><b>This page cannot be shared yet.</b> It has a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p></div>' : ''}
+  <div class="acts">${on ? btn('unshare', 'Stop sharing', d.id, 'bad') + btn('close', 'Done', '', 'go') : bad ? '' : btn('shareYes', 'Share this page', d.id, 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
+}
+const pub = { busy: '', err: '' }; export { pub };
+export function players() {
+  const c = S.docs.get(st.camp), s = c.site || {}, l = shared(c.id), top = `<div class="head"><h1>World</h1></div>${views('players')}`, wait = s.repo && s.at && [...S.docs.values()].some(d => (d === c || (d.camp === c.id && (isShared(d) || d.share === false || d.deleted))) && d.updated > s.at + 5000);
+  const list = `<section><h2>Shared pages <small class="mut">${l.length}</small></h2>${l.length ? `<ul class="pl">${l.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))} <small class="mut">${d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || 'Note'}</small></a></li>`).join('')}</ul>` : '<p>None yet. Open a page or a map and choose <b>Share with players</b>. You see what they will see before anything is shared.</p>'}</section>`;
+  if (!s.repo) return `${top}<div class="opts"><section><h2>Set up the website</h2><p>Players open it in any browser. It holds only the pages you share, and anyone who has the link can read it.</p>${config() ? `<ol><li><a href="https://github.com/new?visibility=public&description=Player+encyclopedia" target="_blank" rel="noopener">Make a new GitHub repository</a>. Set it to <b>Public</b> and leave it empty. Its name becomes part of the website’s address.</li><li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Open your Campaign Manager token</a>, choose Edit, and add the new repository under <b>Repository access</b>. The token itself stays the same.</li><li>Write its name here.</li></ol><form data-form="site" class="inline"><input id="wrepo" name="repo" required value="" placeholder="${esc(config().repo.split('/')[0])}/our-campaign" aria-label="Website repository" autocapitalize="none" autocomplete="off"><button class="go">Connect</button></form><p class="err" id="werr" role="alert"></p>` : '<p>It uses the same GitHub connection as sync, so <a href="#options">connect sync first</a>.</p>'}</section>${list}</div>`;
+  const u = address(s.repo);
+  return `${top}<div class="opts"><section><h2>Your players’ link</h2><p><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></p><p>${s.at ? `Last published ${new Date(s.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.${wait ? ' Shared pages have changed since then.' : ''}` : 'Nothing has been published yet.'} Anyone who has the link can read it.</p>
+  <div class="acts"><button class="go" data-act="pubCheck"${pub.busy ? ' disabled' : ''}>${esc(pub.busy || 'Check and publish')}</button>${btn('copySite', 'Copy the link', u)}</div>${pub.err ? `<p class="err" role="alert">${esc(pub.err)}</p>` : ''}</section>${list}
+  <section><h2>Front page</h2>${inp(c, 'site.title', 'Title', { ph: c.name })}<div style="height:12px"></div>${inp(c, 'site.intro', 'Welcome text', { area: 4, ph: 'What players read first' })}</section>
+  <section><h2>Repository</h2><p>${esc(s.repo)}</p>${btn('siteOff', 'Use a different repository')}<p class="mut" style="margin-top:8px">The website that is there now stays up until you delete that repository on GitHub.</p></section></div>`;
+}
+export function plan(p) { // the last look before anything is sent
+  const names = l => `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, part = (h, l) => l.length ? `<h3>${h} <small class="mut">${l.length}</small></h3>${names(l)}` : '';
+  const { added, changed, gone, b, notes, missing, at } = p;
+  if (b.stop.length) return `<div class="conf"><p><b>Nothing can be published yet.</b> These pages have a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p>${names(b.stop.map(titleOf))}</div>`;
+  return `<div class="share">${part('New for players', added.map(titleOf))}${part('Updated', changed.map(titleOf))}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
+  ${gone.length ? '<p class="mut">Pages taken out leave the website, but someone may already have read or saved them.</p>' : ''}
+  ${notes.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these:</p>${notes.map(([d, n]) => `<p><b>On <a href="#d-${d.id}">${esc(titleOf(d))}</a></b></p><ul>${quote(n)}</ul>`).join('')}</div>` : ''}
+  ${missing.length ? `<div class="conf"><p><b>Pictures not on this device.</b> They will be left out for now:</p>${names(missing.map(titleOf))}</div>` : ''}
+  ${at.on ? '' : `<div class="conf"><p><b>One step left on GitHub.</b> ${at.open ? '' : 'GitHub only hosts websites from public repositories on its free plan, and this one is private. '}After publishing, open <a href="https://github.com/${esc(at.repo)}/settings/pages" target="_blank" rel="noopener">its Pages settings</a>, choose <b>Deploy from a branch</b>, pick <b>${esc(at.branch)}</b> and save. You do this once.</p></div>`}
+  <div class="acts">${btn('pubGo', 'Publish now', '', 'go')}${btn('close', 'Not yet')}</div></div>`;
+}
 
 // ---- party
 // Aura of Protection: a paladin of level 6 or more adds Charisma (at least +1) to saves nearby. Two auras do not add up
@@ -313,7 +352,7 @@ function transcript(s) {
 export const maps = () => { const l = visible(live('map')).sort(byTitle); return `<div class="head"><h1>Maps</h1>${btn('newMap', 'Add a map', '', 'go')}</div>${l.length ? `<div class="mgrid">${l.map(m => `<a href="#d-${m.id}">${picture(m.img, '', '')}<b>${esc(titleOf(m))}</b><small>${(m.pins || []).length} pins</small></a>`).join('')}</div>` : '<p class="empty">Add a map image, then pin your places, people and even other maps to it.</p>'}`; };
 export function map(m) {
   const z = st.local['z' + m.id] || 100, add = st.local.pin === m.id;
-  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go')}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
+  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go') + shareBtn(m)}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
   <div class="mscroll" id="mscroll"><div class="msheet${add ? ' adding' : ''}" data-map="${m.id}" style="width:${z}%">${picture(m.img, '', titleOf(m)) }${(m.pins || []).map(p => { const d = S.docs.get(p.to); if (st.playerView && (!d || d.gm)) return ''; return `<button class="pin t-${esc(d?.type || d?.kind || 'x')}" style="left:${+p.x}%;top:${+p.y}%" data-act="pin" data-x="${m.id} ${p.id}"><span>${esc(d && !d.deleted ? titleOf(d) : p.n || 'Pin')}</span></button>`; }).join('')}</div></div></article>`;
 }
 

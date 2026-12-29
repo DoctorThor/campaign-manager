@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline } from '../js/md.js'; import { roll } from '../js/dice.js'; import { zip, unzip } from '../js/zip.js';
+import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { roll } from '../js/dice.js'; import { zip, unzip } from '../js/zip.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -16,6 +16,27 @@ test('merge: an edit beats a delete, an untouched copy does not', () => {
 });
 test('merge with no shared history keeps both recordings', () => {
   const r = merge(null, { id: 's', audio: [{ id: 'p' }], updated: 1 }, { id: 's', audio: [{ id: 'q' }], updated: 2 }); assert.equal(r.audio.length, 2);
+});
+test('GM only blocks stay hidden however they are written', () => {
+  for (const s of [':::secret\nHID\n:::', ' :::secret\nHID\n :::', '- a\n  :::secret\n  HID\n  :::\n- b', '- :::secret\nHID\n:::', '> ::: Secret\n> HID\n> :::', ':::secret\nHID', ':::secret\na\n:::secret\nb\n:::\nHID\n:::', 'x\r\n:::secret\r\nHID\r\n:::\r\ny']) for (const f of [render(s, { player: true }), plain(s, true), strip(s)]) assert.ok(!/HID|:::/.test(f), s);
+  assert.match(render(':::secret\nHID\n:::\nafter', { player: true }), /after/); assert.match(render('- a\n  :::secret\n  HID\n  :::'), /class="secret".*HID/);
+});
+test('the website holds only what is shared', () => {
+  const camp = { id: 'camp', kind: 'camp', name: 'The Bell' }, e = (id, type, title, x) => ({ id, kind: 'entry', type, title, camp: 'camp', fields: {}, body: '', ...x }), docs = [camp,
+    e('town', 'place', 'Saltmere', { share: true, tags: ['TAGGED'], alias: 'Old Port, Drowned Town', img: { blob: 'pictown', type: 'image/png' }, conflicts: [{ id: 'c', text: 'CONFLICT' }], fields: { Ruler: '[[Mother Silt|the stranger]]', Odd: 'ODDFIELD', Region: '[[The Reach]]' }, body: 'Fog. See [[Oda Venn|her]] and [[Mother Silt|someone]].\n\n - x\n  :::secret\n  [[The Eel]] HIDDEN\n  :::\n' }),
+    e('oda', 'npc', 'Oda Venn', { share: true, fields: { Role: 'Harbourmaster', Wants: 'WANTSIT', 'Voice and manner': 'VOICED' }, body: 'Fears the Drowned Town and Bram.' }),
+    e('bram', 'npc', 'Bram Tolley', { body: 'BRAMBODY about [[Saltmere]]' }), e('silt', 'npc', 'Mother Silt', { share: true, gm: true, body: 'SILTBODY' }), e('eel', 'place', 'The Eel', { share: true, body: 'An inn.' }), e('del', 'note', 'DELETED', { share: true, deleted: true }), e('yes', 'note', 'TRUTHY', { share: 'yes' }),
+    e('ev', 'event', 'The Night', { share: true, fields: { Year: '412' }, body: 'Eleven boats.' }), e('ev2', 'event', 'HIDDENEVENT', { fields: { Year: '1' } }), { id: 'pc', kind: 'pc', camp: 'camp', name: 'PCNAME', share: true, notes: '[[Saltmere]]' }, { id: 'ses', kind: 'sess', camp: 'camp', title: 'SESSION', share: true },
+    { id: 'map', kind: 'map', camp: 'camp', title: 'Coast', share: true, img: { blob: 'picmap', type: 'image/png' }, pins: [{ id: 'a', to: 'town', x: 5, y: 6 }, { id: 'b', to: 'bram', x: 1, y: 1 }, { id: 'c', to: null, n: 'PINNOTE', x: 2, y: 2 }] }, { id: 'map2', kind: 'map', camp: 'camp', title: 'LAIR', img: { blob: 'piclair' } }];
+  const b = build(docs, camp), all = [...b.files.entries()].flat().join('\n');
+  for (const w of ['TAGGED', 'CONFLICT', 'ODDFIELD', 'HIDDEN', 'WANTSIT', 'VOICED', 'BRAMBODY', 'Tolley', 'Silt', 'SILTBODY', 'DELETED', 'TRUTHY', 'PCNAME', 'SESSION', 'PINNOTE', 'LAIR', 'Old Port', 'bram', 'silt', 'secret', ':::']) assert.ok(!all.includes(w), w + ' got out');
+  assert.deepEqual([...b.media.keys()].sort(), ['picmap', 'pictown']); assert.deepEqual(b.pages.map(d => d.id).sort(), ['eel', 'ev', 'map', 'oda', 'town']); assert.equal(b.stop.length, 0);
+  assert.match(b.files.get('p/town.html'), /<a href="oda.html">her<\/a> and someone/); assert.ok(!b.files.get('p/eel.html').includes('Mentioned in'), 'a mention inside a GM only block gives no backlink'); assert.match(b.files.get('p/oda.html'), /Mentioned in.*town\.html/s);
+  for (const f of ['index.html', 'p/town.html', 'timeline.html', '404.html']) assert.match(b.files.get(f), /name="robots" content="noindex/);
+  assert.deepEqual(notice(docs[2], docs).map(n => n.name).sort(), ['Bram', 'Drowned Town']); assert.deepEqual(notice(docs[1], docs), []);
+  const on = structuredClone(docs); on[2].show = { Wants: true, Role: false }; const c = build(on, camp).files.get('p/oda.html'); assert.ok(c.includes('WANTSIT') && !c.includes('Harbourmaster'));
+  assert.equal(build([camp, e('x', 'note', 'X', { share: true, body: ':::gm\nhm\n:::' })], camp).stop.length, 1); assert.ok(!build([camp, e('x', 'note', '<img src=x>', { share: true, body: '<script>1</script>' })], camp).files.get('p/x.html').match(/<img|<script>1/));
+  assert.equal(address('DoctorThor/Our-Game'), 'https://doctorthor.github.io/Our-Game/'); assert.equal(address('Me/me.github.io'), 'https://me.github.io/');
 });
 test('markdown escapes, links and hides secrets', () => {
   assert.ok(!render('<img src=x onerror=1> [x](javascript:1)').match(/<img|<a/));

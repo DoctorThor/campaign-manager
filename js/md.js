@@ -2,6 +2,13 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 export const LINK = /\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]+))?\]\]/g;
 const DICE = /\b\d{0,3}d(?:4|6|8|10|12|20|100)\b(?:\s?[+\-−–]\s?\d+\b)?/g;
 
+// GM only blocks are cut out before anything is drawn for players. Wherever the marker sits (indented, in a list, in a
+// quote) it counts, one block may hold another, and a block that is never closed hides the rest of the page.
+const OPEN = /^[\s>*+\-\d.)#]*:::\s*secret/i, SHUT = /^[\s>]*:::\s*$/;
+export function strip(src) {
+  let n = 0; return String(src ?? '').replace(/\r/g, '').split('\n').filter(l => { if (OPEN.test(l)) { n++; return false; } if (n) { if (SHUT.test(l)) n--; return false; } return true; }).join('\n');
+}
+
 // All text is escaped; only the tags written here can appear.
 export function inline(src, o = {}) {
   const keep = [], hold = h => `\u0001${keep.push(h) - 1}\u0002`;
@@ -16,15 +23,15 @@ export function inline(src, o = {}) {
 }
 
 export function render(src, o = {}) {
-  const L = String(src ?? '').replace(/\r/g, '').split('\n'), out = []; let i = 0;
-  const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/, starts = /^(#{1,6}\s|>|```|:::|\s*([-*+]|\d+[.)])\s|(-{3,}|\*{3,})\s*$)/;
+  const L = (o.player ? strip(src) : String(src ?? '').replace(/\r/g, '')).split('\n'), out = []; let i = 0;
+  const li = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/, starts = /^(#{1,6}\s|>|```|\s*:::|\s*([-*+]|\d+[.)])\s|(-{3,}|\*{3,})\s*$)/;
   const row = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim(), o));
   while (i < L.length) {
     const l = L[i]; let m;
     if (!l.trim()) { i++; continue; }
-    if (/^:::\s*secret/i.test(l)) {
-      const b = []; i++; while (i < L.length && !/^:::\s*$/.test(L[i])) b.push(L[i++]); i++;
-      if (!o.player) out.push(`<aside class="secret"><b>GM only</b>${render(b.join('\n'), o)}</aside>`); continue;
+    if (/^\s*:::\s*secret/i.test(l)) {
+      const b = []; let n = 1; i++; while (i < L.length) { if (/^\s*:::\s*secret/i.test(L[i])) n++; else if (/^\s*:::\s*$/.test(L[i]) && !--n) break; b.push(L[i++]); } i++;
+      out.push(`<aside class="secret"><b>GM only</b>${render(b.join('\n'), o)}</aside>`); continue;
     }
     if (/^```/.test(l)) { const b = []; i++; while (i < L.length && !/^```/.test(L[i])) b.push(L[i++]); i++; out.push(`<pre>${esc(b.join('\n'))}</pre>`); continue; }
     if (m = l.match(/^(#{1,6})\s+(.*)$/)) { const n = Math.min(6, m[1].length + 1); out.push(`<h${n}>${inline(m[2], o)}</h${n}>`); i++; continue; }
@@ -40,7 +47,7 @@ export function render(src, o = {}) {
         const d = items[0].d, tag = items[0].ord ? 'ol' : 'ul'; let h = `<${tag}>`;
         while (items.length && items[0].d >= d) {
           const it = items.shift(), c = it.t.match(/^\[([ xX])\]\s+(.*)$/);
-          h += `<li${c ? ' class="task"' : ''}>${c ? `<span class="box${c[1] === ' ' ? '' : ' on'}"></span>` : ''}${inline(c ? c[2] : it.t, o)}`;
+          h += `<li${c ? ' class="task"' : ''}>${c ? `<span class="box${c[1] === ' ' ? '' : ' on'}" role="img" aria-label="${c[1] === ' ' ? 'Not done' : 'Done'}"></span>` : ''}${inline(c ? c[2] : it.t, o)}`;
           if (items.length && items[0].d > d) h += build(); h += '</li>';
         }
         return h + `</${tag}>`;
@@ -53,4 +60,4 @@ export function render(src, o = {}) {
   return out.join('');
 }
 export const links = src => Array.from(String(src ?? '').matchAll(LINK), m => m[1].trim());
-export const plain = (s, player) => String(s ?? '').replace(/:::\s*secret[\s\S]*?(\n:::|$)/gi, player ? '' : '$&').replace(/:::\s*secret|:::/gi, '').replace(LINK, (_, t, a) => a || t).replace(/[#>*_`]/g, '');
+export const plain = (s, player) => (player ? strip(s) : String(s ?? '')).replace(/:::\s*secret|:::/gi, '').replace(LINK, (_, t, a) => a || t).replace(/[#>*_`]/g, '');
