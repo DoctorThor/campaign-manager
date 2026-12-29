@@ -5,7 +5,9 @@ import * as Sync from './sync.js';
 import { address, build, isShared, MARK, notice, titleOf } from './public.js';
 
 const J = b => ({ method: 'POST', body: JSON.stringify(b) }), wait = ms => new Promise(r => setTimeout(r, ms));
-const EXTRA = [['site.css', 'js/site/site.css'], ['site.js', 'js/site/site.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
+export const EXTRA = [['site.css', 'js/site.css'], ['site.js', 'js/site.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
+// The website's own files come out of the app. In the installed apps that can fail, and then nothing may be sent
+export async function own(from) { const r = await fetch(from); if (!r.ok) throw new Error(`A part of the website is missing from this app (${from}), so nothing was published.`); return r.blob(); }
 export const cleanRepo = s => s.trim().replace(/^https:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
 const words = e => new Error(e.status === 0 ? 'You need to be online to publish.' : e.status === 401 ? 'GitHub no longer accepts the token. Connect sync again with a new one.' : e.status === 403 ? 'GitHub refused. Check that your token includes the website repository with Contents set to Read and write.' : e.status === 404 ? 'That repository was not found, or your token cannot open it. Check the name, and that the token includes it.' : e.status ? 'GitHub answered: ' + e.message : e.message);
 const call = async (repo, p, o) => { try { return await Sync.gh(repo, p, o); } catch (e) { throw Object.assign(words(e), { status: e.status }); } };
@@ -46,8 +48,9 @@ export async function publish(plan, tell = () => {}) {
     const body = J({ content: await Sync.b64(blob), encoding: 'base64' });
     for (let n = 0; ; n++) try { const r = await call(repo, '/git/blobs', body); sent++; return r.sha; } catch (e) { if (!sent || n > 3 || ![403, 429].includes(e.status)) throw e; tell('GitHub asked for a pause. Carrying on in a moment…'); await wait(30000); }
   };
+  const extra = new Map(); for (const [path, from] of EXTRA) extra.set(path, await own(from));
   if (!at.head) { await call(repo, `/contents/${MARK}`, { ...J({ message: 'Set up the website', content: btoa(b.files.get(MARK)), branch: at.branch }), method: 'PUT' }); at.head = (await call(repo, `/git/ref/heads/${at.branch}`)).object.sha; }
-  for (const [path, from] of EXTRA) { const f = await (await fetch(from)).blob(), sha = await Sync.gitSha(f); put(path, at.tree.get(path) === sha ? sha : await send(f)); }
+  for (const [path] of EXTRA) { const f = extra.get(path), sha = await Sync.gitSha(f); put(path, at.tree.get(path) === sha ? sha : await send(f)); }
   const pics = [...b.media].filter(([id]) => !skip.has(id)); let n = 0;
   for (const [id, m] of pics) { const path = `media/${id}.webp`; tell(`Pictures: ${++n} of ${pics.length}`); put(path, at.tree.get(path) || await send(await picture(id, m.max))); }
   tell('Sending the pages…');
