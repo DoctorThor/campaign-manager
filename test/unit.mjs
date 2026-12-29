@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { roll } from '../js/dice.js'; import { zip, unzip } from '../js/zip.js';
+import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import { zip, unzip } from '../js/zip.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -94,4 +94,11 @@ test('names said in a session are found', async () => {
   assert.deepEqual(at('two goblins and a goblin, all goblinoid'), [['goblins', 'gob'], ['goblin', 'gob']]);
   assert.deepEqual(at('Mara said hello to Mara Tolley'), [['Mara Tolley', 'm2']]); // a shared first name is left alone
   const l = misheard(['We sail to salt mirror tonight.', 'Salt mirror is quiet, and Saltmere is not.', 'I hope so. Better go.'], lex); assert.deepEqual(l, [{ said: 'salt mirror', name: 'Saltmere', id: 'sm', n: 2 }]);
+});
+test('distances on a map follow its scale and shape', () => {
+  const p = (x, y, to) => ({ x, y, to }), s = scaleFrom([p(10, 90), p(35, 90)], 50, 'miles', .5); assert.deepEqual(s, [200, 'miles', .5]);
+  assert.equal(length([p(0, 0), p(30, 0)], s), 60); assert.equal(length([p(0, 0), p(0, 100)], s), 100); assert.equal(length([p(0, 0), p(30, 80), p(30, 0)], s), 180); // half as tall as wide
+  assert.deepEqual([say(1, 'miles'), say(1.004, 'feet'), say(12.345, 'miles'), say(1234.5, 'feet'), say(1, 'parsecs')], ['1 mile', '1 foot', '12.3 miles', '1,235 feet', '1 parsecs']);
+  const m = { scale: s, pins: [p(0, 0, 'a'), p(50, 0, 'b'), p(10, 0, 'c'), p(60, 0, 'a'), p(20, 0, 'npc'), p(1, 1, null)] }, only = t => ['b', 'c'].includes(t);
+  assert.deepEqual(from('a', m, only), [{ to: 'b', n: 20 }, { to: 'c', n: 20 }]); assert.deepEqual(from('z', m, only), []); assert.deepEqual(from('a', { ...m, scale: null }, only), []);
 });

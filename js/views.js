@@ -10,6 +10,7 @@ import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
 import { address, isShared, preview, notice, fieldsOf, shows, broken } from './public.js';
 import { desk, phone, host } from './host.js';
+import * as Far from './measure.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
 export const st = { camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', here: new Set(), usage: null, install: null, rolls: [], adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
@@ -149,7 +150,13 @@ export function entry(d) {
     ${conflicts(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
-    ${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
+    ${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
+}
+// From this page's pin to every other place pinned on the same map, for maps with a scale
+function distances(d) {
+  const place = id => { const x = S.docs.get(id); return x && !x.deleted && (x.type === 'place' || x.kind === 'map') && visible([x]).length > 0; };
+  const l = visible(live('map')).sort(byTitle).map(m => [m, Far.from(d.id, m, place)]).filter(x => x[1].length); if (!l.length) return '';
+  return `<section class="back far"><h2>Distances</h2>${l.map(([m, f]) => { const k = 'far' + d.id + m.id, all = st.open[k] || f.length <= 9; return `<p class="mut">In a straight line on <a href="#d-${m.id}">${esc(titleOf(m))}</a></p><ul>${(all ? f : f.slice(0, 8)).map(x => `<li><a href="#d-${x.to}">${esc(titleOf(S.docs.get(x.to)))}</a> <span>${esc(Far.say(x.n, m.scale[1]))}</span></li>`).join('')}</ul>${f.length > 9 ? btn('openC', all ? 'Show only the nearest' : `Show all ${f.length}`, k) : ''}`; }).join('')}</section>`;
 }
 function snippet(b, d) {
   const t = titleOf(d).toLowerCase(), l = plain([b.body, b.notes].join('\n'), st.playerView).split('\n').find(x => x.toLowerCase().includes(t)); if (l) return esc(l.trim().slice(0, 130));
@@ -351,9 +358,10 @@ function transcript(s) {
 // ---- maps
 export const maps = () => { const l = visible(live('map')).sort(byTitle); return `<div class="head"><h1>Maps</h1>${btn('newMap', 'Add a map', '', 'go')}</div>${l.length ? `<div class="mgrid">${l.map(m => `<a href="#d-${m.id}">${picture(m.img, '', '')}<b>${esc(titleOf(m))}</b><small>${(m.pins || []).length} pins</small></a>`).join('')}</div>` : '<p class="empty">Add a map image, then pin your places, people and even other maps to it.</p>'}`; };
 export function map(m) {
-  const z = st.local['z' + m.id] || 100, add = st.local.pin === m.id;
-  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go') + shareBtn(m)}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
-  <div class="mscroll" id="mscroll"><div class="msheet${add ? ' adding' : ''}" data-map="${m.id}" style="width:${z}%">${picture(m.img, '', titleOf(m)) }${(m.pins || []).map(p => { const d = S.docs.get(p.to); if (st.playerView && (!d || d.gm)) return ''; return `<button class="pin t-${esc(d?.type || d?.kind || 'x')}" style="left:${+p.x}%;top:${+p.y}%" data-act="pin" data-x="${m.id} ${p.id}"><span>${esc(d && !d.deleted ? titleOf(d) : p.n || 'Pin')}</span></button>`; }).join('')}</div></div></article>`;
+  const z = st.local['z' + m.id] || 100, add = st.local.pin === m.id, g = st.local.gauge?.id === m.id && st.local.gauge, set = Far.ok(m.scale);
+  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go') + shareBtn(m)}${st.playerView && !set ? '' : btn('gauge', 'Measure', m.id, g ? 'on' : '')}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
+  ${g ? `<div class="gbar"><div class="chips" role="group" aria-label="What to measure">${[['line', 'Line'], ['path', 'Path'], ...(st.playerView ? [] : [['scale', set ? 'Change scale' : 'Set scale']])].map(([k, t]) => `<button data-act="gaugeMode" data-x="${k}" class="${g.mode === k ? 'on' : ''}" aria-pressed="${g.mode === k}">${t}</button>`).join('')}</div><p id="gtext"></p><div class="chips">${btn('gaugeEnd', 'Finish path')}${btn('gaugeBack', 'Remove last point')}${btn('gaugeClear', 'Clear')}${btn('gauge', 'Done', m.id)}</div></div>` : ''}
+  <div class="mscroll" id="mscroll"><div class="msheet${add ? ' adding' : ''}${g ? ' gauging' : ''}" data-map="${m.id}" style="width:${z}%">${picture(m.img, '', titleOf(m)) }${(m.pins || []).map(p => { const d = S.docs.get(p.to); if (st.playerView && (!d || d.gm)) return ''; return `<button class="pin t-${esc(d?.type || d?.kind || 'x')}" style="left:${+p.x}%;top:${+p.y}%" data-act="pin" data-x="${m.id} ${p.id}"><span>${esc(d && !d.deleted ? titleOf(d) : p.n || 'Pin')}</span></button>`; }).join('')}${g ? '<svg id="gsvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="glab" aria-hidden="true"></div>' : ''}</div></div></article>`;
 }
 
 // ---- options
