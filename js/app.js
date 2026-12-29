@@ -13,6 +13,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
+import * as Far from './measure.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const { rec, player } = Rec, sid = S.uid;
@@ -45,7 +46,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); frame();
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame();
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -59,7 +60,7 @@ function tryDraw() {
 addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = null; st.tq = said; said = ''; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = null; st.tq = said; said = ''; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
 function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
@@ -131,6 +132,7 @@ addEventListener('keydown', e => {
   const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
   const box = $('#ac');
   if (box && !box.hidden && e.target.tagName === 'TEXTAREA') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
+  if (st.local.gauge && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && gaugeKey(e)) return e.preventDefault();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); A.mark(); }
   if (e.target.id === 'pal' && e.key === 'Enter') { e.preventDefault(); dlg.querySelector('.pick a, .pick button')?.click(); }
@@ -139,7 +141,7 @@ addEventListener('keydown', e => {
 // ---- messages and dialogs
 let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { dlg.innerHTML = ''; refresh(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { dlg.innerHTML = ''; if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; refresh(); });
 function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
 async function shrink(file, max) { // keep pictures small enough to sync
   const b = await createImageBitmap(file).catch(() => null); if (!b) { toast('That file is not a picture this device can read.'); return null; }
@@ -190,7 +192,7 @@ const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).j
 let ready = null; // what was checked and is waiting for a yes
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
-  playerView() { flush(); st.playerView = !st.playerView; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
+  playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
   roll(x, el) { doRoll(x, el.dataset.l || ''); },
   diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form><ul id="dlog" class="dlog">${rollLog()}</ul>`); },
   dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
@@ -315,7 +317,10 @@ const A = {
   // maps
   async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
   zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) + +n, r.left + r.width / 2, r.top + r.height / 2); },
-  pinMode(id) { st.local.pin = st.local.pin === id ? null : id; draw(); },
+  gauge(id) { const g = st.local.gauge; st.local.pin = null; st.local.gauge = g ? null : { id, pts: [] }; if (g) return draw(); A.gaugeMode('line'); },
+  gaugeMode(mode) { const { id } = st.local.gauge, need = !Far.ok(S.docs.get(id).scale) && mode !== 'scale'; st.local.gauge = { id, mode: need ? 'scale' : mode, then: need ? mode : 'line', pts: [] }; draw(); },
+  gaugeEnd() { const g = st.local.gauge; if (g.pts.length > 1) g.done = true; gaugeDraw(); }, gaugeBack() { const g = st.local.gauge; g.pts.pop(); g.done = false; g.at = null; gaugeDraw(); }, gaugeClear() { const g = st.local.gauge; g.pts = []; g.done = false; gaugeDraw(); },
+  pinMode(id) { st.local.gauge = null; st.local.pin = st.local.pin === id ? null : id; draw(); },
   pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? (d.kind === 'brew' ? V.brewView(d) : V.md(d.body)) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? d.kind === 'brew' ? V.brewView(d) : `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
   rmPin(x) { const [id, p] = x.split(' '), old = S.docs.get(id).pins; S.patch(id, { pins: old.filter(y => y.id !== p) }); dlg.close(); toast('Pin removed', 'Undo', () => S.patch(id, { pins: old })); },
   // options
@@ -353,19 +358,24 @@ const FORM = {
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
   async site(f) { const b = f.querySelector('.go'), c = S.docs.get(st.camp), repo = Pub.cleanRepo(f.repo.value); b.disabled = true; $('#werr').textContent = ''; try { await Pub.look(repo, c.id); S.patch(c.id, { site: { ...c.site, repo } }); toast('Connected'); draw(); } catch (e) { $('#werr').textContent = e.message; b.disabled = false; } },
+  scale(f, id) {
+    const n = +f.n.value, unit = f.unit.value.trim(), g = st.local.gauge, old = S.docs.get(id).scale || null; if (!(n > 0) || !unit) return; const s = Far.scaleFrom(g.pts, n, unit, tall());
+    S.patch(id, { scale: s }); st.local.gauge = { id, mode: g.then, pts: [] }; dlg.close(); draw(); toast(`Scale set. The whole map is ${Far.say(s[0], unit)} across.`, 'Undo', () => { st.local.gauge = null; S.patch(id, { scale: old }); draw(); });
+  },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
 document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.form) return; e.preventDefault(); FORM[f.dataset.form](f, f.dataset.x, e.submitter?.value); });
 document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac') || (e.button === 1 && e.target.closest('#mscroll'))) e.preventDefault(); });
 document.addEventListener('click', e => {
   const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
+  const gs = e.target.closest('.msheet.gauging'); if (gs) return gaugeTap(e);
   const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
   const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
 });
 // Zooms the open map and keeps the spot at x, y on the screen where it is
 function zoomMap(to, x, y) {
   const b = $('#mscroll'), s = $('.msheet'), a = s.getBoundingClientRect(), z = Math.max(100, Math.min(600, to)); st.local['z' + s.dataset.map] = z; s.style.width = z + '%';
-  const n = s.getBoundingClientRect(); b.scrollLeft += n.left + (x - a.left) / a.width * n.width - x; b.scrollTop += n.top + (y - a.top) / a.height * n.height - y;
+  const n = s.getBoundingClientRect(); b.scrollLeft += n.left + (x - a.left) / a.width * n.width - x; b.scrollTop += n.top + (y - a.top) / a.height * n.height - y; gaugeDraw();
 }
 // Ctrl + wheel zooms the map at the pointer. A pinch on a touchpad arrives as the same event, in smaller steps.
 document.addEventListener('wheel', e => {
@@ -378,6 +388,46 @@ document.addEventListener('pointerdown', e => {
   b.onpointermove = m => { b.scrollLeft += x - m.clientX; b.scrollTop += y - m.clientY; x = m.clientX; y = m.clientY; };
   b.onlostpointercapture = () => { b.onpointermove = b.onlostpointercapture = null; b.classList.remove('panning'); };
 });
+// ---- measuring on a map: st.local.gauge holds the points, and nothing drawn here is saved but the scale
+let press = null; // where the mouse went down, so a line can also be dragged out
+const tall = () => { const i = $('.msheet img'); return i.naturalWidth ? i.naturalHeight / i.naturalWidth : 0; };
+const spot = (x, y) => { const r = $('.msheet').getBoundingClientRect(), p = (v, a, n) => +Math.max(0, Math.min(100, 100 * (v - a) / n)).toFixed(3); return { x: p(x, r.left, r.width), y: p(y, r.top, r.height) }; };
+function gaugeAdd(p) { const g = st.local.gauge; if (g.done) { g.pts = []; g.done = false; } g.pts.push(p); if (g.mode !== 'path' && g.pts.length === 2) g.done = true; }
+function gaugeTap(e) {
+  const g = st.local.gauge, dragged = press?.on; press = null; if (!tall()) return toast('Wait for the map picture to load first.');
+  if (e.detail > 1 && !dragged) { if (g.mode === 'path') A.gaugeEnd(); return; } // the first click of the two already added the point
+  gaugeAdd(spot(e.clientX, e.clientY)); g.at = null; gaugeDraw(); if (g.mode === 'scale' && g.done) askScale(g);
+}
+function askScale(g) {
+  const a = $('.msheet').getBoundingClientRect(), [p, q] = g.pts; if (Math.hypot((q.x - p.x) * a.width, (q.y - p.y) * a.height) < 800) { A.gaugeClear(); return toast('Those two points are too close together. Pick a longer distance, or zoom in.'); }
+  const unit = S.docs.get(g.id).scale?.[1] || live('map').find(m => Far.ok(m.scale))?.scale[1] || 'miles';
+  modal('Set the scale', `<form data-form="scale" data-x="${g.id}" class="grid"><p>How far is it between the two points?</p><label class="fld"><span>Distance</span><input id="scn" name="n" type="number" min="0" step="any" inputmode="decimal" required></label><label class="fld"><span>Unit</span><input id="scu" name="unit" list="units" maxlength="20" required autocomplete="off" value="${esc(unit)}"></label><datalist id="units">${Far.UNITS.map(u => `<option value="${u}">`).join('')}</datalist><button class="go">Set scale</button></form>`); $('#scn').focus();
+}
+function gaugeKey(e) {
+  const g = st.local.gauge; if (e.ctrlKey || e.altKey || e.metaKey) return false;
+  if (e.key === 'Escape') { g.pts.length && !g.done ? A.gaugeClear() : A.gauge(); return true; }
+  if (e.key === 'Backspace' && g.pts.length) { A.gaugeBack(); return true; }
+  if (e.key === 'Enter' && g.mode === 'path' && e.target.tagName !== 'BUTTON') { A.gaugeEnd(); return true; }
+}
+function gaugeDraw() {
+  const g = st.local.gauge, svg = $('#gsvg'); if (!g || !svg) return; const s = S.docs.get(g.id).scale, w = $('.msheet').clientWidth, h = w * tall();
+  const pts = g.at && g.pts.length && !g.done ? [...g.pts, g.at] : g.pts, line = pts.map((p, i) => `${i ? 'L' : 'M'}${p.x} ${p.y}`).join(''), dots = pts.map(p => `M${p.x} ${p.y}h.001`).join('');
+  svg.innerHTML = ['edge', 'ink'].map(c => `<path class="${c}" d="${line}"/><path class="${c} dot" d="${dots}"/>`).join('');
+  const legs = pts.length - 1, sum = g.mode !== 'scale' && legs > 0 && Far.ok(s) ? Far.say(Far.length(pts, s), s[1]) : '', tag = (x, y, up, t, c) => `<span class="${c}" style="left:${x}%;top:${y}%;transform:translate(${-x}%,${up})">${esc(t)}</span>`, end = pts.at(-1);
+  $('#glab').innerHTML = !sum ? '' : (legs > 1 ? pts.slice(1).map((b, i) => { const a = pts[i]; return Math.hypot((b.x - a.x) * w, (b.y - a.y) * h) < 9000 ? '' : tag((a.x + b.x) / 2, (a.y + b.y) / 2, '-50%', Far.say(Far.length([a, b], s), s[1]), 'leg'); }).join('') : '') + tag(end.x, end.y, h - end.y / 100 * h > 48 ? '14px' : 'calc(-100% - 14px)', sum, '');
+  const tap = desk ? 'Click' : 'Tap', n = g.pts.length;
+  $('#gtext').innerHTML = g.mode === 'scale' ? (n ? 'Now the other end.' : `${Far.ok(s) ? '' : 'This map has no scale yet. '}${tap} both ends of a distance you know, such as the map’s scale bar.`)
+    : sum ? `<b>${esc(sum)}</b>${g.mode === 'path' ? ` ${legs === 1 ? 'in 1 leg' : `in ${legs} legs`}` : ''}` : n ? `${tap} the ${g.mode === 'path' ? 'next' : 'other'} point.` : `${tap} where to start.`;
+  const show = (a, on) => { $(`.gbar [data-act=${a}]`).hidden = !on; }; show('gaugeEnd', g.mode === 'path' && n > 1 && !g.done); show('gaugeBack', g.mode === 'path' && n > 0); show('gaugeClear', n > 0);
+}
+document.addEventListener('pointerdown', e => { press = e.button === 0 && e.pointerType !== 'touch' && e.target.closest('.gauging') ? { x: e.clientX, y: e.clientY } : null; });
+document.addEventListener('pointermove', e => {
+  const g = st.local.gauge; if (!g || dlg.open || e.pointerType === 'touch' || e.buttons & 4 || !tall()) return;
+  if (press && !press.on && e.buttons & 1 && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) { press.on = true; if (g.done || !g.pts.length) gaugeAdd(spot(press.x, press.y)); }
+  const at = e.target.closest('.gauging') ? spot(e.clientX, e.clientY) : null; if (!at && !g.at) return; g.at = at; if (g.pts.length && !g.done) gaugeDraw();
+});
+document.addEventListener('load', e => { if (e.target.closest?.('.gauging')) gaugeDraw(); }, true); // a redraw loads the picture again, and the labels need its shape
+document.addEventListener('dragstart', e => { if (e.target.closest?.('.gauging')) e.preventDefault(); });
 function addPin(sh, e) {
   const r = sh.getBoundingClientRect(), id = sh.dataset.map, at = { x: +(100 * (e.clientX - r.left) / r.width).toFixed(2), y: +(100 * (e.clientY - r.top) / r.height).toFixed(2) }; st.local.pin = null;
   const l = [...live('entry'), ...live('map').filter(m => m.id !== id), ...live('sess')].sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
