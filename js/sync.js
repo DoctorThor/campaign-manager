@@ -3,13 +3,14 @@
 import * as S from './store.js';
 import { merge, same } from './merge.js';
 import { host } from './host.js';
+import { inFolder, home, shelf } from './folder.js';
 export const sync = { state: 'off', msg: '', at: 0, left: 0 };
 const subs = new Set(); export const onSync = f => subs.add(f);
 const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
 // the Windows and Android apps keep the token in the system's own encrypted storage
 const store = async () => { if (host && cfg) { await host.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (host) await host.setSecret(null); return S.setKV('sync', cfg); };
-const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'script', 'brew'];
+const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'script', 'brew', 'conf'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 export const gh = async (repo, path, o = {}) => {
@@ -108,16 +109,18 @@ async function once() {
   if (gone.length) await S.setKV('mediaDel', (await S.getKV('mediaDel') || []).filter(x => !gone.includes(x)));
 
   // Pictures and recordings go one at a time, so a dropped connection loses little
-  const refs = new Map([...S.docs.values()].flatMap(S.blobRefs).map(r => [r.blob, r])), here = new Set(await S.idbKeys('blobs'));
-  const isAudio = r => /^audio|^video/.test(r.type), send = [];
-  for (const [id, r] of refs) if (here.has(id) && !media[id] && (cfg.audio || !isAudio(r))) send.push(id);
+  const refs = new Map([...S.docs.values()].flatMap(S.blobRefs).map(r => [r.blob, r])), here = new Set(await S.blobKeys());
+  const isAudio = r => /^audio|^video/.test(r.type), send = [], shelved = new Set(shelf.files.map(f => f[0])), sent = await S.getKV('sent') || {}, all = await S.getKV('sendShelf');
+  // while recordings are kept in a folder none are sent. Afterwards, the ones already in the folder go only if that was asked for
+  for (const [id, r] of refs) if (here.has(id) && !media[id] && (!isAudio(r) || (cfg.audio && !inFolder() && !sent[id] && (all || !shelved.has(id))))) send.push(id);
   for (const [n, id] of send.entries()) {
-    set({ left: send.length - n }); const row = await S.idbGet('blobs', id); if (!row || row.size > 70e6) continue;
+    set({ left: send.length - n }); const row = await S.getBlob(id); if (!row || row.size > 70e6) continue;
     const b = await post('/git/blobs', { content: await b64(row.blob), encoding: 'base64' });
     at = await commit(at.head, await post('/git/trees', { base_tree: at.tree, tree: [{ path: `media/${id}`, mode: '100644', type: 'blob', sha: b.sha }] }));
-    media[id] = b.sha; await S.setKV('media', media); await S.idbPut('blobs', { ...row, synced: true });
+    media[id] = b.sha; await S.setKV('media', media); if (!shelved.has(id)) await S.idbPut('blobs', { ...row, synced: true });
   }
-  for (const [id, r] of refs) if (!here.has(id) && media[id] && !isAudio(r)) { await fetchMedia(r); S.docs.size && subs.forEach(f => f('media')); }
+  for (const [id, r] of refs) if (!here.has(id) && media[id] && (!isAudio(r) || (home() && shelf.ok))) { // the folder gets a copy of every recording that is on GitHub
+    await fetchMedia(r); S.docs.size && subs.forEach(f => f('media')); }
 }
 export const available = id => !!media[id];
 export async function fetchMedia(r) { const b = await api(`/git/blobs/${media[r.blob]}`, { raw: true }); await S.saveBlob(new Blob([b], { type: r.type }), r.type, r.blob, true); }

@@ -43,7 +43,7 @@ export async function run(id, here) { // finished parts are kept, so stopping or
   if (job.sess) return; const todo = waiting(S.docs.get(id)).filter(p => here.has(p.blob)), all = todo.reduce((n, p) => n + p.dur, 0) || 1; let past = 0; cancel = false; Object.assign(job, { sess: id, done: 0 }); emit();
   try {
     for (const p of todo) {
-      const pcm = await samples((await S.idbGet('blobs', p.blob)).blob), out = [];
+      const pcm = await samples((await S.getBlob(p.blob)).blob), out = [];
       for (let i = 0; i < pcm.length || !i; i += MINUTE) {
         while (rec.on && !cancel) { if (!job.paused) { job.paused = true; emit(); } await new Promise(r => setTimeout(r, 1000)); } if (job.paused) { job.paused = false; emit(); } // recording always comes first
         if (cancel) return 'stopped';
