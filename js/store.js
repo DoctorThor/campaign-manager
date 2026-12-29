@@ -103,13 +103,21 @@ export const list = (kind, camp) => [...docs.values()].filter(d => d.kind === ki
 export async function saveBlob(blob, type = blob.type, id = uid(), synced = false) {
   await idbPut('blobs', { id, type, size: blob.size, blob, synced }); return { blob: id, type, size: blob.size };
 }
+// Recordings can also live in a folder on this computer. js/folder.js says what is there
+let shelf = null; export const setShelf = s => { shelf = s; };
+export const blobKeys = async () => [...new Set([...await idbKeys('blobs'), ...(shelf?.keys() || [])])];
+export async function getBlob(id) {
+  const r = await idbGet('blobs', id); if (r || !shelf?.keys().includes(id)) return r;
+  const type = [...docs.values()].flatMap(blobRefs).find(x => x.blob === id)?.type || 'audio/webm', b = await shelf.get(id).catch(() => null); return b ? { id, type, size: b.size, blob: new Blob([b], { type }) } : undefined;
+}
 const urls = new Map();
 export async function blobUrl(id) {
   if (urls.has(id)) return urls.get(id);
-  const r = await idbGet('blobs', id); if (!r) return null;
+  const r = await getBlob(id); if (!r) return null;
   const u = URL.createObjectURL(r.blob); urls.set(id, u); return u;
 }
-export async function dropBlob(id, everywhere) {
+export async function dropBlob(id, everywhere, folder) { // files in the folder go only when the person deletes the recording itself
+  if (folder && shelf?.keys().includes(id)) await shelf.drop(id);
   await idbDel('blobs', id); if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
   if (everywhere) await setKV('mediaDel', [...new Set([...(await getKV('mediaDel') || []), id])]);
 }

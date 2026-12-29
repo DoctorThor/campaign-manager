@@ -51,6 +51,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -229,7 +231,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String state() { return RecService.state(); }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void call(int id, String op, String arg) {
-            (op.equals("ddb") ? net : jobs).execute(() -> {
+            (op.equals("ddb") || op.equals("deliver") ? net : jobs).execute(() -> {
                 try {
                     if (op.equals("recStart")) runOnUiThread(() -> start(id, arg)); else reply(id, true, run(op, arg));
                 } catch (Exception e) { reply(id, false, String.valueOf(e.getMessage())); }
@@ -259,6 +261,7 @@ public class MainActivity extends Activity {
             case "settings": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))); return null;
             case "fileStart": Files.deleteIfExists(draft().toPath()); return null;
             case "fileAdd": try (FileOutputStream o = new FileOutputStream(draft(), true)) { o.write(Base64.decode(arg, Base64.DEFAULT)); } return null;
+            case "deliver": { JSONObject o = new JSONObject(arg); return Base64.encodeToString(deliver(o.getString("to"), o.getString("id")), Base64.NO_WRAP); }
             case "fileEnd": keep(new JSONObject(arg)); return null;
             default: throw new IllegalArgumentException("refused");
         }
@@ -299,6 +302,28 @@ public class MainActivity extends Activity {
             why = s == 401 || s == 403 ? "private" : s == 404 ? "missing" : s == 429 ? "busy" : "changed";
         } catch (IOException e) { why = "offline"; } finally { if (c != null) c.disconnect(); }
         return new JSONObject().put("why", why).toString();
+    }
+
+    /** Takes a sealed recording to the computer that keeps them (desktop/post.mjs), which must be on this home network. Only sealed bytes travel. */
+    private byte[] deliver(String to, String id) throws IOException {
+        if (!to.matches("(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.)[\\d.]{3,11}:\\d{2,5}") || !id.matches("[a-z0-9]{4,40}")) throw new IOException("refused");
+        String[] a = to.split(":");
+        try (Socket s = new Socket()) {
+            s.connect(new InetSocketAddress(a[0], Integer.parseInt(a[1])), 4000);
+            s.setSoTimeout(100000);
+            OutputStream out = s.getOutputStream();
+            out.write(("POST /rec/" + id + " HTTP/1.1\r\nHost: " + to + "\r\nContent-Length: " + draft().length() + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            Files.copy(draft().toPath(), out);
+            out.flush();
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            InputStream in = s.getInputStream();
+            byte[] b = new byte[4096];
+            for (int n; (n = in.read(b)) > 0 && o.size() < 20000; ) o.write(b, 0, n);
+            String all = o.toString(StandardCharsets.ISO_8859_1.name());
+            int end = all.indexOf("\r\n\r\n");
+            if (!all.startsWith("HTTP/1.1 200 ") || end < 0) throw new IOException("refused");
+            return all.substring(end + 4).getBytes(StandardCharsets.ISO_8859_1);
+        } finally { draft().delete(); }
     }
 
     // ---- saving files where other apps can see them

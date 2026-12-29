@@ -15,6 +15,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
+import * as Folder from './folder.js';
 import * as Far from './measure.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
@@ -72,6 +73,7 @@ const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d
 S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
+  if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
   if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
@@ -119,6 +121,8 @@ document.addEventListener('change', async e => {
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
+  if (t.dataset.opt === 'keep') return t.value === 'folder' ? A.folderPick() : A.folderOff();
+  if (t.dataset.opt === 'wifi') { await Folder.wifi(t.checked); Sync.schedule(500); return refresh(); }
   if (t.dataset.opt === 'audio') { await Sync.setOpt({ audio: t.checked }); return refresh(); }
 });
 addEventListener('pagehide', flush);
@@ -174,8 +178,8 @@ function doRoll(x, label, adv = 0) {
   return r;
 }
 const rollLog = () => st.rolls.map(r => `<li><b class="${r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
-async function here() { st.here = new Set(await S.idbKeys('blobs')); const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
-async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast('That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
+async function here() { st.here = new Set(await S.blobKeys()); st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
+async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast(Folder.home() && !Folder.shelf.ok ? 'The folder with your recordings cannot be found.' : Folder.inFolder() ? 'That part is not on this device.' : 'That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
 
 // ---- the search palette and pickers
 function palette(q) {
@@ -327,7 +331,7 @@ const A = {
   usePick(id) { flush(); modal('Add pages and fights', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
   useAdd(x) { const [id, to] = x.split(' '), l = S.docs.get(id).use || []; S.patch(id, { use: l.some(u => u.to === to) ? l.filter(u => u.to !== to) : [...l, { id: sid(), to }] }); $('#uses').innerHTML = V.useRows(id, $('#uq').value); $(`[data-act=useAdd][data-x="${x}"]`)?.focus(); },
   async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
-  recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); toTab(s, 'during'); go('d-' + s); refresh(); },
+  recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); Folder.run(); toTab(s, 'during'); go('d-' + s); refresh(); },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = live('sess').find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
   mark() { if (!rec.on) return toast('Moments can be marked while a session is recording.'); const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
@@ -337,7 +341,7 @@ const A = {
   skip(x) { const [id, n] = x.split(' '); if (!rec.on) playAt(id, Math.max(0, (player.sess === id ? Rec.position() : 0) + +n)); },
   rate() { player.rate = { 1: 1.25, 1.25: 1.5, 1.5: 2, 2: 1 }[player.rate]; player.el.playbackRate = player.rate; draw(); },
   async recOpts() { const o = await S.getKV('mic') || {}, l = phone ? await phone.mics() : (await navigator.mediaDevices?.enumerateDevices?.() || []).filter(d => d.kind === 'audioinput' && d.deviceId); modal('Microphone', `<form data-form="mic" class="grid"><label class="fld"><span>Microphone</span><select name="mic" id="mmic"><option value="">Device default</option>${l.map((d, i) => `<option value="${esc(d.deviceId)}"${o.mic === d.deviceId ? ' selected' : ''}>${esc(d.label || 'Microphone ' + (i + 1))}</option>`).join('')}</select></label><label class="fld"><span>Quality</span><select name="bits" id="mbits">${[[24000, 'Small, 11 MB an hour'], [32000, 'Standard, 14 MB an hour'], [64000, 'High, 29 MB an hour']].map(([v, t]) => `<option value="${v}"${(o.bits || 32000) === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk"><input type="checkbox" name="clean" id="mclean"${o.clean ? ' checked' : ''}> Reduce background noise. Leave this off if quiet players sound cut off</label><button class="go">Save</button></form>${l.some(d => d.label) ? '' : '<p class="mut">Names appear after you have recorded once.</p>'}`); },
-  async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); },
+  async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6 && !Folder.inFolder()) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); Folder.run(); },
   async hear(id) {
     if (rec.on) return toast('Transcription waits until recording stops.'); let why;
     if (!Ear.job.ready) { st.local.hearNext = id; why = await Ear.getModel(); st.local.hearNext = null; if (why) { refresh(); return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`); } }
@@ -356,8 +360,8 @@ const A = {
   delScript(id) { const d = Ear.script(id); S.remove(d.id); toast('Transcript deleted', 'Undo', () => S.put(d)); },
   async dropModel() { await Ear.dropModel(); toast('Speech model removed'); },
   async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
-  async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.idbGet('blobs', p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
-  async delAudio(id) { if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true); await here(); toast('Recording deleted'); refresh(); },
+  async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.getBlob(p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
+  async delAudio(id) { if (Folder.home() && !Folder.shelf.ok) return toast('Connect the drive with your recordings folder first.'); if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true, true); await here(); toast(Folder.canSend() ? `Recording deleted. Any copy in the folder on ${Folder.conf().name} stays` : 'Recording deleted'); refresh(); },
   // maps
   async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
   zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) + +n, r.left + r.width / 2, r.top + r.height / 2); },
@@ -371,6 +375,11 @@ const A = {
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
   async backup(k = 'all') { toast('Packing your backup…'); save(`Campaign backup ${Rec.localDate()}.zip`, await pack(k)); if (!host) toast('Backup saved'); },
+  async folderPick() { flush(); try { if (await Folder.choose()) { toast('Recordings are kept in that folder from now on'); Sync.schedule(500); } } catch { toast('Nothing can be saved in that folder. Choose another one.'); } await here(); draw(); },
+  folderOff() { if (!Folder.home() || !Folder.shelf.files.length) return A.folderLeave(''); modal('Keep recordings on GitHub', V.leaveFolder()); },
+  async folderLeave(all) { dlg.close(); Folder.useGitHub(all === 'all'); await here(); Sync.schedule(500); toast('New recordings go to GitHub from now on'); draw(); },
+  folderOpen: () => desk.shelf('open'), async folderAgain() { await Folder.run(true); await here(); draw(); },
+  async folderSend() { toast(`Looking for ${Folder.conf().name}…`); await Folder.run(true); await here(); toast(!st.unsent ? 'Every recording is on your computer now' : Folder.line.missed ? 'Your computer did not answer. Check that Campaign Manager is open there and both are on the same Wi-Fi.' : 'Not every recording could be sent yet. It will be tried again.'); draw(); },
   appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true),
   async restore() { // reads the backup and shows what it would change; nothing is taken in yet
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
@@ -382,7 +391,7 @@ const A = {
   },
   async restoreGo(how) {
     const o = opened; opened = null; if (!o) return; dlg.close(); flush(); try {
-      const take = [...o.p.missing, ...o.p.newer, ...(how === 'all' ? o.p.older : [])], type = new Map(o.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.idbKeys('blobs'));
+      const take = [...o.p.missing, ...o.p.newer, ...(how === 'all' ? o.p.older : [])], type = new Map(o.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.blobKeys());
       for (const [name, get] of o.z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
       for (const d of take) { S.keep(d.id, 'backup'); S.put(d); }
       if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); st.edit = null; await here(); toast(take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here'); go('home');
@@ -545,15 +554,15 @@ async function ddbUpdate(asked) {
 // ---- backups
 async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
-    const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
+    const all = [...S.docs.values()].filter(d => !d.deleted && d.kind !== 'conf'), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
     for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
-    for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
+    for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
 }
 async function autoBackup() { // not on the web: a daily copy in Documents
   if (!changed || !S.list('camp').length) return; changed = false;
-  try { const z = await pack('small'); await (phone ? phone.backup(z) : desk.backup(await z.arrayBuffer())); } catch { changed = true; }
+  try { const z = await pack('small'); await (phone ? phone.backup(z) : desk.backup(await z.arrayBuffer(), Folder.home())); } catch { changed = true; }
 }
 
 const follow = () => { ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); }); };
@@ -564,9 +573,10 @@ function desktop() {
   desk.onCommand(async (c, x) => {
     if (c === 'go') return go(x); if (c === 'scribe') return Ear.progress(x);
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
+    if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return toast(`Version ${x} is ready`, 'Restart to update', () => rec.on ? toast('Stop recording first, then update.') : desk.update());
-    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Sync.run().then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
+    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
 
@@ -596,15 +606,18 @@ async function tidy() { // only when this device has just agreed with the others
   if (Date.now() - swept < 6 * 3600e3 || rec.on || (Sync.config() && Sync.sync.state !== 'ok')) return; swept = Date.now();
   try { await S.prune(); if (await S.sweep()) { await here(); Sync.schedule(2000); refresh(); } } catch { swept = 0; }
 }
+// ---- recordings kept in a folder on one computer
+let foldWas = ''; Folder.onFolder(async () => { await here(); const k = JSON.stringify([Folder.shelf, Folder.line, st.unsent]); if (k === foldWas) return; foldWas = k; if (route === 'options' || route.startsWith('d-')) refresh(); });
 // ---- start
-let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') tidy(); await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
+let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await Folder.run(); await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') { tidy(); Folder.run(); } await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
   if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
   try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
   await loadRules(); ownRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
+  await Folder.init();
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
-  await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3);
+  await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3); Folder.run(); setInterval(() => Folder.run(), 5 * 60e3);
   if (desk) return desktop(); if (phone) return android();
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js').catch(() => null); if (!r) return; let re = false;

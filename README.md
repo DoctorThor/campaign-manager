@@ -8,6 +8,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel zooms, and dragging with the middle button moves the map
 - **History and trash**: every page, session, character, encounter and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
+- **Recordings**: kept on GitHub with everything else, or in a folder on one Windows computer, which phones and tablets can send theirs to over Wi-Fi
 
 ## How it is put together
 
@@ -34,6 +35,14 @@ GitHub Actions builds it and tests it on an emulator (`.github/workflows/android
 ## Transcription
 
 `desktop/scribe.mjs` downloads the speech model once (NVIDIA Parakeet TDT 0.6B v2, English, pinned with checksums in `desktop/model.mjs`) and `desktop/scribe-worker.mjs` runs it in a separate process through sherpa-onnx. Audio never leaves the computer. To include it in `npm run test:desktop`, set `MODEL_DIR` to a folder holding the files that `desktop/model.mjs` lists. `test/speech.wav` is a LibriSpeech clip (CC BY 4.0) and `desktop/vad.onnx` is Silero VAD v5 (MIT).
+
+## Recordings in a folder
+
+Sync, backup and campaigns > Where recordings are kept switches between GitHub and a folder on a Windows computer. The choice is a synced document (kind `conf`), so every device follows it. Notes, maps, pictures and transcripts sync through GitHub either way.
+
+`js/folder.js` decides what goes where. A recording is always made inside the app first, and leaves it only after the file in the folder has been read back and matches, so an unplugged drive loses nothing. Recordings already on GitHub are copied down and not removed there. `desktop/shelf.mjs` reads and writes the files, which are named after the session and end with the recording's id in brackets. They can be moved to other subfolders, as long as the id stays. The app deletes one only through Delete recording, and then to the Recycle Bin.
+
+When it is turned on, `desktop/post.mjs` listens on the home network (port 47615) while the app is open. Its addresses and a random key reach the other devices through the private data repository. Every recording and every answer is sealed with that key (AES-128-GCM). Only recordings of a session the computer already knows are accepted, and nothing can be read back out. The sending device keeps its own copy. The web version cannot send.
 
 ## The players' website
 
