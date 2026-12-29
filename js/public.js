@@ -4,6 +4,7 @@ import { esc, render, inline, plain, strip, links } from './md.js';
 import { TYPES, PLURAL } from './rules.js';
 import { lexicon, mentions } from './mentions.js';
 import * as Far from './measure.js';
+import { clock, open } from './lines.js';
 
 export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
 const NOTES = { npc: ['Wants', 'Voice and manner'], creature: ['AC', 'HP', 'Initiative bonus', 'CR'] }; // written for the GM, so off until turned on
@@ -13,9 +14,19 @@ export const isShared = d => !!d && !d.deleted && !d.gm && d.share === true && [
 export const fieldsOf = d => { const own = (TYPES[d.type] || TYPES.note)[1]; return [...new Set([...own, ...Object.keys(d.fields || {})])].filter(k => String(d.fields?.[k] ?? '').trim()); };
 export const shows = (d, k) => d.show?.[k] ?? ((TYPES[d.type] || TYPES.note)[1].includes(k) && !(NOTES[d.type] || []).includes(k));
 const seen = d => d.kind === 'map' ? [] : fieldsOf(d).filter(k => shows(d, k)).map(k => [k, String(d.fields[k])]);
-const textOf = d => d.kind === 'map' ? '' : strip(d.body), said = d => plain([titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].join('\n'), true);
-const kindOf = d => d.kind === 'map' ? 'Map' : (TYPES[d.type] || TYPES.note)[0], byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
+const textOf = d => ['map', 'script'].includes(d.kind) ? '' : strip(d.body), said = d => plain([titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].join('\n'), true);
+const kindOf = d => d.kind === 'script' ? 'Session' : d.kind === 'map' ? 'Map' : (TYPES[d.type] || TYPES.note)[0], byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
 const pic = (d, up = '../', cls = '') => d.img?.blob ? `<img${cls} src="${up}media/${d.img.blob}.webp" alt="${esc(d.alt || (d.kind === 'map' ? 'Map: ' : 'Picture of ') + titleOf(d))}">` : '';
+
+// A session's transcript as players get it: its title, number, date and the lines left open. Nothing else of the session is read here
+export function tale(d, s, all = false) {
+  const [y, m, n] = String(s.date || '').split('-').map(Number), day = n ? `${n} ${'January February March April May June July August September October November December'.split(' ')[m - 1]} ${y}` : '';
+  return { id: d.id, kind: 'script', sess: s.id, title: titleOf(s), date: s.date || '', num: +s.num || 0, when: [s.num ? `Session ${s.num}` : '', day].filter(Boolean).join(', ') || 'Session', rows: open(d, s, all) };
+}
+export function tales(docs) { // newest first
+  const by = new Map(docs.map(d => [d.id, d])), ok = s => s?.kind === 'sess' && !s.deleted;
+  return docs.filter(d => d.kind === 'script' && !d.deleted && d.share === true && ok(by.get(d.sess))).map(d => tale(d, by.get(d.sess))).filter(t => t.rows.length).sort((a, b) => b.date.localeCompare(a.date) || b.num - a.num || a.id.localeCompare(b.id));
+}
 
 // What one page says to players, without links: shown in the app before a page is shared
 export const preview = d => { const o = { player: true, dice: false, link: (t, a) => `<b>${esc(a || t)}</b>` }; return { fields: seen(d).map(([k, v]) => [k, inline(v, o)]), body: render(textOf(d), o) }; };
@@ -72,15 +83,25 @@ ${body}
 
 // docs: every document of one campaign. Returns the site's text files, the pictures it needs and anything stopping it.
 export function build(docs, camp) {
-  const pages = docs.filter(isShared).sort(byTitle), stop = pages.filter(broken), at = new Map(), files = new Map(), media = new Map();
+  const pages = docs.filter(isShared).sort(byTitle), talk = tales(docs), stop = pages.filter(broken), at = new Map(), files = new Map(), media = new Map();
   for (const d of [...pages].reverse()) for (const a of (d.alias || '').split(',')) if (a.trim()) at.set(a.trim().toLowerCase(), d); for (const d of [...pages].reverse()) at.set(titleOf(d).toLowerCase(), d);
   const link = (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="${d.id}.html">${esc(a || t)}</a>` : esc(a || t); }, o = { player: true, dice: false, link };
   const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0 };
   const out = new Map(pages.map(d => [d, new Set([textOf(d), ...seen(d).map(x => x[1])].flatMap(links).map(t => at.get(t.toLowerCase())).filter(Boolean))]));
   const pins = d => (d.kind === 'map' ? d.pins || [] : []).map(p => ({ x: +p.x || 0, y: +p.y || 0, d: pages.find(x => x.id === p.to) })).filter(p => p.d);
+  // Names said at the table link to shared pages by title or first name. Every page takes part, so a name that belongs to an unshared one stays plain, and other names never count, so a link cannot give away who somebody really is
+  const off = new Set((camp.unlinked || []).map(x => x.id)), lex = talk.length ? lexicon(docs.filter(d => ['entry', 'pc', 'map'].includes(d.kind) && !d.deleted && !off.has(d.id) && (d.title || d.name || '').trim()).map(d => ({ id: d.id, title: titleOf(d), alias: '', person: d.kind === 'pc' || d.type === 'npc', common: ['creature', 'item'].includes(d.type) }))) : null, open = new Map(pages.map(d => [d.id, d]));
+  for (const t of talk) {
+    const met = new Set(), seen = new Set(), rows = t.rows.map(([ms, x]) => { let h = '', i = 0; for (const [a, b, p] of mentions(x, lex)) if (open.has(p)) { met.add(open.get(p)); h += `${esc(x.slice(i, a))}<a href="${p}.html">${esc(x.slice(a, b))}</a>`; i = b; } const id = `t${Math.round(ms)}`, first = !seen.has(id); seen.add(id); return `<li${first ? ` id="${id}"` : ''}><a class="at" href="#${id}">${clock(ms)}</a><p>${h + esc(x.slice(i))}</p></li>`; });
+    out.set(t, met); files.set(`p/${t.id}.html`, shell(site, t.title, `<article><div class="title"><p class="kind">${esc(t.when)}</p><h1>${esc(t.title)}</h1></div>
+<p class="mut">Written down by a computer from the recording, so some words will be wrong.</p>
+<ol class="talk">
+${rows.join('\n')}
+</ol></article>`, '../'));
+  }
   for (const d of pages) {
     if (d.img?.blob) media.set(d.img.blob, { ref: d.img, max: d.kind === 'map' ? 3200 : 1400, page: d });
-    const back = pages.filter(x => x !== d && (out.get(x).has(d) || pins(x).some(p => p.d === d))), ps = pins(d), f = seen(d), body = d.kind === 'map' ? '' : outline(render(textOf(d), o));
+    const back = [...pages, ...talk].filter(x => x !== d && (out.get(x).has(d) || pins(x).some(p => p.d === d))), ps = pins(d), f = seen(d), body = d.kind === 'map' ? '' : outline(render(textOf(d), o));
     const side = f.length || (d.img && d.kind === 'entry') ? `<aside class="info" aria-label="At a glance">${pic(d)}${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}</aside>` : '';
     const row = x => `<li><a href="${x.to}.html">${esc(titleOf(pages.find(p => p.id === x.to)))}</a> <span>${esc(Far.say(x.n, x.unit, 'en'))}</span></li>`; // always 'en', so that every device writes the same page
     const near = apart(d, pages).map(([m, l]) => { const r = l.map(x => row({ ...x, unit: m.scale[1] })), n = r.length > 9 ? 8 : 9; return `<p class="mut">In a straight line on <a href="${m.id}.html">${esc(titleOf(m))}</a></p><ul class="list">${r.slice(0, n).join('')}</ul>${r.length > n ? `<details><summary>Show ${r.length - n} more</summary><ul class="list">${r.slice(n).join('')}</ul></details>` : ''}`; }).join('');
@@ -92,13 +113,15 @@ ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Ment
 </article>`, '../'));
   }
   const groups = [...Object.keys(TYPES).map(t => [PLURAL[t], pages.filter(d => d.kind === 'entry' && (TYPES[d.type] ? d.type : 'note') === t)]), ['Maps', pages.filter(d => d.kind === 'map')]].filter(g => g[1].length), intro = strip(camp.site?.intro || '');
+  const told = l => `<ul class="list">${l.map(t => `<li><a href="p/${t.id}.html">${esc(t.title)}</a> <span class="mut">${esc(t.when)}</span></li>`).join('')}</ul>`;
   files.set('index.html', shell(site, site.title, `<div class="hero"><div class="room"><h1>${esc(site.title)}</h1>${intro ? render(intro, { ...o, link: (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="p/${d.id}.html">${esc(a || t)}</a>` : esc(a || t); } }) : ''}<form role="search" id="find"><label for="q">Search the encyclopedia</label><div><input id="q" name="q" type="search" autocomplete="off"><button>Search</button></div></form></div></div>
 <p id="count" role="status"></p><ul id="hits" class="list" hidden></ul>
-<div id="all">${groups.map(([t, l]) => `<section><h2>${t} <small>${l.length}</small></h2><ul class="list">${l.map(d => `<li><a href="p/${d.id}.html">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>`).join('\n') || '<p>There is nothing here yet. Come back after the next session.</p>'}</div>`, '', 'index.html'));
+<p id="more" hidden></p>
+<div id="all">${talk.length ? `<section id="sessions"><h2>Sessions <small>${talk.length}</small></h2>${told(talk.slice(0, 5))}${talk.length > 5 ? `<details><summary>Show ${talk.length - 5} more</summary>${told(talk.slice(5))}</details>` : ''}</section>\n` : ''}${groups.map(([t, l]) => `<section><h2>${t} <small>${l.length}</small></h2><ul class="list">${l.map(d => `<li><a href="p/${d.id}.html">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>`).join('\n') || (talk.length ? '' : '<p>There is nothing here yet. Come back after the next session.</p>')}</div>`, '', 'index.html'));
   const year = d => { const m = seen(d).find(x => x[0] === 'Year')?.[1].match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, val = (d, k) => plain(seen(d).find(x => x[0] === k)?.[1] || '', true);
   if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? 0 : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
   files.set('404.html', `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found</title><style>body{background:#0b2029;color:#e6f1f5;font:20px/1.5 system-ui,sans-serif;padding:12vh 24px;max-width:36em;margin:auto}</style></head><body><h1>Page not found</h1><p>This page is not in the encyclopedia, or it has been taken out.</p></body></html>\n`);
-  files.set('search.json', JSON.stringify(pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() }))));
+  files.set('search.json', JSON.stringify([...pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() })), ...talk.map(t => ({ u: `p/${t.id}.html`, t: t.title, k: 'Session', x: t.when }))]));
   files.set('.nojekyll', ''); files.set(MARK, camp.id + '\n');
-  return { pages, files, media, stop, title: site.title };
+  return { pages: [...pages, ...talk], files, media, stop, title: site.title };
 }

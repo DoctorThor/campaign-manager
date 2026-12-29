@@ -3,6 +3,7 @@
 import * as S from './store.js';
 import { rec } from './rec.js';
 import { desk } from './host.js';
+import { listed } from './lines.js';
 const RATE = 16000, MINUTE = RATE * 60;
 export const job = { ready: false, total: 0, getting: null, sess: null, done: 0, paused: false }; let cancel = false;
 const subs = new Set(); export const onScribe = f => subs.add(f); const emit = soft => subs.forEach(f => f(soft));
@@ -11,9 +12,9 @@ export const scriptId = sess => 's' + sess;
 export const script = sess => { const d = S.docs.get(scriptId(sess)); return d && !d.deleted ? d : null; };
 export const waiting = s => (s.audio || []).filter(p => !script(s.id)?.parts?.[p.id]);
 const cache = new WeakMap();
-export function lines(sess) { // [session ms, text, still playable], in the order it was said
+export function lines(sess) { // see listed() in lines.js
   const d = script(sess); if (!d) return []; const audio = new Map((S.docs.get(sess)?.audio || []).map(p => [p.id, p])), key = [...audio.values()].map(p => p.id + p.t0).join(); if (cache.get(d)?.key === key) return cache.get(d).l;
-  const l = Object.entries(d.parts || {}).map(([id, p]) => ({ on: audio.has(id), t0: audio.get(id)?.t0 ?? p.t0, ...p })).sort((a, b) => a.on - b.on || a.t0 - b.t0).flatMap(p => p.lines.map(([t, x]) => [p.t0 + t, x, p.on])); cache.set(d, { key, l }); return l;
+  const l = listed(d, S.docs.get(sess)); cache.set(d, { key, l }); return l;
 }
 const low = new WeakMap(); export const lowText = sess => { const d = script(sess); if (!d) return ''; if (!low.has(d)) low.set(d, lines(sess).map(l => l[1]).join('\n').toLowerCase()); return low.get(d); };
 

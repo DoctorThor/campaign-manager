@@ -6,9 +6,10 @@ import { AB, ABN, SKILLS, CLASSES, R, TYPES, PLURAL, STATUS, XP, mod, pb, crText
 import { rec, now, audioEnd, player, position } from './rec.js';
 import { job, script, lines, waiting as unheard } from './scribe.js';
 import { lexicon, mentions } from './mentions.js';
+import { clock, waits } from './lines.js';
 import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
-import { address, apart, isShared, preview, notice, fieldsOf, shows, broken } from './public.js';
+import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales } from './public.js';
 import { desk, phone, host } from './host.js';
 import * as Far from './measure.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
@@ -58,7 +59,7 @@ const saidCache = new WeakMap();
 export function said(sess) { // the names in each line
   const l = lines(sess), n = names(), c = saidCache.get(l); if (c?.n === n) return c.m; const m = l.map(x => mentions(x[1], n)); saidCache.set(l, { n, m }); return m;
 }
-const saidLine = (sess, id) => { const i = said(sess).findIndex(m => m.some(x => x[2] === id)); return i < 0 ? null : lines(sess)[i]; };
+const saidLine = (sess, id) => { const l = lines(sess), i = said(sess).findIndex((m, n) => !(st.playerView && l[n][5]) && m.some(x => x[2] === id)); return i < 0 ? null : l[i]; };
 export function backlinks(d) {
   const names = [titleOf(d), ...(d.alias || '').split(',')].map(x => x.trim().toLowerCase()).filter(Boolean);
   return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id)));
@@ -68,7 +69,7 @@ export function backlinks(d) {
 const I = { home: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z', world: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM18 17H7M8 8h6M8 11h6', pcs: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', encs: 'M4 4l10 10M20 4L10 14M7 17l-3 3M17 17l3 3M6 13l5 5M18 13l-5 5', sessions: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4', maps: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', rules: 'M5 3h12l2 2v16H5zM9 8h6M9 12h6M9 16h4', search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21', dice: 'M12 2l9 5v10l-9 5-9-5V7zM12 2v6M3 7l5 9h8l5-9M12 8l-4 8M12 8l4 8M8 16l4 6 4-6', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', more: 'M4 7h16M4 12h16M4 17h16', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7' };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`;
 export const NAV = [['home', 'Home'], ['world', 'World'], ['sessions', 'Sessions'], ['pcs', 'Party'], ['encs', 'Encounters'], ['maps', 'Maps'], ['rules', 'Rules']];
-export const clock = ms => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`; };
+export { clock };
 export const bytes = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`;
 export const dateText = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
 const get = (d, p) => p.split('.').reduce((o, k) => o?.[k], d);
@@ -179,10 +180,17 @@ export function shareBox(d) { // exactly what players would get, before they get
   ${bad ? '<div class="conf"><p><b>This page cannot be shared yet.</b> It has a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p></div>' : ''}
   <div class="acts">${on ? btn('unshare', 'Stop sharing', d.id, 'bad') + btn('close', 'Done', '', 'go') : bad ? '' : btn('shareYes', 'Share this page', d.id, 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
 }
+export function tellBox(s) { // the same for a transcript
+  const d = script(s.id), on = d.share === true, more = waits(d), t = tale(d, s, !on || more), n = t.rows.length, off = lines(s.id).filter(l => l[5]).length, count = (k, w) => `${k.toLocaleString()} ${w}${k === 1 ? '' : 's'}`;
+  return `<div class="share"><p>Players get this transcript only. Your notes, marked moments and the recording stay private. Anyone who has the website’s link can read it, including anything said about people at the table.</p>
+  <h3>What players will see</h3><p>${count(n, 'line')}${off ? `, with ${count(off, 'line')} kept from them` : ''}.</p><div class="seen"><h2>${esc(t.title)}</h2><p class="mut">${esc(t.when)}</p>${n ? `<ol class="talk">${t.rows.map(([ms, x]) => `<li><span>${clock(ms)}</span><p>${esc(x)}</p></li>`).join('')}</ol>` : '<p>Nothing. Every line is deleted or hidden.</p>'}</div>
+  ${on && more ? '<div class="conf"><p><b>Part of this was transcribed after you shared it.</b> Players do not see that part until you share it too. It is included above.</p></div>' : ''}
+  <div class="acts">${on ? btn('untell', 'Stop sharing', s.id, 'bad') : ''}${n && (!on || more) ? btn('tellYes', on ? 'Share the new part too' : 'Share this transcript', s.id, 'go') : ''}${btn('cutOn', 'Delete or hide lines', s.id)}${on && !more ? btn('close', 'Done', '', 'go') : ''}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
+}
 const pub = { busy: '', err: '' }; export { pub };
 export function players() {
-  const c = S.docs.get(st.camp), s = c.site || {}, l = shared(c.id), top = `<div class="head"><h1>World</h1></div>${views('players')}`, wait = s.repo && s.at && [...S.docs.values()].some(d => (d === c || (d.camp === c.id && (isShared(d) || d.share === false || d.deleted))) && d.updated > s.at + 5000);
-  const list = `<section><h2>Shared pages <small class="mut">${l.length}</small></h2>${l.length ? `<ul class="pl">${l.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))} <small class="mut">${d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || 'Note'}</small></a></li>`).join('')}</ul>` : '<p>None yet. Open a page or a map and choose <b>Share with players</b>. You see what they will see before anything is shared.</p>'}</section>`;
+  const c = S.docs.get(st.camp), s = c.site || {}, own = [...S.docs.values()].filter(d => d.camp === c.id), l = shared(c.id), talk = tales(own), told = new Set(own.filter(d => d.kind === 'script' && d.share === true && !d.deleted).flatMap(d => [d.id, d.sess])), top = `<div class="head"><h1>World</h1></div>${views('players')}`, wait = s.repo && s.at && [...S.docs.values()].some(d => (d === c || (d.camp === c.id && (isShared(d) || told.has(d.id) || d.share === false || d.deleted))) && d.updated > s.at + 5000);
+  const list = `<section><h2>Shared pages <small class="mut">${l.length}</small></h2>${l.length ? `<ul class="pl">${l.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))} <small class="mut">${d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || 'Note'}</small></a></li>`).join('')}</ul>` : '<p>None yet. Open a page or a map and choose <b>Share with players</b>. You see what they will see before anything is shared.</p>'}</section>${talk.length ? `<section><h2>Shared transcripts <small class="mut">${talk.length}</small></h2><ul class="pl">${talk.map(t => `<li><a href="#d-${t.sess}">${esc(t.title)} <small class="mut">${esc(t.when)}</small></a></li>`).join('')}</ul></section>` : ''}`;
   if (!s.repo) return `${top}<div class="opts"><section><h2>Set up the website</h2><p>Players open it in any browser. It holds only the pages you share, and anyone who has the link can read it.</p>${config() ? `<ol><li><a href="https://github.com/new?visibility=public&description=Player+encyclopedia" target="_blank" rel="noopener">Make a new GitHub repository</a>. Set it to <b>Public</b> and leave it empty. Its name becomes part of the website’s address.</li><li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Open your Campaign Manager token</a>, choose Edit, and add the new repository under <b>Repository access</b>. The token itself stays the same.</li><li>Write its name here.</li></ol><form data-form="site" class="inline"><input id="wrepo" name="repo" required value="" placeholder="${esc(config().repo.split('/')[0])}/our-campaign" aria-label="Website repository" autocapitalize="none" autocomplete="off"><button class="go">Connect</button></form><p class="err" id="werr" role="alert"></p>` : '<p>It uses the same GitHub connection as sync, so <a href="#options">connect sync first</a>.</p>'}</section>${list}</div>`;
   const u = address(s.repo);
   return `${top}<div class="opts"><section><h2>Your players’ link</h2><p><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></p><p>${s.at ? `Last published ${new Date(s.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.${wait ? ' Shared pages have changed since then.' : ''}` : 'Nothing has been published yet.'} Anyone who has the link can read it.</p>
@@ -190,11 +198,12 @@ export function players() {
   <section><h2>Front page</h2>${inp(c, 'site.title', 'Title', { ph: c.name })}<div style="height:12px"></div>${inp(c, 'site.intro', 'Welcome text', { area: 4, ph: 'What players read first' })}</section>
   <section><h2>Repository</h2><p>${esc(s.repo)}</p>${btn('siteOff', 'Use a different repository')}<p class="mut" style="margin-top:8px">The website that is there now stays up until you delete that repository on GitHub.</p></section></div>`;
 }
+const inPlan = d => titleOf(d) + (d.kind === 'script' ? ', transcript' : '');
 export function plan(p) { // the last look before anything is sent
   const names = l => `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, part = (h, l) => l.length ? `<h3>${h} <small class="mut">${l.length}</small></h3>${names(l)}` : '';
   const { added, changed, gone, b, notes, missing, at } = p;
   if (b.stop.length) return `<div class="conf"><p><b>Nothing can be published yet.</b> These pages have a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p>${names(b.stop.map(titleOf))}</div>`;
-  return `<div class="share">${part('New for players', added.map(titleOf))}${part('Updated', changed.map(titleOf))}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
+  return `<div class="share">${part('New for players', added.map(inPlan))}${part('Updated', changed.map(inPlan))}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
   ${gone.length ? '<p class="mut">Pages taken out leave the website, but someone may already have read or saved them.</p>' : ''}
   ${notes.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these:</p>${notes.map(([d, n]) => `<p><b>On <a href="#d-${d.id}">${esc(titleOf(d))}</a></b></p><ul>${quote(n)}</ul>`).join('')}</div>` : ''}
   ${missing.length ? `<div class="conf"><p><b>Pictures not on this device.</b> They will be left out for now:</p>${names(missing.map(titleOf))}</div>` : ''}
@@ -333,10 +342,10 @@ export function sess(s) {
 export const heard = () => job.getting ? `Downloading the speech model, ${bytes(job.getting.got || 1000)} of ${bytes(job.total)}` : job.paused ? 'Transcription waits until recording stops' : `Transcribing, ${Math.floor(job.done * 100)}% done`;
 export const heardBar = () => 100 * (job.getting ? job.getting.got / job.total : job.done);
 export function scriptRows(id, q = st.tq) {
-  const f = q.trim().toLowerCase(), ment = said(id), all = lines(id).map((x, i) => [...x, ment[i]]), l = f ? all.filter(x => x[1].toLowerCase().includes(f)) : all, marks = f ? [] : [...(S.docs.get(id).marks || [])].sort((a, b) => a.t - b.t); let m = 0;
+  const f = q.trim().toLowerCase(), ment = said(id), cut = !st.playerView && st.local.cut?.id === id && st.local.cut, all = lines(id).map((x, i) => [...x, ment[i]]).filter(x => !(st.playerView && x[5])), l = f ? all.filter(x => x[1].toLowerCase().includes(f)) : all, marks = f ? [] : [...(S.docs.get(id).marks || [])].sort((a, b) => a.t - b.t); let m = 0;
   const hit = t => { if (!f) return esc(t); let o = '', i = 0; const k = t.toLowerCase(); for (let j; (j = k.indexOf(f, i)) >= 0; i = j + f.length) o += esc(t.slice(i, j)) + `<mark>${esc(t.slice(j, j + f.length))}</mark>`; return o + esc(t.slice(i)); };
   const linked = (x, ms) => { let o = '', i = 0; for (const [a, b, p] of ms) { if (st.playerView && S.docs.get(p)?.gm) continue; o += `${hit(x.slice(i, a))}<a class="wl" href="#d-${p}">${hit(x.slice(a, b))}</a>`; i = b; } return o + hit(x.slice(i)); };
-  return l.map(([t, x, on, ms]) => { let pre = ''; while (on && marks[m] && marks[m].t <= t) { pre += `<li class="mk">${esc(marks[m].n || 'Marked moment')}</li>`; m++; } return `${pre}<li data-t="${on ? t : ''}">${on ? `<button class="rl" data-act="hearAt" data-x="${id} ${t}">${clock(t)}</button>` : `<span class="rl">${clock(t)}</span>`}<p>${linked(x, ms)}</p></li>`; }).join('') || `<li class="mut">${f ? 'Nothing said matches that.' : 'No speech was found in this recording.'}</li>`;
+  return l.map(([t, x, on, part, i, hid, ms]) => { let pre = ''; while (on && marks[m] && marks[m].t <= t) { pre += `<li class="mk">${esc(marks[m].n || 'Marked moment')}</li>`; m++; } const k = `${part} ${i}`, tag = hid ? '<small class="hid">Hidden from players</small>' : ''; return `${pre}<li data-t="${on ? t : ''}"${hid ? ' class="off"' : ''}>${on ? `<button class="rl" data-act="hearAt" data-x="${id} ${t}">${clock(t)}</button>` : `<span class="rl">${clock(t)}</span>`}${cut ? `<label><input type="checkbox" id="cut-${part}-${i}" data-cut="${k}"${cut.sel.has(k) ? ' checked' : ''}><span>${hit(x)} ${tag}</span></label>` : `<p>${linked(x, ms)} ${tag}</p>`}</li>`; }).join('') || `<li class="mut">${f ? 'Nothing said matches that.' : 'No speech was found in this recording.'}</li>`;
 }
 export function scanned(id, near) { // what the rescan button shows
   const n = new Map(), off = (S.docs.get(st.camp)?.unlinked || []).map(x => S.docs.get(x.id)).filter(d => d && !d.deleted); for (const [, , p] of said(id).flat()) n.set(p, (n.get(p) || 0) + 1);
@@ -346,13 +355,17 @@ export function scanned(id, near) { // what the rescan button shows
   ${n.size ? `<h3>Linked pages</h3><ul class="rows">${[...n].sort((a, b) => b[1] - a[1]).map(([p, k]) => `<li class="cr"><a href="#d-${p}"><b>${esc(titleOf(S.docs.get(p)))}</b><span>${times(k)}</span></a>${btn('unlinkName', 'Don’t link', `${id} ${p}`)}</li>`).join('')}</ul>` : ''}
   ${off.length ? `<h3>Never linked</h3><ul class="rows">${off.map(d => `<li class="cr"><a href="#d-${d.id}"><b>${esc(titleOf(d))}</b></a>${btn('linkName', 'Link again', `${id} ${d.id}`)}</li>`).join('')}</ul>` : ''}`;
 }
+export function cutBar(id) { // what can be done with the chosen lines
+  const { sel } = st.local.cut, l = lines(id).filter(x => sel.has(`${x[3]} ${x[4]}`)), n = l.length, all = n > 0 && l.every(x => x[5]), b = (act, text, need, cls = '') => `<button class="${cls}" data-act="${act}" data-x="${id}"${n < need ? ' disabled' : ''}>${text}</button>`;
+  return `<p role="status">${n ? `<b>${n} line${n > 1 ? 's' : ''} chosen</b>` : 'Choose lines. For a long stretch, choose its first and last line, then Choose between.'}</p>${b('cutGone', 'Delete', 1, 'bad')}${all ? b('cutShow', 'Show to players', 1) : b('cutHide', 'Hide from players', 1)}${b('cutFill', 'Choose between', 2)}${b('cutNone', 'Clear', 1)}${b('cutOff', 'Done', 0, 'go')}`;
+}
 function transcript(s) {
-  const d = script(s.id), a = s.audio || [], left = unheard(s), here = left.filter(p => st.here.has(p.blob)), on = job.sess === s.id || (job.getting && st.local.hearNext === s.id), other = !on && (job.sess || job.getting), live = rec.on && rec.sess === s.id;
+  const d = script(s.id), a = s.audio || [], left = unheard(s), here = left.filter(p => st.here.has(p.blob)), on = job.sess === s.id || (job.getting && st.local.hearNext === s.id), other = !on && (job.sess || job.getting), live = rec.on && rec.sess === s.id, cut = !st.playerView && st.local.cut?.id === s.id;
   if (!d && (!a.length || live)) return '';
   const go = on ? `<div class="hear"><p id="heard" role="status">${heard()}</p><div class="meter"><i id="heardb" style="width:${heardBar()}%"></i></div>${btn('hearStop', 'Stop')}</div>`
     : !left.length || live ? '' : !desk ? `<p class="mut">${d ? 'Part of this recording has no transcript yet. ' : ''}Transcripts are made in the Windows app and appear here after syncing.</p>` : !here.length ? '<p class="mut">Download the recording to this computer to transcribe it.</p>'
     : `<p>${d ? 'Part of this recording has no transcript yet.' : 'Turn this recording into text you can read, search and play from any line. It runs on this computer, so the audio stays private.'}${job.ready ? '' : ` The first time, it downloads an English speech model (${bytes(job.total)}). After that it works offline.`}</p>${other ? '<p class="mut">Another recording is being transcribed.</p>' : btn('hear', job.ready ? 'Transcribe' : 'Download and transcribe', s.id, 'go')}`;
-  return `<section class="script"><h2>Transcript</h2>${go}${d ? `<div class="tools"><input id="tq" type="search" data-live="tq" data-x="${s.id}" value="${esc(st.tq)}" placeholder="Search what was said" aria-label="Search the transcript" autocomplete="off"></div><ol id="script" tabindex="0" aria-label="Transcript">${scriptRows(s.id)}</ol><div class="acts">${st.playerView ? '' : btn('rescan', 'Rescan for links', s.id)}${btn('fixName', 'Correct a name', s.id)}${btn('copyScript', 'Copy', s.id)}${btn('saveScript', 'Save as text', s.id)}${btn('delScript', 'Delete transcript', s.id, 'bad')}</div>` : ''}</section>`;
+  return `<section class="script"><h2>Transcript</h2>${go}${d ? `<div class="tools"><input id="tq" type="search" data-live="tq" data-x="${s.id}" value="${esc(st.tq)}" placeholder="Search what was said" aria-label="Search the transcript" autocomplete="off"></div>${cut ? `<div class="cutbar" id="cutbar" role="group" aria-label="Chosen lines">${cutBar(s.id)}</div>` : ''}<ol id="script"${cut ? ' class="cutting"' : ''} tabindex="0" aria-label="Transcript">${scriptRows(s.id)}</ol>${waits(d) && !st.playerView ? '<p class="mut">Part of this was transcribed after you shared it, so players do not see that part yet.</p>' : ''}<div class="acts"${cut ? ' hidden' : ''}>${st.playerView ? '' : btn('tell', d.share === true ? 'Shared with players' : 'Share with players', s.id, d.share === true ? 'on' : '') + btn('cutOn', 'Delete or hide lines', s.id)}${st.playerView ? '' : btn('rescan', 'Rescan for links', s.id)}${btn('fixName', 'Correct a name', s.id)}${btn('copyScript', 'Copy', s.id)}${btn('saveScript', 'Save as text', s.id)}${btn('delScript', 'Delete transcript', s.id, 'bad')}</div>` : ''}</section>`;
 }
 
 // ---- maps

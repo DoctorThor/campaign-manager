@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import { zip, unzip } from '../js/zip.js';
+import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import { zip, unzip } from '../js/zip.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -47,6 +47,21 @@ test('the website gives distances between shared places on shared maps only', ()
   assert.match(f.get('p/one.html'), /data-wide="100" data-unit="miles" data-tall="1"/); assert.ok(!f.get('p/three.html').includes('data-wide')); assert.ok(!f.get('p/four.html').includes('<b>x'));
   for (const w of ['SECRETUNIT', '777', 'Thid', 'Tgone', 'Tgmonly', '"hid', 'Mtwo', 'two.html', '1 mile<', '2 miles', '3 miles']) assert.ok(!all.includes(w), w + ' got out');
   const many = [camp, ...Array.from({ length: 13 }, (_, i) => e('n' + i)), m('big', { pins: Array.from({ length: 13 }, (_, i) => ({ id: 'q' + i, to: 'n' + i, x: i, y: 0 })) })], n0 = build(many, camp).files.get('p/n0.html'); assert.match(n0, /Show 4 more/); assert.equal(n0.match(/<span>\d+ miles?</g).length, 12);
+});
+const talkDoc = x => ({ id: 'sses', kind: 'script', camp: 'camp', sess: 'ses', updated: 1, parts: { a: { at: 1, t0: 0, lines: [[1000, 'We ask Oda about Bram and Mother Silt.'], [5000, 'PIZZA is here'], [9000, 'The GMASIDE line'], [9500, '<b>Eel</b> & Saltmere']] }, b: { at: 2, t0: 60000, lines: [[2000, 'LATERPART']] } }, ...x });
+test('deleted lines lose their words and can be put back, and two devices never undo each other', () => {
+  const d = talkDoc(), s = { id: 'ses', audio: [] }, del = mark(d, ['a 1'], GONE), hid = mark(d, ['a 2', 'x 9'], HID), a = { ...d, ...del.fields, updated: 2 }, b = { ...d, ...hid.fields, parts: { ...d.parts, a: { ...d.parts.a, lines: d.parts.a.lines.map(([t, x]) => [t, x.replace('Oda', 'Odo')]) } }, updated: 3 };
+  assert.ok(!JSON.stringify(a).includes('PIZZA')); assert.ok(JSON.stringify(d).includes('PIZZA')); assert.equal(hid.was.length, 1); assert.equal(listed(a, s).length, 4);
+  for (const m of [merge(d, a, b), merge(d, b, a), merge(d, { ...a, updated: 9 }, b)]) { const t = open(m, s, true).map(l => l[1]).join(); assert.ok(!/PIZZA|GMASIDE/.test(t), t); assert.equal(listed(m, s).length, 4); }
+  assert.deepEqual(listed({ ...a, ...unmark(a, del.was) }, s).map(l => l[1]), listed(d, s).map(l => l[1])); assert.equal(open({ ...b, ...mark(b, ['a 2'], 0).fields }, s, true).length, 5);
+});
+test('the website holds only the open lines of a shared transcript', () => {
+  const camp = { id: 'camp', kind: 'camp', name: 'C' }, e = (id, type, title, x) => ({ id, kind: 'entry', type, title, camp: 'camp', fields: {}, body: '', ...x }), s = { id: 'ses', kind: 'sess', camp: 'camp', title: 'The bell', num: 4, date: '2026-12-23', notes: 'NOTES', marks: [{ id: 'm', t: 1, n: 'MARKED' }], audio: [{ id: 'a', blob: 'AUDIOBLOB', t0: 0 }] };
+  const base = [camp, s, e('oda', 'npc', 'Oda Venn', { share: true, alias: 'Mother Silt' }), e('bram', 'npc', 'Bram Tolley')], d = talkDoc({ share: true, told: { a: 1 } }), shown = { ...d, ...mark({ ...d, ...mark(d, ['a 1'], GONE).fields }, ['a 2'], HID).fields }, b = build([...base, shown], camp), all = [...b.files.entries()].flat().join('\n'), f = b.files.get('p/sses.html');
+  for (const w of ['PIZZA', 'GMASIDE', 'LATERPART', 'NOTES', 'MARKED', 'AUDIOBLOB', 'bram.html', '<b>Eel']) assert.ok(!all.includes(w), w + ' got out');
+  assert.ok(waits(d)); assert.match(f, /Session 4, 23 December 2026/); assert.match(f, /<a href="oda.html">Oda<\/a> about Bram and Mother Silt\./); assert.match(b.files.get('p/oda.html'), /Mentioned in.*sses\.html/s); assert.match(b.files.get('index.html'), /id="sessions".*The bell/s);
+  for (const x of [{ ...d, share: false }, { ...d, share: undefined }, { ...d, told: {} }, { ...d, deleted: true }]) assert.ok(!build([...base, x], camp).files.has('p/sses.html')); assert.ok(!build([camp, { ...s, deleted: true }, d], camp).files.has('p/sses.html'));
+  assert.ok(!build(base, camp).files.get('index.html').includes('id="sessions"'));
 });
 test('markdown escapes, links and hides secrets', () => {
   assert.ok(!render('<img src=x onerror=1> [x](javascript:1)').match(/<img|<a/));
