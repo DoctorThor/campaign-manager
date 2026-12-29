@@ -73,6 +73,7 @@ const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d
 S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
+  if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
   if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
