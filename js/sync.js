@@ -12,19 +12,20 @@ const store = async () => { if (host && cfg) { await host.setSecret(cfg.token); 
 const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'script', 'brew'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
-async function api(path, o = {}) {
+export const gh = async (repo, path, o = {}) => {
   let r;
-  try { r = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, { ...o, cache: 'no-store', headers: { Accept: o.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, ...(o.body ? { 'Content-Type': 'application/json' } : {}) } }); }
+  try { r = await fetch(`https://api.github.com/repos/${repo}${path}`, { ...o, cache: 'no-store', headers: { Accept: o.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: `Bearer ${cfg.token}`, ...(o.body ? { 'Content-Type': 'application/json' } : {}) } }); }
   catch { throw new ApiError(0, 'offline'); }
   if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => ({}))).message || r.statusText);
   return o.raw ? r.blob() : r.json();
-}
+};
+const api = (path, o) => gh(cfg.repo, path, o);
 const post = (p, b, method = 'POST') => api(p, { method, body: JSON.stringify(b) });
-export async function gitSha(text) {
-  const b = new TextEncoder().encode(text), h = new TextEncoder().encode(`blob ${b.length}\0`), a = new Uint8Array(h.length + b.length); a.set(h); a.set(b, h.length);
+export async function gitSha(x) {
+  const b = typeof x === 'string' ? new TextEncoder().encode(x) : new Uint8Array(await x.arrayBuffer()), h = new TextEncoder().encode(`blob ${b.length}\0`), a = new Uint8Array(h.length + b.length); a.set(h); a.set(b, h.length);
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', a)), x => x.toString(16).padStart(2, '0')).join('');
 }
-const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
+export const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
 
 export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); if (host && cfg) { cfg.token = await host.getSecret(); if (!cfg.token) cfg = null; } media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
 export const config = () => cfg;

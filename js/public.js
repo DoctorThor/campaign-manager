@@ -1,0 +1,95 @@
+// Builds the players' website out of the pages marked for them. Everything here starts from nothing and adds only what
+// is known to be shared, so a page, field or link that nobody marked cannot get in by being forgotten.
+import { esc, render, inline, plain, strip, links } from './md.js';
+import { TYPES, PLURAL } from './rules.js';
+import { lexicon, mentions } from './mentions.js';
+
+export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
+const NOTES = { npc: ['Wants', 'Voice and manner'], creature: ['AC', 'HP', 'Initiative bonus', 'CR'] }; // written for the GM, so off until turned on
+export function address(repo) { const [o, n] = repo.toLowerCase().split('/'); return `https://${o}.github.io/${n === o + '.github.io' ? '' : repo.split('/')[1] + '/'}`; }
+export const titleOf = d => (d.title || d.name || '').trim() || 'Untitled';
+export const isShared = d => !!d && !d.deleted && !d.gm && d.share === true && ['entry', 'map'].includes(d.kind);
+export const fieldsOf = d => { const own = (TYPES[d.type] || TYPES.note)[1]; return [...new Set([...own, ...Object.keys(d.fields || {})])].filter(k => String(d.fields?.[k] ?? '').trim()); };
+export const shows = (d, k) => d.show?.[k] ?? ((TYPES[d.type] || TYPES.note)[1].includes(k) && !(NOTES[d.type] || []).includes(k));
+const seen = d => d.kind === 'map' ? [] : fieldsOf(d).filter(k => shows(d, k)).map(k => [k, String(d.fields[k])]);
+const textOf = d => d.kind === 'map' ? '' : strip(d.body), said = d => plain([titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].join('\n'), true);
+const kindOf = d => d.kind === 'map' ? 'Map' : (TYPES[d.type] || TYPES.note)[0], byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
+const pic = (d, up = '../', cls = '') => d.img?.blob ? `<img${cls} src="${up}media/${d.img.blob}.webp" alt="${esc(d.alt || (d.kind === 'map' ? 'Map: ' : 'Picture of ') + titleOf(d))}">` : '';
+
+// What one page says to players, without links: shown in the app before a page is shared
+export const preview = d => { const o = { player: true, dice: false, link: (t, a) => `<b>${esc(a || t)}</b>` }; return { fields: seen(d).map(([k, v]) => [k, inline(v, o)]), body: render(textOf(d), o) }; };
+
+// Things worth a second look: [{ name, why }]. `docs` is everything in the campaign
+export function notice(d, docs) {
+  const on = docs.filter(x => isShared(x) || x.id === d.id), have = new Set(on.map(x => titleOf(x).toLowerCase()));
+  const off = docs.filter(x => ['entry', 'map'].includes(x.kind) && !x.deleted && !on.includes(x) && !have.has(titleOf(x).toLowerCase())), out = new Map();
+  const look = [...off.map(x => ({ id: x.id, title: x.title || x.name || '', alias: x.alias || '', person: x.type === 'npc', common: ['creature', 'item'].includes(x.type), hid: true })), ...on.flatMap(x => (x.alias || '').split(',').map(a => a.trim()).filter(Boolean).map((a, i) => ({ id: x.id + ' ' + i, title: a, alias: '', of: titleOf(x) })))].filter(x => x.title.trim());
+  const by = new Map(look.map(x => [x.id, x])), text = said(d);
+  for (const [a, b, id] of mentions(text, lexicon(look))) { const p = by.get(id), name = text.slice(a, b); if (!out.has(name.toLowerCase())) out.set(name.toLowerCase(), { name, why: p.hid ? (p.title.trim().toLowerCase() === name.toLowerCase() ? 'is not shared' : `is “${p.title.trim()}”, which is not shared`) : `is another name for “${p.of}”` }); }
+  return [...out.values()];
+}
+export const broken = d => [titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].some(s => s.includes(':::')); // a GM only marker that was not understood
+
+// Headings follow the page title in order, whatever size was chosen, so screen readers can use them as an outline
+function outline(html) {
+  const used = [...new Set([...html.matchAll(/<h([2-6])>/g)].map(m => m[1]))].sort(); let was = 1;
+  return html.replace(/<h([2-6])>(.*?)<\/h\1>/g, (_, n, t) => { was = Math.min(used.indexOf(n) + 2, was + 1); return `<h${was}>${t}</h${was}>`; });
+}
+
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'";
+function shell(site, title, body, up, here = '') {
+  const nav = [['index.html', 'Encyclopedia'], ...(site.time ? [['timeline.html', 'Timeline']] : [])].map(([u, t]) => `<a href="${up}${u}"${here === u ? ' aria-current="page"' : ''}>${t}</a>`).join('');
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title === site.title ? title : `${title} – ${site.title}`)}</title>
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<link rel="icon" href="${up}icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="${up}site.css">
+<script src="${up}site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header><a class="name" href="${up}index.html">${esc(site.title)}</a><nav aria-label="Website">${nav}</nav>${here === 'index.html' ? '' : `<form role="search" action="${up}index.html"><label class="sr" for="q">Search the encyclopedia</label><input id="q" name="q" type="search" placeholder="Search" autocomplete="off"><button>Search</button></form>`}</header>
+<main id="main" tabindex="-1">
+${body}
+</main>
+</body>
+</html>
+`;
+}
+
+// docs: every document of one campaign. Returns the site's text files, the pictures it needs and anything stopping it.
+export function build(docs, camp) {
+  const pages = docs.filter(isShared).sort(byTitle), stop = pages.filter(broken), at = new Map(), files = new Map(), media = new Map();
+  for (const d of [...pages].reverse()) for (const a of (d.alias || '').split(',')) if (a.trim()) at.set(a.trim().toLowerCase(), d); for (const d of [...pages].reverse()) at.set(titleOf(d).toLowerCase(), d);
+  const link = (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="${d.id}.html">${esc(a || t)}</a>` : esc(a || t); }, o = { player: true, dice: false, link };
+  const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0 };
+  const out = new Map(pages.map(d => [d, new Set([textOf(d), ...seen(d).map(x => x[1])].flatMap(links).map(t => at.get(t.toLowerCase())).filter(Boolean))]));
+  const pins = d => (d.kind === 'map' ? d.pins || [] : []).map(p => ({ x: +p.x || 0, y: +p.y || 0, d: pages.find(x => x.id === p.to) })).filter(p => p.d);
+  for (const d of pages) {
+    if (d.img?.blob) media.set(d.img.blob, { ref: d.img, max: d.kind === 'map' ? 3200 : 1400, page: d });
+    const back = pages.filter(x => x !== d && (out.get(x).has(d) || pins(x).some(p => p.d === d))), ps = pins(d), f = seen(d), body = d.kind === 'map' ? '' : outline(render(textOf(d), o));
+    const side = f.length || (d.img && d.kind === 'entry') ? `<aside class="info" aria-label="At a glance">${pic(d)}${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}</aside>` : '';
+    const map = d.kind === 'map' && d.img ? `<div class="map" tabindex="0" role="region" aria-label="${esc(titleOf(d))}, scrolls"><div class="sheet">${pic(d)}${ps.map(p => `<a class="pin" style="left:${p.x}%;top:${p.y}%" href="${p.d.id}.html">${esc(titleOf(p.d))}</a>`).join('')}</div></div><p><a href="../media/${d.img.blob}.webp">Open the map picture on its own</a></p>` : '';
+    files.set(`p/${d.id}.html`, shell(site, titleOf(d), `<article class="${side ? 'with' : ''}">
+<div class="title"><p class="kind">${kindOf(d)}</p><h1>${esc(titleOf(d))}</h1></div>
+${side}<div class="text">${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}</div>
+${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Mentioned in</h2><ul class="list">${back.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a> <span class="mut">${kindOf(x)}</span></li>`).join('')}</ul></section>` : ''}
+</article>`, '../'));
+  }
+  const groups = [...Object.keys(TYPES).map(t => [PLURAL[t], pages.filter(d => d.kind === 'entry' && (TYPES[d.type] ? d.type : 'note') === t)]), ['Maps', pages.filter(d => d.kind === 'map')]].filter(g => g[1].length), intro = strip(camp.site?.intro || '');
+  files.set('index.html', shell(site, site.title, `<div class="hero"><div class="room"><h1>${esc(site.title)}</h1>${intro ? render(intro, { ...o, link: (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="p/${d.id}.html">${esc(a || t)}</a>` : esc(a || t); } }) : ''}<form role="search" id="find"><label for="q">Search the encyclopedia</label><div><input id="q" name="q" type="search" autocomplete="off"><button>Search</button></div></form></div></div>
+<p id="count" role="status"></p><ul id="hits" class="list" hidden></ul>
+<div id="all">${groups.map(([t, l]) => `<section><h2>${t} <small>${l.length}</small></h2><ul class="list">${l.map(d => `<li><a href="p/${d.id}.html">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>`).join('\n') || '<p>There is nothing here yet. Come back after the next session.</p>'}</div>`, '', 'index.html'));
+  const year = d => { const m = seen(d).find(x => x[0] === 'Year')?.[1].match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, val = (d, k) => plain(seen(d).find(x => x[0] === k)?.[1] || '', true);
+  if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? 0 : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
+  files.set('404.html', `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found</title><style>body{background:#0b2029;color:#e6f1f5;font:20px/1.5 system-ui,sans-serif;padding:12vh 24px;max-width:36em;margin:auto}</style></head><body><h1>Page not found</h1><p>This page is not in the encyclopedia, or it has been taken out.</p></body></html>\n`);
+  files.set('search.json', JSON.stringify(pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() }))));
+  files.set('.nojekyll', ''); files.set(MARK, camp.id + '\n');
+  return { pages, files, media, stop, title: site.title };
+}

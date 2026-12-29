@@ -12,6 +12,7 @@ import { zip, unzip } from './zip.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
+import * as Pub from './publish.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const { rec, player } = Rec, sid = S.uid;
@@ -20,7 +21,7 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, options: V.options };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, options: V.options };
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], brew: ['rules', V.brew] };
 
 function draw() {
@@ -33,7 +34,7 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline'].includes(tab)) tab = 'world';
+  if (['graph', 'timeline', 'players'].includes(tab)) tab = 'world';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
@@ -107,6 +108,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
+  if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id)); pictures(dlg); return document.getElementById(id)?.focus(); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
@@ -184,6 +186,7 @@ let near = []; // the misheard names last offered
 function correct(id, a, b) { const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); return Ear.refix(id, [one]); }
 const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).join('\n');
 // ---- actions
+let ready = null; // what was checked and is waiting for a yes
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
@@ -205,7 +208,21 @@ const A = {
   ac: i => acPick(+i),
   async setImg(id) { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
   rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
-  toggleGm: id => S.patch(id, { gm: !S.docs.get(id).gm }),
+  toggleGm: id => { const gm = !S.docs.get(id).gm; S.patch(id, gm ? { gm, share: false } : { gm }); },
+  // the players' website
+  share(id) { flush(); modal(titleOf(S.docs.get(id)), V.shareBox(S.docs.get(id))); },
+  shareYes(id) { flush(); S.patch(id, { share: true, gm: false }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
+  unshare(id) { flush(); S.patch(id, { share: false }); dlg.close(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
+  async copySite(u) { await navigator.clipboard.writeText(u); toast('Link copied'); },
+  siteOff() { flush(); const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, repo: '', at: 0 } }); },
+  async pubCheck() {
+    if (V.pub.busy) return; flush(); const id = st.camp; V.pub.err = ''; V.pub.busy = 'Checking…'; draw(); ready = null;
+    try { ready = { id, plan: await Pub.prepare(id) }; } catch (e) { V.pub.err = e.message; } V.pub.busy = ''; draw(); if (ready && route === 'players') modal('Before you publish', V.plan(ready.plan));
+  },
+  async pubGo() {
+    const r = ready; ready = null; if (!r || V.pub.busy) return; const say = t => { V.pub.busy = t; if (route === 'players') draw(); }; say('Publishing…'); dlg.close();
+    try { await Pub.publish(r.plan, say); const c = S.docs.get(r.id); S.patch(r.id, { site: { ...c.site, at: Date.now() } }); toast('Published. It can take a minute or two to appear.'); } catch (e) { V.pub.err = e.message; } V.pub.busy = ''; if (route === 'players') draw();
+  },
   useConf(x) { const [id, c] = x.split(' '), d = S.docs.get(id), k = d.conflicts.find(y => y.id === c), old = d[k.key]; S.patch(id, { ...(k.key in d ? { [k.key]: k.text } : {}), conflicts: d.conflicts.filter(y => y.id !== c) }); toast('Switched to that version', 'Undo', () => S.patch(id, { [k.key]: old })); },
   dropConf(x) { const [id, c] = x.split(' '); S.patch(id, { conflicts: S.docs.get(id).conflicts.filter(y => y.id !== c) }); },
   del(id) {
@@ -334,6 +351,7 @@ const FORM = {
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
+  async site(f) { const b = f.querySelector('.go'), c = S.docs.get(st.camp), repo = Pub.cleanRepo(f.repo.value); b.disabled = true; $('#werr').textContent = ''; try { await Pub.look(repo, c.id); S.patch(c.id, { site: { ...c.site, repo } }); toast('Connected'); draw(); } catch (e) { $('#werr').textContent = e.message; b.disabled = false; } },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
 document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.form) return; e.preventDefault(); FORM[f.dataset.form](f, f.dataset.x, e.submitter?.value); });
