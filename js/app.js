@@ -15,6 +15,7 @@ import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
 import * as Far from './measure.js';
+import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const { rec, player } = Rec, sid = S.uid;
@@ -60,8 +61,9 @@ function tryDraw() {
 }
 addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
+const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = null; st.tq = said; said = ''; if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
 function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
@@ -85,7 +87,7 @@ function setField(el, why) {
   if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
   if (f === 'active') v = v === 'true';
   if (f === 'title' && ['entry', 'brew'].includes(d.kind)) return rename(d, v, why);
-  const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(); o = o[k] ??= {}; } o[ks[0]] = v;
+  const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(), own = Array.isArray(o) && o.find(x => x.id === k); if (Array.isArray(o) && !own && !o[k]) return; o = own || (o[k] ??= {}); } o[ks[0]] = v;
   S.patch(doc, { [f.split('.')[0]]: copy[f.split('.')[0]] }, why);
 }
 let oldTitle = {};
@@ -93,7 +95,7 @@ function rename(d, v, why) { oldTitle[d.id] ??= d.title || ''; S.patch(d.id, { t
 function relink(id) { // once a page has a new name, links to the old one follow it
   const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; if (!was || !d || d.deleted || was === d.title || !d.title.trim() || V.find(was)) return; let n = 0;
   const re = new RegExp('\\[\\[\\s*' + was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (_, a) => `[[${d.title}${a || ''}]]`) : s;
-  for (const x of ['entry', 'pc', 'sess', 'map'].flatMap(live)) { const o = {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
+  for (const x of ['entry', 'pc', 'sess', 'map'].flatMap(live)) { const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
   if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
 }
 function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null; delete e.dataset.dirty; setField(e, 'typing'); } }
@@ -101,8 +103,8 @@ document.addEventListener('input', e => {
   const t = e.target, L = t.dataset.live;
   if (L === 'filter') { st.filter = t.value; return drawList(); } if (L === 'rq') { st.rules.q = t.value; return drawList(); }
   if (L === 'tq') { st.tq = t.value; return drawList(); }
-  if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows();
-  if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); if (t.tagName === 'TEXTAREA') autolink(t); }
+  if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows(); if (L === 'use') { $('#uses').innerHTML = V.useRows(t.dataset.x, t.value); return; }
+  if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); } if (t.closest('.ta')) autolink(t);
 });
 document.addEventListener('change', async e => {
   const t = e.target, L = t.dataset.live;
@@ -112,6 +114,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.temp) { const [en, c] = t.dataset.temp.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), temp = Math.max(0, Math.floor(+t.value) || 0); t.value = temp || ''; return y.src ? S.patch(y.pc, { temp }) : comb(en, c, { temp }); } // a party member's are kept on their sheet
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
   if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id)); pictures(dlg); return document.getElementById(id)?.focus(); }
+  if (t.dataset.tick) { const [s, k, i, by] = t.dataset.tick.split(' '); return S.patch(s, { [k]: S.docs.get(s)[k].map(x => x.id === i ? { ...x, done: t.checked ? by : '' } : x) }); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
@@ -123,16 +126,16 @@ document.addEventListener('focusout', () => setTimeout(tryDraw, 60));
 // ---- [[ autocomplete
 let acList = [], acI = 0;
 function autolink(t) {
-  const box = $('#ac'); if (!box) return; const m = t.value.slice(0, t.selectionStart).match(/\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
+  const box = $('#ac'); if (!box) return; const at = t.closest('.ta'); if (box.parentNode !== at) at.append(box); const m = t.value.slice(0, t.selectionStart).match(/\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
   const q = m[1].toLowerCase(); acList = [...new Set([...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf))].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
   if (m[1].trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[1].trim()); acI = 0; box.hidden = !acList.length; acShow();
 }
 const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
-function acPick(i) { const t = $('.ta textarea'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
+function acPick(i) { const t = $('#ac').closest('.ta').querySelector('textarea,input'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
 addEventListener('keydown', e => {
   const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
   const box = $('#ac');
-  if (box && !box.hidden && e.target.tagName === 'TEXTAREA') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
+  if (box && !box.hidden && box.parentNode === e.target.closest?.('.ta')) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
   if (st.local.gauge && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && gaugeKey(e)) return e.preventDefault();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); A.mark(); }
@@ -175,7 +178,7 @@ async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toas
 
 // ---- the search palette and pickers
 function palette(q) {
-  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
+  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, d.kind === 'sess' && writing(d), (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
   const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
   $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}${x.hb ? ' <em>Yours</em>' : ''}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
@@ -213,7 +216,7 @@ const A = {
   // pages
   newMenu() { modal('New page', `<div class="types">${Object.entries(TYPES).map(([k, [t]]) => `<button data-act="newEntry" data-x="${k}">${t}</button>`).join('')}</div>`); },
   newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
-  edit(id) { st.edit = id; draw(); $(`#f-${id}-body, #f-${id}-notes`)?.focus({ preventScroll: true }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
+  edit(x) { const [id, k] = x.split(' '); flush(); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
   fmtHelp() { modal('Formatting guide', V.guide()); },
   fmt(k) { const t = $('.ta textarea'), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
@@ -301,8 +304,12 @@ const A = {
   monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
   // sessions
   newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
-  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
-  recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); go('d-' + s); refresh(); },
+  sessTab(x) { const [id, k] = x.split(' '); flush(); toTab(id, k); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
+  fromLast(id) { flush(); S.patch(id, { recap: lastSummary(S.docs.get(id), live('sess')) }); },
+  usePick(id) { flush(); modal('Add pages and fights', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
+  useAdd(x) { const [id, to] = x.split(' '), l = S.docs.get(id).use || []; S.patch(id, { use: l.some(u => u.to === to) ? l.filter(u => u.to !== to) : [...l, { id: sid(), to }] }); $('#uses').innerHTML = V.useRows(id, $('#uq').value); $(`[data-act=useAdd][data-x="${x}"]`)?.focus(); },
+  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
+  recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); toTab(s, 'during'); go('d-' + s); refresh(); },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = live('sess').find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
   mark() { if (!rec.on) return toast('Moments can be marked while a session is recording.'); const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
@@ -316,7 +323,7 @@ const A = {
   async hear(id) {
     if (rec.on) return toast('Transcription waits until recording stops.'); let why;
     if (!Ear.job.ready) { st.local.hearNext = id; why = await Ear.getModel(); st.local.hearNext = null; if (why) { refresh(); return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`); } }
-    try { why = await Ear.run(id, st.here); if (!why) toast('The transcript is ready', 'Read it', () => go('d-' + id)); Sync.schedule(1000); } catch (e) { modal('The recording was not transcribed', `<p>${e.name === 'EncodingError' ? 'The app could not read this audio file.' : e.name === 'RangeError' || /memory|allocat/i.test(e.message) ? 'This audio file is too long to read in one go. Split it into files of about two hours and add those.' : esc(e.message)}</p><p>Anything already transcribed has been kept.</p>`); } refresh();
+    try { why = await Ear.run(id, st.here); if (!why) toast('The transcript is ready', 'Read it', () => { toTab(id, 'during'); go('d-' + id); }); Sync.schedule(1000); } catch (e) { modal('The recording was not transcribed', `<p>${e.name === 'EncodingError' ? 'The app could not read this audio file.' : e.name === 'RangeError' || /memory|allocat/i.test(e.message) ? 'This audio file is too long to read in one go. Split it into files of about two hours and add those.' : esc(e.message)}</p><p>Anything already transcribed has been kept.</p>`); } refresh();
   },
   hearStop() { Ear.job.getting ? Ear.stopModel() : Ear.stop(); },
   hearAt(x) { const [s, t] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, +t - 300)); },
@@ -373,6 +380,7 @@ const FORM = {
     if (n) toast(`${n} character${n > 1 ? 's' : ''} added from D&D Beyond`); if (!left.length) return dlg.open && f.isConnected && dlg.close();
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
   },
+  addLine(f, x) { const t = f.t.value.trim(), [s, k] = x.split(' '); if (!t) return; flush(); f.t.value = ''; S.patch(s, k in TEXTS ? { [k]: [(S.docs.get(s)[k] || '').trimEnd(), t].filter(Boolean).join('\n\n') } : { [k]: [...(S.docs.get(s)[k] || []), { id: sid(), t, done: '' }] }); },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
@@ -513,7 +521,7 @@ async function ddbUpdate(asked) {
 async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + (d.notes || '') + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);

@@ -4,13 +4,13 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 
 - **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, secrets hidden in player view, and a formatting guide in the editor
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative, hit points and temporary hit points
-- **Sessions**: notes, audio recording with marked moments, and transcripts made on the computer itself. Lines that are not about the game can be deleted, and a transcript can be shared with players, whole or with lines held back
+- **Sessions**: a recap, opening scene, prep, and secrets and clues for before; live notes for during; a summary and loose ends for after, with open loose ends carried into later sessions. Also audio recording with marked moments, and transcripts made on the computer itself. Lines that are not about the game can be deleted, and a transcript can be shared with players, whole or with lines held back
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel zooms, and dragging with the middle button moves the map
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
 
 ## How it is put together
 
-The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/scribe.js` keeps transcripts, `js/lines.js` knows which of their lines are deleted or hidden from players, `js/measure.js` works out distances on maps, `js/mentions.js` finds page names in them, `js/brew.js` turns homebrew into the same shape as the built-in rules, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
+The screens are plain HTML, CSS and JavaScript modules. `desktop/` wraps them in an Electron window with menus, a recording shortcut, encrypted token storage, daily backups and updates. `js/store.js` keeps everything in IndexedDB, `js/sync.js` talks to GitHub, `js/merge.js` combines edits made on two devices, `js/rec.js` records and plays audio, `js/scribe.js` keeps transcripts, `js/lines.js` knows which of their lines are deleted or hidden from players, `js/plan.js` handles the written parts of a session, `js/measure.js` works out distances on maps, `js/mentions.js` finds page names in them, `js/brew.js` turns homebrew into the same shape as the built-in rules, `js/views.js` draws screens and `js/app.js` handles actions. `sw.js` keeps the app available offline.
 
 `android/` wraps the same screens in an Android app. `js/host.js` tells the screens what they are running in.
 

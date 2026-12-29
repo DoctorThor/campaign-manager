@@ -12,6 +12,7 @@ import { shared } from './publish.js';
 import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales } from './public.js';
 import { desk, phone, host } from './host.js';
 import * as Far from './measure.js';
+import { TEXTS, LISTS, order as latest, writing, carried, lastSummary } from './plan.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
 export const st = { camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', here: new Set(), usage: null, install: null, rolls: [], adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
@@ -24,7 +25,8 @@ export const visible = l => st.playerView ? l.filter(d => !d.gm) : l;
 let index = null, lex = null, lexKey = '', lexOld = true; export const dirtyIndex = () => { index = null; lexOld = true; };
 const outCache = new WeakMap();
 export function outLinks(d) {
-  if (!outCache.has(d)) outCache.set(d, new Set([...links(d.body), ...links(d.notes), ...links(d.features), ...Object.values(d.fields || {}).flatMap(links)].map(t => t.toLowerCase())));
+  if (d.kind === 'sess' && st.playerView) return new Set(); // what a session links to is the GM's own
+  if (!outCache.has(d)) outCache.set(d, new Set([...links(d.body), ...links(d.notes), ...links(d.features), ...Object.values(d.fields || {}).flatMap(links), ...(d.kind === 'sess' ? writing(d).flatMap(links) : [])].map(t => t.toLowerCase())));
   return outCache.get(d);
 }
 export function find(title) {
@@ -62,7 +64,7 @@ export function said(sess) { // the names in each line
 const saidLine = (sess, id) => { const l = lines(sess), i = said(sess).findIndex((m, n) => !(st.playerView && l[n][5]) && m.some(x => x[2] === id)); return i < 0 ? null : l[i]; };
 export function backlinks(d) {
   const names = [titleOf(d), ...(d.alias || '').split(',')].map(x => x.trim().toLowerCase()).filter(Boolean);
-  return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id)));
+  return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id) || (!st.playerView && (x.use || []).some(u => u.to === d.id))));
 }
 
 // ---- small parts
@@ -72,7 +74,7 @@ export const NAV = [['home', 'Home'], ['world', 'World'], ['sessions', 'Sessions
 export { clock };
 export const bytes = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`;
 export const dateText = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
-const get = (d, p) => p.split('.').reduce((o, k) => o?.[k], d);
+const get = (d, p) => p.split('.').reduce((o, k) => Array.isArray(o) ? o.find(x => x.id === k) || o[k] : o?.[k], d);
 // a field bound to a document: changes are saved as they are made
 export function inp(d, path, label, o = {}) {
   const v = get(d, path) ?? '', a = `id="f-${d.id}-${path.replace(/[. ]/g, '_')}" data-doc="${d.id}" data-f="${esc(path)}"${o.num ? ' data-t="n" inputmode="numeric"' : ''}`;
@@ -160,11 +162,12 @@ function distances(d) {
   return `<section class="back far"><h2>Distances</h2>${l.map(([m, f]) => { const k = 'far' + d.id + m.id, all = st.open[k] || f.length <= 9; return `<p class="mut">In a straight line on <a href="#d-${m.id}">${esc(titleOf(m))}</a></p><ul>${(all ? f : f.slice(0, 8)).map(x => `<li><a href="#d-${x.to}">${esc(titleOf(S.docs.get(x.to)))}</a> <span>${esc(Far.say(x.n, m.scale[1]))}</span></li>`).join('')}</ul>${f.length > 9 ? btn('openC', all ? 'Show only the nearest' : `Show all ${f.length}`, k) : ''}`; }).join('')}</section>`;
 }
 function snippet(b, d) {
-  const t = titleOf(d).toLowerCase(), l = plain([b.body, b.notes].join('\n'), st.playerView).split('\n').find(x => x.toLowerCase().includes(t)); if (l) return esc(l.trim().slice(0, 130));
+  const t = titleOf(d).toLowerCase(), l = (b.kind !== 'sess' ? plain([b.body, b.notes].join('\n'), st.playerView) : st.playerView ? '' : plain(writing(b).join('\n'))).split('\n').find(x => x.toLowerCase().includes(t)); if (l) return esc(l.trim().slice(0, 130));
   const h = b.kind === 'sess' && saidLine(b.id, d.id); if (h) return `Said at ${clock(h[0])}: ${esc(h[1].slice(0, 130))}`;
+  if (!st.playerView && (b.use || []).some(u => u.to === d.id)) return 'Lined up in Prep';
   const f = Object.entries(b.fields || {}).find(([, v]) => String(v).toLowerCase().includes(t)); return f ? esc(f[0]) : (b.pins || []).length ? 'Pinned on this map' : '';
 }
-const conflicts = d => (d.conflicts || []).map(c => `<div class="conf"><p><b>Two devices changed this at once.</b> The newer text is shown. This is the other version:</p><pre>${esc(c.text)}</pre>${btn('useConf', 'Use this version', d.id + ' ' + c.id)}${btn('dropConf', 'Discard it', d.id + ' ' + c.id)}</div>`).join('');
+const conflicts = d => (d.conflicts || []).map(c => `<div class="conf"><p><b>Two devices changed this at once.</b> The newer text is shown. This is the other version${d.kind === 'sess' && TEXTS[c.key] ? ' of ' + TEXTS[c.key] : ''}:</p><pre>${esc(c.text)}</pre>${btn('useConf', 'Use this version', d.id + ' ' + c.id)}${btn('dropConf', 'Discard it', d.id + ' ' + c.id)}</div>`).join('');
 
 // ---- the players' website
 const shareBtn = d => btn('share', isShared(d) ? 'Shared with players' : 'Share with players', d.id, isShared(d) ? 'on' : '');
@@ -322,21 +325,53 @@ function monForm(d) {
 }
 
 // ---- sessions
-export const sessions = () => live('sess').sort((a, b) => String(b.date).localeCompare(String(a.date)) || (b.num || 0) - (a.num || 0));
+export const sessions = () => live('sess').sort(latest);
 export function sessList() {
   const l = sessions();
   return `<div class="head"><h1>Sessions</h1>${btn('newSess', 'Start a session', '', 'go')}</div>${l.length ? `<ul class="rows">${l.map(s => `<li><a href="#d-${s.id}"><b>${s.num ? s.num + '. ' : ''}${esc(titleOf(s))}</b><span>${dateText(s.date)}${s.audio?.length ? `, ${clock(audioEnd(s))} recorded` : ''}${s.marks?.length ? `, ${s.marks.length} marked moment${s.marks.length > 1 ? 's' : ''}` : ''}</span></a></li>`).join('')}</ul>` : '<p class="empty">Start a session to take notes, record the table and mark the moments you want to find again.</p>'}`;
 }
 export function sess(s) {
-  const mine = rec.on && rec.sess === s.id, end = audioEnd(s), a = s.audio || [], miss = a.filter(p => !st.here.has(p.blob)), size = a.reduce((n, p) => n + (p.size || 0), 0), ed = st.edit === s.id, marks = [...(s.marks || [])].sort((x, y) => x.t - y.t);
-  return `<article class="sess"><div class="head">${ed ? inp(s, 'title', null, { aria: 'Session title', ph: 'Session title' }) : `<div><p class="kind">${s.num ? `Session ${s.num}, ` : ''}${dateText(s.date)}</p><h1>${esc(titleOf(s))}</h1></div>`}${btn(ed ? 'doneEdit' : 'edit', ed ? 'Done' : 'Edit', s.id, 'go')}</div>${conflicts(s)}
-  ${ed ? `<div class="grid">${inp(s, 'num', 'Number', { num: 1 })}${inp(s, 'date', 'Date', { type: 'date' })}</div>` : ''}
-  <section class="tape"><h2>Recording</h2>${mine ? `<p class="onair"><b>Recording now.</b> ${desk ? 'You can minimize the window or use other programs. Press <kbd>Ctrl Shift M</kbd> from anywhere to mark a moment. The audio is saved every few seconds.' : phone ? 'You can turn the screen off or use other apps. The notification marks a moment, pauses or stops, also from the lock screen. The audio is saved every few seconds.' : 'Keep the app open and the screen on for the safest recording. Everything is saved to this device every few seconds.'}</p>` : ''}
+  const mine = rec.on && rec.sess === s.id, end = audioEnd(s), a = s.audio || [], miss = a.filter(p => !st.here.has(p.blob)), size = a.reduce((n, p) => n + (p.size || 0), 0), ed = st.edit === s.id && !st.playerView, marks = [...(s.marks || [])].sort((x, y) => x.t - y.t);
+  const hid = st.playerView, tab = hid ? 'during' : st.local['tab' + s.id] ??= mine || end || script(s.id) || marks.length || s.notes?.trim() ? 'during' : s.summary?.trim() || s.loose?.length ? 'after' : 'before', all = sessions();
+  const notes = part(s, 'notes', ed || (mine && !hid), { rows: 12, ph: 'Type [[ to link to a page.', none: 'Whatever happens at the table.' });
+  const body = {
+    before: () => { const c = carried(s, all), sum = lastSummary(s, all); return `<div class="cols2"><div>${part(s, 'recap', ed, { rows: 4, ph: 'What happened last time, to read aloud.', none: 'What happened last time, to read aloud.', more: sum && !s.recap?.trim() ? `<p>${btn('fromLast', 'Start from the last summary', s.id)}</p>` : '' })}
+      ${part(s, 'opening', ed, { rows: 6, ph: 'How you start. Begin a line with > for text to read aloud.', none: 'How you start, with any text to read aloud.' })}
+      ${part(s, 'prep', ed, { rows: 6, ph: 'Scenes that are likely to come up. Type [[ to link to a page.', none: 'Scenes, people, places and fights that are likely to come up.', more: used(s, ed) })}</div>
+      <div>${c.length ? `<section class="part"><h2>Loose ends from earlier</h2><p class="mut">Left open by earlier sessions. Tick one when it is settled.</p>${earlier(s, c)}</section>` : ''}${ticks(s, 'clues', ed, 'Things players could learn. Tick one when it comes out.', 'Add a secret or clue')}</div></div>`; },
+    during: () => `<div class="${hid ? '' : 'cols3'}"><section class="tape"><h2>Recording</h2>${mine ? `<p class="onair"><b>Recording now.</b> ${desk ? 'You can minimize the window or use other programs. Press <kbd>Ctrl Shift M</kbd> from anywhere to mark a moment. The audio is saved every few seconds.' : phone ? 'You can turn the screen off or use other apps. The notification marks a moment, pauses or stops, also from the lock screen. The audio is saved every few seconds.' : 'Keep the app open and the screen on for the safest recording. Everything is saved to this device every few seconds.'}</p>` : ''}
   ${end ? `<div class="play">${btn('play', player.sess === s.id && !player.el.paused ? 'Pause' : 'Play', s.id, 'go')}${btn('skip', '−15 s', s.id + ' -15000')}${btn('skip', '+30 s', s.id + ' 30000')}<button data-act="rate" data-x="${s.id}" aria-label="Playback speed">${player.rate}×</button><span><b id="ptime">${clock(player.sess === s.id ? position() : 0)}</b> of ${clock(end)}</span></div><div class="line"><input id="scrub" type="range" min="0" max="${Math.round(end)}" step="1000" value="${player.sess === s.id ? Math.round(position()) : 0}" data-x="${s.id}" aria-label="Position in recording">${marks.map(m => `<i style="left:${100 * m.t / end}%"></i>`).join('')}</div><p class="mut">${bytes(size)}${config() ? config().audio === false ? ', kept on this device only' : '' : ', on this device'}</p>` : mine ? '' : '<p class="mut">Nothing recorded yet.</p>'}
   ${miss.length ? `<p>${miss.length === a.length ? 'This recording is' : `${miss.length} of ${a.length} parts are`} on another device. ${miss.some(p => available(p.blob)) ? btn('fetchAudio', `Download ${bytes(miss.reduce((n, p) => n + p.size, 0))}`, s.id) : 'It will be available to download once that device has synced.'}</p>` : ''}
   <div class="acts">${rec.on ? '' : btn('recStart', end ? 'Record more' : 'Record', s.id, 'rec')}${rec.on ? '' : btn('recOpts', 'Microphone', s.id)}${btn('attach', 'Add an audio file', s.id)}${end && !mine ? btn('saveAudio', 'Save audio to files', s.id) + btn('delAudio', st.open['da' + s.id] ? 'Delete the recording for good' : 'Delete recording', s.id, 'bad') : ''}</div>
   ${marks.length || mine ? `<h3>Marked moments</h3><ul class="marks">${marks.map(m => `<li><button class="rl" data-act="goMark" data-x="${s.id} ${m.id}">${clock(m.t)}</button><input id="m-${m.id}" data-mark="${s.id} ${m.id}" value="${esc(m.n || '')}" placeholder="What happened?" aria-label="Moment at ${clock(m.t)}"><button class="x" data-act="rmMark" data-x="${s.id} ${m.id}" aria-label="Remove">×</button></li>`).join('') || '<li class="mut">Tap Mark moment when something worth finding again happens.</li>'}</ul>` : ''}</section>
-  ${transcript(s)}<section><h2>Notes</h2>${ed || mine ? `<p>${btn('fmtHelp', 'Formatting guide', '', 'lk')}</p><div class="ta">${inp(s, 'notes', null, { area: 12, aria: 'Session notes', ph: 'Type [[ to link to a page.' })}<div id="ac" hidden></div></div>` : `<div class="md">${md(s.notes) || '<p class="mut">No notes yet.</p>'}</div>`}</section>${ed ? `<div class="acts">${btn('del', 'Delete session', s.id, 'bad')}</div>` : ''}</article>`;
+  ${hid ? '' : `<div class="now2">${notes}${s.clues?.length ? ticks(s, 'clues', ed, '', 'Add a secret or clue') : ''}</div>`}${transcript(s)}</div>`,
+    after: () => { const c = carried(s, all); return `<div class="cols2"><div>${part(s, 'summary', ed, { rows: 10, ph: 'What happened. The next session can start its recap from this.', none: 'What happened. The next session can start its recap from this.' })}</div>
+      <div>${ticks(s, 'loose', ed, 'Unresolved threads, promises and rewards. Whatever stays open shows up in the next session’s prep.', 'Add a loose end')}${c.length ? `<section class="part"><h2>Loose ends from earlier</h2>${earlier(s, c)}</section>` : ''}</div></div>`; }
+  }[tab]();
+  return `<article class="sess"><div class="head">${ed ? inp(s, 'title', null, { aria: 'Session title', ph: 'Session title' }) : `<div><p class="kind">${s.num ? `Session ${s.num}, ` : ''}${dateText(s.date)}</p><h1>${esc(titleOf(s))}</h1></div>`}${hid ? '' : `<div class="acts">${tab === 'during' || rec.on ? '' : btn('recStart', 'Record', s.id, 'rec')}${btn(ed ? 'doneEdit' : 'edit', ed ? 'Done' : 'Edit', s.id, 'go')}</div>`}</div>${hid ? '<p class="mut">Your notes for this session are hidden in player view.</p>' : conflicts(s)}
+  ${ed ? `<div class="grid">${inp(s, 'num', 'Number', { num: 1 })}${inp(s, 'date', 'Date', { type: 'date' })}</div>` : ''}
+  ${hid ? body : `<div class="tabs" role="tablist" aria-label="Parts of the session">${[['before', 'Before'], ['during', 'During'], ['after', 'After']].map(([k, t]) => `<button role="tab" id="tab-${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}" aria-controls="panel" tabindex="${tab === k ? 0 : -1}" data-act="sessTab" data-x="${s.id} ${k}">${t}</button>`).join('')}</div>
+  ${ed || mine ? `<p>${btn('fmtHelp', 'Formatting guide', '', 'lk')}</p>` : ''}<div id="panel" role="tabpanel" aria-labelledby="tab-${tab}">${body}</div><div id="ac" hidden></div>`}
+  ${ed ? `<div class="acts">${btn('del', 'Delete session', s.id, 'bad')}</div>` : ''}</article>`;
+}
+// One written part. Empty ones stay small, since every part is optional
+function part(s, k, ed, o) {
+  const has = s[k]?.trim(); return `<section class="part"><h2>${TEXTS[k]}${ed ? '' : btn('edit', `${has ? 'Edit' : 'Write'}<span class="sr"> ${TEXTS[k].toLowerCase()}</span>`, `${s.id} ${k}`, 'lk')}</h2>${ed ? `<div class="ta">${inp(s, k, null, { area: o.rows, aria: TEXTS[k], ph: o.ph })}</div>` : has ? `<div class="md">${md(s[k])}</div>` : `<p class="mut">${o.none}</p>`}
+  ${o.more || ''}${k === 'notes' && !ed ? addLine(s, 'notes', 'Add a line') : ''}</section>`;
+}
+const addLine = (s, k, t) => `<form data-form="addLine" data-x="${s.id} ${k}" class="ta"><div class="inline"><input id="add-${k}" name="t" placeholder="${t}" aria-label="${t}" autocomplete="off"><button>Add</button></div></form>`;
+const tick = (s, k, x, by, text) => `<input type="checkbox" id="tk-${x.id}" data-tick="${s.id} ${k} ${x.id} ${by}"${x.done ? ' checked' : ''} aria-label="${esc(plain(x.t) || 'Empty line')}">${text}`;
+const ticks = (s, k, ed, hint, add) => `<section class="part"><h2>${LISTS[k]}</h2>${hint ? `<p class="mut">${hint}</p>` : ''}<ul class="ticks">${(s[k] || []).map(x => { const by = k === 'loose' && x.done && x.done !== s.id && S.docs.get(x.done); return `<li class="${x.done && !ed ? 'done' : ''}">${tick(s, k, x, s.id, ed ? `<div class="ta">${inp(s, `${k}.${x.id}.t`, null, { aria: LISTS[k] })}</div><button class="x" data-act="rmItem" data-x="${s.id} ${k} ${x.id}" aria-label="Remove">×</button>` : `<span>${il(x.t)}${by && !by.deleted ? ` <small>Settled in <a href="#d-${by.id}">${esc(titleOf(by))}</a></small>` : ''}</span>`)}</li>`; }).join('')}</ul>${addLine(s, k, add)}</section>`;
+const earlier = (s, l) => `<ul class="ticks">${l.map(([from, x]) => `<li class="${x.done ? 'done' : ''}">${tick(from, 'loose', x, s.id, `<span>${il(x.t)} <small>From <a href="#d-${from.id}">${esc(titleOf(from))}</a></small></span>`)}</li>`).join('')}</ul>`;
+// The pages and fights lined up for a session, by kind
+export const useKind = d => d.kind === 'enc' ? 'Fights' : d.kind === 'map' || d.type === 'place' ? 'Places' : d.type === 'npc' ? 'People' : PLURAL[d.type] || 'Notes';
+function used(s, ed) {
+  const g = new Map(); for (const u of s.use || []) { const d = S.docs.get(u.to); if (d && !d.deleted) g.set(useKind(d), [...(g.get(useKind(d)) || []), [u, d]]); }
+  return `${g.size ? `<dl class="use">${[...g].sort((a, b) => a[0].localeCompare(b[0])).map(([k, l]) => `<div><dt>${k}</dt><dd>${l.map(([u, d]) => `<span><a href="#d-${d.id}">${esc(titleOf(d))}</a>${ed ? `<button class="x" data-act="rmItem" data-x="${s.id} use ${u.id}" aria-label="Remove ${esc(titleOf(d))}">×</button>` : ''}</span>`).join('')}</dd></div>`).join('')}</dl>` : ''}<p>${btn('usePick', 'Add pages and fights', s.id)}</p>`;
+}
+export function useRows(id, q) {
+  const on = new Set((S.docs.get(id).use || []).map(u => u.to)), l = ['enc', 'entry', 'map'].flatMap(live).filter(d => titleOf(d).toLowerCase().includes(q.trim().toLowerCase())).sort(byTitle);
+  return l.slice(0, 60).map(d => `<li><button data-act="useAdd" data-x="${id} ${d.id}" aria-pressed="${on.has(d.id)}"><b>${esc(titleOf(d))}</b><small>${on.has(d.id) ? 'Added' : d.kind === 'enc' ? 'Fight' : d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || ''}</small></button></li>`).join('') + (l.length > 60 ? '<li class="mut">Search to see the rest.</li>' : '') || '<li class="mut">Nothing matches.</li>';
 }
 
 export const heard = () => job.getting ? `Downloading the speech model, ${bytes(job.getting.got || 1000)} of ${bytes(job.total)}` : job.paused ? 'Transcription waits until recording stops' : `Transcribing, ${Math.floor(job.done * 100)}% done`;
