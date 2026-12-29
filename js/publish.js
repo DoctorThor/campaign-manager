@@ -34,7 +34,7 @@ export async function prepare(campId) {
   for (const [id, m] of b.media) if (!at.tree.has(`media/${id}.webp`)) { if (!await S.idbGet('blobs', id)) await Sync.fetchMedia(m.ref).catch(() => {}); if (!await S.idbGet('blobs', id)) missing.push(m.page); }
   const was = new Set([...at.tree.keys()].filter(p => p.startsWith('p/')).map(p => p.slice(2, -5))), now = new Set(b.pages.map(d => d.id)), changed = [];
   for (const d of b.pages) if (was.has(d.id) && await Sync.gitSha(b.files.get(`p/${d.id}.html`)) !== at.tree.get(`p/${d.id}.html`)) changed.push(d);
-  return { at, b, missing, changed, added: b.pages.filter(d => !was.has(d.id)), gone: [...was].filter(i => !now.has(i)).map(i => S.docs.get(i)?.title || 'A deleted page'), notes: b.pages.map(d => [d, notice(d, docs)]).filter(x => x[1].length) };
+  return { at, b, missing, changed, added: b.pages.filter(d => !was.has(d.id)), gone: [...was].filter(i => !now.has(i)).map(i => { const d = S.docs.get(i), s = d?.kind === 'script' || !d ? S.docs.get(i.slice(1)) : null; return s?.kind === 'sess' ? `${s.title || 'A deleted session'}, transcript` : d?.title || 'A deleted page'; }), notes: b.pages.filter(d => d.kind !== 'script').map(d => [d, notice(d, docs)]).filter(x => x[1].length) };
 }
 
 async function picture(id, max) { // drawn afresh, which drops anything the camera wrote into the file, such as where it was taken
@@ -54,7 +54,7 @@ export async function publish(plan, tell = () => {}) {
   const pics = [...b.media].filter(([id]) => !skip.has(id)); let n = 0;
   for (const [id, m] of pics) { const path = `media/${id}.webp`; tell(`Pictures: ${++n} of ${pics.length}`); put(path, at.tree.get(path) || await send(await picture(id, m.max))); }
   tell('Sending the pages…');
-  for (const [path, content] of b.files) tree.push({ path, mode: '100644', type: 'blob', content });
+  for (const [path, content] of b.files) { const sha = at.tree.get(path); tree.push({ path, mode: '100644', type: 'blob', ...(sha && sha === await Sync.gitSha(content) ? { sha } : { content }) }); } // transcripts are long, so what is already there is not sent again
   if ((await call(repo, `/git/ref/heads/${at.branch}`)).object.sha !== at.head) throw new Error('The website was published from another device just now. Check again before publishing.');
   const t = await call(repo, '/git/trees', J({ tree })), c = await call(repo, '/git/commits', J({ message: 'Publish the encyclopedia', tree: t.sha, parents: [] }));
   await call(repo, `/git/refs/heads/${at.branch}`, { ...J({ sha: c.sha, force: true }), method: 'PATCH' });
