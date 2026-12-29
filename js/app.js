@@ -314,7 +314,7 @@ const A = {
   async delAudio(id) { if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true); await here(); toast('Recording deleted'); refresh(); },
   // maps
   async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
-  zoom(x) { const [id, n] = x.split(' '), b = $('#mscroll'), o = st.local['z' + id] || 100, z = Math.max(100, Math.min(600, o + +n)), cx = (b.scrollLeft + b.clientWidth / 2) / o, cy = (b.scrollTop + b.clientHeight / 2) / o; st.local['z' + id] = z; $('.msheet').style.width = z + '%'; b.scrollLeft = cx * z - b.clientWidth / 2; b.scrollTop = cy * z - b.clientHeight / 2; },
+  zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) + +n, r.left + r.width / 2, r.top + r.height / 2); },
   pinMode(id) { st.local.pin = st.local.pin === id ? null : id; draw(); },
   pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? (d.kind === 'brew' ? V.brewView(d) : V.md(d.body)) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? d.kind === 'brew' ? V.brewView(d) : `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
   rmPin(x) { const [id, p] = x.split(' '), old = S.docs.get(id).pins; S.patch(id, { pins: old.filter(y => y.id !== p) }); dlg.close(); toast('Pin removed', 'Undo', () => S.patch(id, { pins: old })); },
@@ -356,11 +356,27 @@ const FORM = {
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
 document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.form) return; e.preventDefault(); FORM[f.dataset.form](f, f.dataset.x, e.submitter?.value); });
-document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac')) e.preventDefault(); });
+document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac') || (e.button === 1 && e.target.closest('#mscroll'))) e.preventDefault(); });
 document.addEventListener('click', e => {
   const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
   const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
   const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
+});
+// Zooms the open map and keeps the spot at x, y on the screen where it is
+function zoomMap(to, x, y) {
+  const b = $('#mscroll'), s = $('.msheet'), a = s.getBoundingClientRect(), z = Math.max(100, Math.min(600, to)); st.local['z' + s.dataset.map] = z; s.style.width = z + '%';
+  const n = s.getBoundingClientRect(); b.scrollLeft += n.left + (x - a.left) / a.width * n.width - x; b.scrollTop += n.top + (y - a.top) / a.height * n.height - y;
+}
+// Ctrl + wheel zooms the map at the pointer. A pinch on a touchpad arrives as the same event, in smaller steps.
+document.addEventListener('wheel', e => {
+  if (!e.ctrlKey || !e.target.closest('#mscroll')) return; e.preventDefault(); const id = $('.msheet').dataset.map, d = e.deltaMode ? e.deltaY * 20 : e.deltaY;
+  zoomMap((st.local['z' + id] || 100) * Math.exp(-Math.max(-20, Math.min(20, d)) * .01), e.clientX, e.clientY);
+}, { passive: false });
+// Dragging with the middle button moves the map
+document.addEventListener('pointerdown', e => {
+  const b = e.button === 1 && e.target.closest('#mscroll'); if (!b) return; let x = e.clientX, y = e.clientY; b.setPointerCapture(e.pointerId); b.classList.add('panning');
+  b.onpointermove = m => { b.scrollLeft += x - m.clientX; b.scrollTop += y - m.clientY; x = m.clientX; y = m.clientY; };
+  b.onlostpointercapture = () => { b.onpointermove = b.onlostpointercapture = null; b.classList.remove('panning'); };
 });
 function addPin(sh, e) {
   const r = sh.getBoundingClientRect(), id = sh.dataset.map, at = { x: +(100 * (e.clientX - r.left) / r.width).toFixed(2), y: +(100 * (e.clientY - r.top) / r.height).toFixed(2) }; st.local.pin = null;
