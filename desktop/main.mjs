@@ -36,7 +36,7 @@ async function open() {
     if (quitting) return; e.preventDefault();
     if (recording) { const { response } = await dialog.showMessageBox(win, { type: 'question', message: 'A session is still being recorded.', detail: 'Stop and save the recording, then close?', buttons: ['Stop, save and close', 'Keep recording'], defaultId: 1, cancelId: 1 }); if (response) return; }
     const b = win.getNormalBounds(); await fs.writeFile(data('window.json'), JSON.stringify({ ...b, max: win.isMaximized() })).catch(() => {});
-    quitting = true; send('closing'); setTimeout(() => win?.destroy(), recording ? 15000 : 5000); // the app saves, then answers "closed"
+    quitting = true; send('closing'); if (!recording) win.hide(); setTimeout(() => win?.destroy(), recording ? 22000 : 12000); // the app saves and syncs out of sight, then answers "closed"
   });
   win.on('closed', () => { win = null; app.quit(); });
   win.loadURL(HOME + 'index.html');

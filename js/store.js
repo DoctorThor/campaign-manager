@@ -26,14 +26,15 @@ export const getKV = k => idbGet('kv', k);
 export const setKV = (k, v) => idbPut('kv', v, k);
 
 export async function open() {
-  const req = indexedDB.open(NAME, 1);
+  const req = indexedDB.open(NAME, 2); // 2 added `hist`
   req.onupgradeneeded = () => {
-    const d = req.result;
-    d.createObjectStore('docs', { keyPath: 'id' });
-    d.createObjectStore('blobs', { keyPath: 'id' });
-    d.createObjectStore('chunks', { autoIncrement: true }).createIndex('seg', 'seg');
-    d.createObjectStore('recs', { keyPath: 'id' });
-    d.createObjectStore('kv');
+    const d = req.result, make = (n, o) => d.objectStoreNames.contains(n) ? null : d.createObjectStore(n, o);
+    make('docs', { keyPath: 'id' });
+    make('blobs', { keyPath: 'id' });
+    make('chunks', { autoIncrement: true })?.createIndex('seg', 'seg');
+    make('recs', { keyPath: 'id' });
+    make('kv');
+    make('hist', { keyPath: 'key', autoIncrement: true })?.createIndex('id', 'id');
   };
   idb = await done(req);
   idb.onversionchange = () => idb.close();
@@ -44,14 +45,41 @@ const take = r => { docs.set(r.id, r.doc); meta.set(r.id, { dirty: r.dirty, rev:
 
 let failed = null;
 export const onFail = fn => { failed = fn; };
-async function persist(id) {
-  try { await idbPut('docs', { id, doc: docs.get(id), ...meta.get(id) }); chan?.postMessage(id); }
-  catch (e) { failed?.(e); throw e; }
+const writing = new Set(); // saves that have not reached the disk yet
+function persist(id) {
+  const p = (async () => {
+    try { await idbPut('docs', { id, doc: docs.get(id), ...meta.get(id) }); chan?.postMessage(id); }
+    catch (e) { failed?.(e); throw e; }
+  })();
+  writing.add(p); p.catch(() => {}).then(() => writing.delete(p)); return p;
+}
+export const settled = () => Promise.allSettled([...writing, histQ]); // waited for before the app closes
+
+// Earlier versions, kept on this device only, for KEEP days. A version is a document as it stood before a spell of
+// changes, before another device's change came in, or before it was deleted. A deleted document's last version is
+// what the trash gives back.
+export const KEEP = 60; const DAY = 864e5, GAP = 10 * 60e3, MOST = { script: 4 }, snapped = new Map(); let histQ = Promise.resolve();
+function snap(id, why, force) {
+  const d = docs.get(id); if (!d || d.deleted || !idb) return;
+  if (!force && Date.now() - (snapped.get(id) || 0) < (d.kind === 'script' ? 6 * GAP : GAP)) return; // transcripts are long, so fewer are kept
+  snapped.set(id, Date.now()); const row = { id, at: Date.now(), why, doc: d };
+  histQ = histQ.then(() => idbPut('hist', row)).then(async () => { for (const k of (await ofDoc(id, 'getAllKeys')).slice(0, -(MOST[d.kind] || 40))) await idbDel('hist', k); }).catch(() => {});
+}
+const ofDoc = (id, how = 'getAll') => tx('hist', 'readonly', o => o.index('id')[how](id));
+export const keep = (id, why) => snap(id, why, true); // before something replaces a document whole
+export const history = async id => { await histQ; return (await ofDoc(id)).reverse(); }; // newest first
+export const version = async key => { await histQ; return idbGet('hist', key); };
+export async function trash() { // the last version of everything deleted, newest first
+  await histQ; const out = []; for (const [id, d] of docs) if (d.deleted) { const h = (await ofDoc(id)).at(-1); if (h) out.push(h); } return out.sort((a, b) => b.at - a.at);
+}
+export async function prune(days = KEEP) { // versions past their time go, oldest first
+  await histQ; const old = Date.now() - days * DAY; await tx('hist', 'readwrite', o => { o.openCursor().onsuccess = e => { const c = e.target.result; if (c && c.value.at < old) { c.delete(); c.continue(); } }; });
 }
 const touch = id => { const m = meta.get(id) || { rev: 0 }; meta.set(id, { ...m, dirty: true, rev: m.rev + 1 }); };
 
 export function put(doc, why = 'local') {
   const now = Date.now(), d = { created: now, ...doc, id: doc.id || uid(), updated: now };
+  if (docs.has(d.id)) snap(d.id, d.deleted ? 'deleted' : 'edit', !!d.deleted);
   docs.set(d.id, d); touch(d.id); persist(d.id).catch(() => {}); emit(d.id, why); return d;
 }
 export const patch = (id, fields, why) => { const d = docs.get(id); return d && put({ ...d, ...fields }, why); };
@@ -60,7 +88,8 @@ export function remove(id) { // leaves a marker so the deletion reaches other de
   put({ id, kind: d.kind, camp: d.camp, created: d.created, deleted: true }); return d;
 }
 export async function applySynced(id, doc, base, sha, dirty) { // written by sync only
-  const m = meta.get(id) || { rev: 0 };
+  const m = meta.get(id) || { rev: 0 }, old = docs.get(id);
+  if (old && !old.deleted && JSON.stringify(old) !== JSON.stringify(doc)) snap(id, doc.deleted ? 'deleted' : 'sync', !!doc.deleted);
   docs.set(id, doc); meta.set(id, { dirty, rev: m.rev, base, sha }); await persist(id); emit(id, 'remote');
 }
 export async function markPushed(id, rev, base, sha) {
@@ -83,6 +112,14 @@ export async function blobUrl(id) {
 export async function dropBlob(id, everywhere) {
   await idbDel('blobs', id); if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); }
   if (everywhere) await setKV('mediaDel', [...new Set([...(await getKV('mediaDel') || []), id])]);
+}
+// Pictures and recordings that no document and no earlier version uses any more are removed, here and from the data
+// repository, once they have gone unused for `grace`. Call it only when this device is in step with the others.
+export async function sweep(grace = 7 * DAY) {
+  await histQ; const used = new Set([...docs.values()].flatMap(blobRefs).map(r => r.blob)); for (const h of await idbAll('hist')) for (const r of blobRefs(h.doc)) used.add(r.blob);
+  const was = await getKV('orphans') || {}, now = {}; let n = 0;
+  for (const id of await idbKeys('blobs')) { if (used.has(id)) continue; now[id] = was[id] || Date.now(); if (Date.now() - now[id] >= grace) { await dropBlob(id, true); delete now[id]; n++; } }
+  await setKV('orphans', now); return n;
 }
 export function blobRefs(d) { // every picture or recording a document uses
   if (!d || d.deleted) return [];

@@ -10,6 +10,7 @@ import * as Ear from './scribe.js';
 import { misheard } from './mentions.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
+import { same } from './merge.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
@@ -205,6 +206,10 @@ function cutTo(id, how, words) {
 }
 // ---- actions
 let ready = null; // what was checked and is waiting for a yes
+let opened = null; // a backup that was read and is waiting for a yes
+// What comes back together: a campaign with everything deleted with it, a session with its transcript, and the campaign a lone item belonged to
+const with_ = (h, l) => { const d = h.doc, out = [h]; if (d.kind === 'camp') out.push(...l.filter(x => x.doc.camp === d.id)); if (d.kind === 'sess') out.push(...l.filter(x => x.doc.kind === 'script' && x.doc.sess === d.id)); if (d.kind !== 'camp' && d.camp && S.docs.get(d.camp)?.deleted) out.unshift(...l.filter(x => x.doc.id === d.camp)); return out; };
+const sameDoc = (a, b) => { const o = ({ updated, ...x }) => x; return same(o(a), o(b)); };
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
@@ -255,6 +260,19 @@ const A = {
     if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
     const tr = d.kind === 'sess' && Ear.script(id); if (Ear.job.sess === id) Ear.stop();
     flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
+  },
+  // earlier versions and the trash
+  async history(id) { flush(); const d = S.docs.get(id); if (!d || d.deleted) return; modal(`History of ${titleOf(d)}`, V.histList(d, await S.history(id))); },
+  async histShow(x) { const [id, key] = x.split(' '), h = await S.version(+key), d = S.docs.get(id); if (h && d) modal(`An earlier ${titleOf(d)}`, V.histView(h, d)); },
+  async histBack(x) {
+    flush(); const [id, key] = x.split(' '), h = await S.version(+key), cur = S.docs.get(id); if (!h || !cur || cur.deleted) return;
+    const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
+    S.keep(id, 'restore'); S.put({ ...h.doc, ...now }); if (st.edit === id) st.edit = null; dlg.close(); draw(); toast('That version is back', 'Undo', () => { S.keep(id, 'restore'); S.put(cur); });
+  },
+  async trash() { flush(); const l = await S.trash(), ids = new Set(l.map(h => h.id)), gone = id => ids.has(id), top = l.filter(h => !(h.doc.kind !== 'camp' && h.doc.camp && gone(h.doc.camp)) && !(h.doc.kind === 'script' && gone(h.doc.sess))); modal('Trash', V.trashList(top.map(h => [h, with_(h, l).length]))); },
+  async untrash(key) {
+    const l = await S.trash(), h = l.find(x => x.key === +key); if (!h) return A.trash(); const all = with_(h, l);
+    for (const x of all) S.put(x.doc); if (h.doc.kind === 'camp') pick(h.doc.id); await here(); toast(all.length > 1 ? `${titleOf(h.doc)} is back, with ${all.length - 1} more` : `${titleOf(h.doc)} is back`, 'Open', () => go(KIND[h.doc.kind] ? 'd-' + h.doc.id : 'home')); A.trash();
   },
   // party
   newPc() { const d = make('pc', { name: '', level: 1, ab: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hp: 10, max: 10, temp: 0, ac: 10, speed: 30, active: true, conds: [] }); st.open[d.id + 'ed'] = 1; go('d-' + d.id); setTimeout(() => $(`#f-${d.id}-name`)?.focus(), 50); },
@@ -354,13 +372,20 @@ const A = {
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
   async backup(k = 'all') { toast('Packing your backup…'); save(`Campaign backup ${Rec.localDate()}.zip`, await pack(k)); if (!host) toast('Backup saved'); },
   appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true),
-  async restore() {
+  async restore() { // reads the backup and shows what it would change; nothing is taken in yet
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
-      const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()); let n = 0; const ok = x => /^[a-z0-9]{4,40}$/.test(x);
-      const type = new Map(data.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.idbKeys('blobs'));
-      for (const [name, get] of z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
-      for (const d of data.docs) if (ok(d.id) && ['camp', 'script', ...Object.keys(KIND)].includes(d.kind)) { const cur = S.docs.get(d.id); if (!cur || cur.deleted || cur.updated < d.updated) { S.put(d); n++; } }
-      if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); await here(); toast(n ? `Restored ${n} items` : 'Everything in that backup is already here'); go('home');
+      const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
+      const docs = data.docs.filter(d => d && ok(d.id) && !d.deleted && ['camp', 'script', ...Object.keys(KIND)].includes(d.kind)), p = { all: docs.length, at: data.at || Math.max(0, ...docs.map(d => d.updated || 0)), missing: [], newer: [], older: [] };
+      for (const d of docs) { const cur = S.docs.get(d.id); if (!cur || cur.deleted) p.missing.push(d); else if (!sameDoc(cur, d)) (cur.updated < d.updated ? p.newer : p.older).push(d); }
+      opened = { z, docs, p }; modal('Open a backup', V.backupPlan(p));
+    } catch (e) { toast(e.message || 'That backup could not be read.'); }
+  },
+  async restoreGo(how) {
+    const o = opened; opened = null; if (!o) return; dlg.close(); flush(); try {
+      const take = [...o.p.missing, ...o.p.newer, ...(how === 'all' ? o.p.older : [])], type = new Map(o.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.idbKeys('blobs'));
+      for (const [name, get] of o.z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
+      for (const d of take) { S.keep(d.id, 'backup'); S.put(d); }
+      if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); st.edit = null; await here(); toast(take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here'); go('home');
     } catch (e) { toast(e.message || 'That backup could not be read.'); }
   },
   async importMd() {
@@ -522,7 +547,7 @@ async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
     for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
-    out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
+    out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
 }
@@ -541,7 +566,7 @@ function desktop() {
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return toast(`Version ${x} is ready`, 'Restart to update', () => rec.on ? toast('Stop recording first, then update.') : desk.update());
-    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); } finally { desk.closed(); } }
+    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Sync.run().then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
 
@@ -565,15 +590,21 @@ function android() {
   S.getKV('looked').then(t => { if (navigator.onLine && Date.now() - (t || 0) > 864e5) lookForUpdate(); });
 }
 
+// ---- tidying: old versions go, and so do pictures and recordings that nothing uses any more
+let swept = 0;
+async function tidy() { // only when this device has just agreed with the others, or does not sync at all
+  if (Date.now() - swept < 6 * 3600e3 || rec.on || (Sync.config() && Sync.sync.state !== 'ok')) return; swept = Date.now();
+  try { await S.prune(); if (await S.sweep()) { await here(); Sync.schedule(2000); refresh(); } } catch { swept = 0; }
+}
 // ---- start
-let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
+let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') tidy(); await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
   if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
   try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
   await loadRules(); ownRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
-  Sync.init(flush);
+  await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3);
   if (desk) return desktop(); if (phone) return android();
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller, r = await navigator.serviceWorker.register('sw.js').catch(() => null); if (!r) return; let re = false;
