@@ -58,6 +58,9 @@ try {
     await a.locator('#top [data-act=playerView]').click(); const t = await a.locator('main').innerText(); assert.ok(!/Bram|Oda|Before|Loose/.test(t), t); await a.goto(URL_ + '#world'); await hrefs(a, 'Bram Tolley').click(); assert.ok(!/Session 2|The bell at/.test(await a.locator('main').innerText())); await a.locator('#top [data-act=playerView]').click(); assert.match(await a.locator('.back').innerText(), /Session 2 Meet Bram/);
     await a.goto(URL_ + '#d-' + id); await act(a, 'edit').click(); await act(a, 'del').click(); assert.equal((await docs(a, 'sess')).length, 1);
   });
+  await step('a new homebrew page does not pull the cursor out of a field already in use', async () => {
+    await a.goto(URL_ + '#rules'); assert.equal(await a.evaluate(async () => { document.querySelector('[data-act=brewNew]').click(); await new Promise(r => { const t = setInterval(() => { const e = document.querySelector('[data-f=t]'); if (e) { clearInterval(t); e.focus(); r(); } }, 1); }); await new Promise(r => setTimeout(r, 150)); return document.activeElement.dataset.f; }), 't'); await act(a, 'del').click();
+  });
   let sessUrl;
   await step('record offline, mark, stop, play', async () => {
     await a.goto(URL_ + '#sessions'); await act(a, 'newSess').click(); await act(a, 'recStart').click(); await a.waitForSelector('#bar:not([hidden])'); sessUrl = a.url(); await a.goto(URL_ + '#encs'); await wait(5200); await act(a, 'mark').click(); await a.locator('#mkn').fill('The bell rang'); await a.keyboard.press('Enter'); await shot(a, 'recording-laptop');

@@ -293,7 +293,7 @@ const A = {
   rtab(k) { st.rules = { tab: k, q: '', f: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
   rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
   // homebrew: kept outside any one campaign, so it can be used in all of them
-  brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && document.activeElement !== e) { e.focus(); e.select(); } }, 60); },
+  brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && !document.activeElement?.matches('input,textarea,select')) { e.focus(); e.select(); } }, 60); },
   brewNew: tab => A.brewMake({ tab, title: '', ...blank(tab) }),
   brewCopy(x) { const [tab, i] = x.split(' '), r = R[tab].find(y => y.i === i); if (!r) return; if (!r.hb) return A.brewMake({ tab, ...fromRule(tab, r, sid) }); const { id, created, updated, conflicts, ...d } = structuredClone(S.docs.get(r.hb)); A.brewMake({ ...d, title: titleOf(d) + ' (copy)' }); },
   brewEdit(id) { st.edit = id; go('d-' + id); },
