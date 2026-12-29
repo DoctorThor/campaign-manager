@@ -26,10 +26,10 @@ test('the website holds only what is shared', () => {
     e('town', 'place', 'Saltmere', { share: true, tags: ['TAGGED'], alias: 'Old Port, Drowned Town', img: { blob: 'pictown', type: 'image/png' }, conflicts: [{ id: 'c', text: 'CONFLICT' }], fields: { Ruler: '[[Mother Silt|the stranger]]', Odd: 'ODDFIELD', Region: '[[The Reach]]' }, body: 'Fog. See [[Oda Venn|her]] and [[Mother Silt|someone]].\n\n - x\n  :::secret\n  [[The Eel]] HIDDEN\n  :::\n' }),
     e('oda', 'npc', 'Oda Venn', { share: true, fields: { Role: 'Harbourmaster', Wants: 'WANTSIT', 'Voice and manner': 'VOICED' }, body: 'Fears the Drowned Town and Bram.' }),
     e('bram', 'npc', 'Bram Tolley', { body: 'BRAMBODY about [[Saltmere]]' }), e('silt', 'npc', 'Mother Silt', { share: true, gm: true, body: 'SILTBODY' }), e('eel', 'place', 'The Eel', { share: true, body: 'An inn.' }), e('del', 'note', 'DELETED', { share: true, deleted: true }), e('yes', 'note', 'TRUTHY', { share: 'yes' }),
-    e('ev', 'event', 'The Night', { share: true, fields: { Year: '412' }, body: 'Eleven boats.' }), e('ev2', 'event', 'HIDDENEVENT', { fields: { Year: '1' } }), { id: 'pc', kind: 'pc', camp: 'camp', name: 'PCNAME', share: true, notes: '[[Saltmere]]' }, { id: 'ses', kind: 'sess', camp: 'camp', title: 'SESSION', share: true },
+    e('ev', 'event', 'The Night', { share: true, fields: { Year: '412' }, body: 'Eleven boats.' }), e('ev2', 'event', 'HIDDENEVENT', { fields: { Year: '1' } }), { id: 'pc', kind: 'pc', camp: 'camp', name: 'PCNAME', share: true, notes: '[[Saltmere]]' }, { id: 'ses', kind: 'sess', camp: 'camp', title: 'SESSION', share: true, recap: 'SESSRECAP [[Saltmere]]', opening: 'SESSOPEN', prep: 'SESSPREP', use: [{ id: 'u', to: 'town' }], clues: [{ id: 'c1', t: 'SESSCLUE [[Saltmere]]', done: true }], notes: 'SESSNOTE', summary: 'SESSSUM', loose: [{ id: 'l1', t: 'SESSLOOSE', done: 'ses' }] },
     { id: 'map', kind: 'map', camp: 'camp', title: 'Coast', share: true, img: { blob: 'picmap', type: 'image/png' }, pins: [{ id: 'a', to: 'town', x: 5, y: 6 }, { id: 'b', to: 'bram', x: 1, y: 1 }, { id: 'c', to: null, n: 'PINNOTE', x: 2, y: 2 }] }, { id: 'map2', kind: 'map', camp: 'camp', title: 'LAIR', img: { blob: 'piclair' } }];
   const b = build(docs, camp), all = [...b.files.entries()].flat().join('\n');
-  for (const w of ['TAGGED', 'CONFLICT', 'ODDFIELD', 'HIDDEN', 'WANTSIT', 'VOICED', 'BRAMBODY', 'Tolley', 'Silt', 'SILTBODY', 'DELETED', 'TRUTHY', 'PCNAME', 'SESSION', 'PINNOTE', 'LAIR', 'Old Port', 'bram', 'silt', 'secret', ':::']) assert.ok(!all.includes(w), w + ' got out');
+  for (const w of ['TAGGED', 'CONFLICT', 'ODDFIELD', 'HIDDEN', 'WANTSIT', 'VOICED', 'BRAMBODY', 'Tolley', 'Silt', 'SILTBODY', 'DELETED', 'TRUTHY', 'PCNAME', 'SESSION', 'SESSRECAP', 'SESSOPEN', 'SESSPREP', 'SESSCLUE', 'SESSNOTE', 'SESSSUM', 'SESSLOOSE', 'PINNOTE', 'LAIR', 'Old Port', 'bram', 'silt', 'secret', ':::']) assert.ok(!all.includes(w), w + ' got out');
   assert.deepEqual([...b.media.keys()].sort(), ['picmap', 'pictown']); assert.deepEqual(b.pages.map(d => d.id).sort(), ['eel', 'ev', 'map', 'oda', 'town']); assert.equal(b.stop.length, 0);
   assert.match(b.files.get('p/town.html'), /<a href="oda.html">her<\/a> and someone/); assert.ok(!b.files.get('p/eel.html').includes('Mentioned in'), 'a mention inside a GM only block gives no backlink'); assert.match(b.files.get('p/oda.html'), /Mentioned in.*town\.html/s);
   for (const f of ['index.html', 'p/town.html', 'timeline.html', '404.html']) assert.match(b.files.get(f), /name="robots" content="noindex/);
@@ -111,4 +111,17 @@ test('distances on a map follow its scale and shape', () => {
   assert.deepEqual([say(1, 'miles'), say(1.004, 'feet'), say(12.345, 'miles'), say(1234.5, 'feet'), say(1, 'parsecs')], ['1 mile', '1 foot', '12.3 miles', '1,235 feet', '1 parsecs']);
   const m = { scale: s, pins: [p(0, 0, 'a'), p(50, 0, 'b'), p(10, 0, 'c'), p(60, 0, 'a'), p(20, 0, 'npc'), p(1, 1, null)] }, only = t => ['b', 'c'].includes(t);
   assert.deepEqual(from('a', m, only), [{ to: 'b', n: 20 }, { to: 'c', n: 20 }]); assert.deepEqual(from('z', m, only), []); assert.deepEqual(from('a', { ...m, scale: null }, only), []);
+});
+
+import { before, carried, lastSummary, markdown, relinked, writing } from '../js/plan.js';
+test('loose ends carry forward until a session settles them', () => {
+  const s = (id, num, date, x) => ({ id, kind: 'sess', num, date, ...x }), l = (id, done = '') => ({ id, t: 'T' + id, done });
+  const all = [s('two', 2, '2026-01-08', { loose: [l('c')], summary: ' ' }), s('one', 1, '2026-01-01', { loose: [l('a'), l('b', 'two'), l('d', 'one'), { id: 'e', t: ' ', done: '' }], summary: 'First.' }), s('three', 3, '2026-01-08', {}), s('four', 4, '2026-02-01', { loose: [l('z')] })], of = i => carried(all.find(x => x.id === i), all).map(([f, x]) => f.id + x.id);
+  assert.deepEqual(before(all[2], all).map(x => x.id), ['two', 'one']); assert.deepEqual(of('one'), []); assert.deepEqual(of('two'), ['onea', 'oneb'], 'what this session settled stays in view'); assert.deepEqual(of('three'), ['twoc', 'onea']); assert.deepEqual(of('four'), ['twoc', 'onea']);
+  assert.equal(lastSummary(all[0], all), 'First.'); assert.equal(lastSummary(all[2], all), ''); assert.equal(lastSummary(all[1], all), '');
+});
+test('the parts of a session follow renamed pages and reach the backup', () => {
+  const s = { id: 's', recap: 'See [[Old]]', notes: 'plain', use: [{ id: 'u', to: 'p' }, { id: 'v', to: 'gone' }], clues: [{ id: 'c', t: '[[Old]] lies', done: true }], loose: [{ id: 'l', t: 'Pay', done: '' }] }, o = relinked(s, t => t.replace('[[Old]]', '[[New]]'));
+  assert.deepEqual(o, { recap: 'See [[New]]', clues: [{ id: 'c', t: '[[New]] lies', done: true }] }); assert.equal(writing(s).length, 4);
+  assert.equal(markdown(s, i => i === 'p' && 'Inn'), '## Recap\n\nSee [[Old]]\n\n## Prep\n\n- [[Inn]]\n\n## Secrets and clues\n\n- [x] [[Old]] lies\n\n## Live notes\n\nplain\n\n## Loose ends\n\n- [ ] Pay'); assert.equal(markdown({}, () => 0), '');
 });
