@@ -15,7 +15,7 @@ const site = http.createServer((q, r) => { const id = +q.url.slice(1); r.writeHe
 
 let device, p;
 const start = async () => { // Playwright remembers a WebView by its process, which can outlive the page, so connect afresh each time
-  await device?.close(); await wait(2500); [device] = await _android.devices(); sh(`am start -W -n ${MAIN} -e ddb http://10.0.2.2:${site.address().port}/`); const v = await device.webView({ pkg: PKG }); p = await v.page(); p.setDefaultTimeout(20000); p.on('pageerror', e => errors.push(e.stack)); await p.waitForSelector('.map'); };
+  await device?.close(); await wait(2500); [device] = await _android.devices(); sh(`am start -W -n ${MAIN} -e ddb http://10.0.2.2:${site.address().port}/`); const v = await device.webView({ pkg: PKG }); p = await v.page(); p.setDefaultTimeout(20000); p.on('pageerror', e => errors.push(e.stack)); p.on('requestfailed', r => /^https:/.test(r.url()) && console.log('  failed:', new URL(r.url()).host, r.failure()?.errorText)); await p.waitForSelector('.map'); };
 const act = a => p.locator(`[data-act="${a}"]:visible`).first(), docs = k => p.evaluate(async k => (await import('./js/store.js')).list(k), k), goto = async h => { await p.evaluate(h => { location.hash = h; }, h); await wait(250); }, state = () => p.evaluate(() => JSON.parse(Native.state()));
 const recording = () => sh(`dumpsys activity services ${PKG}`).includes('isForeground=true');
 
@@ -47,8 +47,8 @@ try {
   });
   await step('the token is kept encrypted, and GitHub answers', async () => {
     assert.equal(await p.evaluate(async () => { const { phone } = await import('./js/host.js'); await phone.setSecret('hush-token'); return phone.getSecret(); }), 'hush-token'); assert.ok(!sh(`run-as ${PKG} cat shared_prefs/vault.xml`).includes('hush')); await p.evaluate(async () => (await import('./js/host.js')).phone.setSecret(null));
-    await p.fill('#srepo', 'someone/data'); await p.fill('#stok', 'not-a-token'); await p.click('[data-form=connect] .go'); await p.waitForFunction(() => document.querySelector('#cerr').textContent, null, { timeout: 60000 });
-    const said = await p.locator('#cerr').innerText(); console.log('  GitHub:', said); assert.match(said, /did not accept|cannot open/); // GitHub may answer 403 instead of 401 to a busy shared address
+    await p.fill('#srepo', 'someone/data'); await p.fill('#stok', 'not-a-token'); let said; // the real GitHub, reached from a shared address that it sometimes drops, so press Connect again as a person would
+    for (let n = 0; n < 6; n++) { if (n) await wait(8000); await p.click('[data-form=connect] .go'); await p.waitForFunction(() => document.querySelector('#cerr').textContent, null, { timeout: 60000 }); said = await p.locator('#cerr').innerText(); if (!/need to be online/.test(said)) break; } console.log('  GitHub:', said); assert.match(said, /did not accept|cannot open/); // GitHub may answer 403 instead of 401 to a busy shared address
   });
   await step('works in flight mode', async () => { sh('cmd connectivity airplane-mode enable'); await p.waitForFunction(() => !navigator.onLine); sh(`am force-stop ${PKG}`); await start(); await goto('world'); assert.ok(await p.locator('.pl li').count() > 5); sh('cmd connectivity airplane-mode disable'); await p.waitForFunction(() => navigator.onLine); });
   await step('light theme colours the system bars', async () => { await goto('options'); await p.selectOption('#otheme', 'light'); await wait(300); assert.equal(await p.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)'); await shot('phone-light'); await p.selectOption('#otheme', 'dark'); });
