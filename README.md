@@ -8,7 +8,8 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **Sessions**: a recap, opening scene, prep, and secrets and clues for before; live notes for during; a summary and loose ends for after, with open loose ends carried into later sessions. Also audio recording with marked moments, and transcripts made on the computer itself. Lines that are not about the game can be deleted, and a transcript can be shared with players, whole or with lines held back
 - **Android widget**: the latest session on the home screen, with buttons to record it, to add to its notes and to add to the world
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel zooms, and dragging with the middle button moves the map
-- **History and trash**: every page, session, character, encounter and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
+- **Images**: a gallery inside World for pictures that are not maps, each with a description and the pages it is shown on, next to the main pictures of pages
+- **History and trash**: every page, session, character, encounter, image and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
 - **Recordings**: kept on GitHub with everything else, or in a folder on one Windows computer, which phones and tablets can send theirs to over Wi-Fi
 

@@ -28,8 +28,8 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
-const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], brew: ['rules', V.brew] };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
+const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
 
 function draw() {
   stale = false; route = location.hash.slice(1) || 'home';
@@ -41,7 +41,7 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
+  if (['graph', 'timeline', 'images', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
@@ -68,7 +68,7 @@ for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTim
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
 addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
-function drawList() { stale = false; const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
+function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
 const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
@@ -101,13 +101,14 @@ function rename(d, v, why) { oldTitle[d.id] ??= d.title || ''; S.patch(d.id, { t
 function relink(id) { // once a page has a new name, links to the old one follow it
   const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; if (!was || !d || d.deleted || was === d.title || !d.title.trim() || V.find(was)) return; let n = 0;
   const re = new RegExp('\\[\\[\\s*' + was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (_, a) => `[[${d.title}${a || ''}]]`) : s;
-  for (const x of ['entry', 'pc', 'sess', 'map'].flatMap(live)) { const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
+  for (const x of ['entry', 'pc', 'sess', 'map', 'image'].flatMap(live)) { const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
   if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
 }
 function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null; delete e.dataset.dirty; setField(e, 'typing'); } }
 document.addEventListener('input', e => {
   const t = e.target, L = t.dataset.live;
   if (L === 'filter') { st.filter = t.value; return drawList(); } if (L === 'rq') { st.rules.q = t.value; return drawList(); }
+  if (L === 'iq') { st.iq = t.value; return drawList(); }
   if (L === 'tq') { st.tq = t.value; return drawList(); }
   if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows(); if (L === 'use') { $('#uses').innerHTML = V.useRows(t.dataset.x, t.value); return; }
   if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); } if (t.closest('.ta')) autolink(t);
@@ -191,8 +192,8 @@ async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toas
 
 // ---- the search palette and pickers
 function palette(q) {
-  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, d.kind === 'sess' && writing(d), (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
-  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
+  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map', 'image'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, d.kind === 'sess' && writing(d), (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
+  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map', image: 'Image' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
   $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}${x.hb ? ' <em>Yours</em>' : ''}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
 let pk = null;
@@ -262,7 +263,7 @@ const A = {
     else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }
     t.value = v; t.focus(); t.setSelectionRange(c, c); t.dispatchEvent(new Event('input', { bubbles: true })); },
   ac: i => acPick(+i),
-  async setImg(id) { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
+  async setImg(id) { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, S.docs.get(id).kind === 'image' ? 2400 : 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
   rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
   toggleGm: id => { const gm = !S.docs.get(id).gm; S.patch(id, gm ? { gm, share: false } : { gm }); },
   // the players' website
@@ -292,7 +293,7 @@ const A = {
     const d = S.docs.get(id); if (rec.on && (rec.sess === id || d.kind === 'camp')) return toast('Stop recording first.');
     if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
     const tr = d.kind === 'sess' && Ear.script(id); if (Ear.job.sess === id) Ear.stop();
-    flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
+    flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(d.kind === 'image' ? 'images' : KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
   },
   // earlier versions and the trash
   async history(id) { flush(); const d = S.docs.get(id); if (!d || d.deleted) return; modal(`History of ${titleOf(d)}`, V.histList(d, await S.history(id))); },
@@ -401,6 +402,18 @@ const A = {
   async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
   async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.getBlob(p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
   async delAudio(id) { if (Folder.home() && !Folder.shelf.ok) return toast('Connect the drive with your recordings folder first.'); if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true, true); await here(); toast(Folder.canSend() ? `Recording deleted. Any copy in the folder on ${Folder.conf().name} stays` : 'Recording deleted'); refresh(); },
+  // images that are not maps
+  async newImages(page) {
+    const l = await files('image/*', true), camp = st.camp, new_ = []; if (!l.length) return; if (l.length > 3) toast(`Adding ${l.length} images…`);
+    for (const f of l) { const b = await shrink(f, 2400); if (b) new_.push(make('image', { camp, title: f.name.replace(/\.\w+$/, '').replace(/_+/g, ' ').trim(), img: await S.saveBlob(b), body: '', on: page ? [{ id: page }] : [] })); }
+    if (!new_.length) return; await here(); const n = new_.length; if (!page && n === 1) { st.edit = new_[0].id; go('d-' + st.edit); } else refresh();
+    if (page || n > 1 || n < l.length) toast(`${n} image${n > 1 ? 's' : ''} added${n < l.length ? `. ${l.length - n} could not be read on this device` : ''}`);
+  },
+  imgOff(x) { const [id, p] = x.split(' '), old = S.docs.get(id).on; S.patch(id, { on: old.filter(y => y.id !== p) }); toast('Removed from that page', 'Undo', () => S.patch(id, { on: old })); },
+  toImage(id) { // for pictures that were kept under Maps. Links to its name keep working, and the pages that had one show it
+    flush(); const m = S.docs.get(id), on = V.backlinks(m).filter(x => x.kind === 'entry').map(x => ({ id: x.id })), d = make('image', { title: titleOf(m), img: m.img, gm: m.gm, body: '', on, linked: true }), old = S.remove(id); go('d-' + d.id);
+    toast('Moved to World, Images', 'Undo', () => { S.remove(d.id); S.put(old); go('d-' + id); });
+  },
   // maps
   async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
   zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) + +n, r.left + r.width / 2, r.top + r.height / 2); },
@@ -467,6 +480,10 @@ const FORM = {
     for (const s of x ? lines.slice(0, 1) : lines) { const id = ddbId(s), why = !id ? 'That is not a link to a D&D Beyond character.' : live('pc').some(d => d.ddb === id && d.id !== x) ? 'That character is already in the party.' : V.DDB_WHY[await ddbTake(id, x)]; if (why) { left.push(s); errs.push(`${s}: ${why}`); } else n++; }
     if (n) toast(`${n} character${n > 1 ? 's' : ''} added from D&D Beyond`); if (!left.length) return dlg.open && f.isConnected && dlg.close();
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
+  },
+  imgOn(f, id) {
+    const t = f.n.value.trim(), d = live('entry').find(e => titleOf(e).toLowerCase() === t.toLowerCase()) || V.find(t); if (d?.kind !== 'entry') { toast(`There is no page called ${t}.`); return f.n.focus(); }
+    const on = S.docs.get(id).on || []; f.n.value = ''; if (!on.some(p => p.id === d.id)) S.patch(id, { on: [...on, { id: d.id }] });
   },
   addLine(f, x) { const t = f.t.value.trim(), [s, k] = x.split(' '); if (!t) return; flush(); f.t.value = ''; S.patch(s, k in TEXTS ? { [k]: [(S.docs.get(s)[k] || '').trimEnd(), t].filter(Boolean).join('\n\n') } : { [k]: [...(S.docs.get(s)[k] || []), { id: sid(), t, done: '' }] }); },
   note(f, x) {
