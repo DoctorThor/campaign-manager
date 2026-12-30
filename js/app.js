@@ -15,6 +15,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
+import { isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
@@ -50,7 +51,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame();
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame(); widget();
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -74,6 +75,7 @@ S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
   if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
+  clearTimeout(widgetSoon); widgetSoon = setTimeout(widget, 800);
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
   if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
@@ -166,6 +168,8 @@ const fileName = s => (s || 'Untitled').replace(/[\\/:*?"<>|#^[\]]/g, ' ').repla
 
 // ---- helpers
 function pick(id) { if (!id) return; st.camp = id; V.dirtyIndex(); S.setKV('camp', id); }
+const taken = d => `${titleOf(d)} is already the name of something else (${V.kindName(d).toLowerCase()}). Choose another name.`;
+const firstWords = s => { const l = s.split('\n')[0].replace(/[[\]#*>|]/g, '').trim(), c = l.slice(0, 50); return (l.length > 50 ? c.replace(/\s+\S*$/, '') + '…' : c) || 'Note'; };
 const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
 function newEntry(type, title = '') { const d = make('entry', { type, title, fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
@@ -333,7 +337,17 @@ const A = {
   async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); Folder.run(); toTab(s, 'during'); go('d-' + s); refresh(); },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
-  async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = live('sess').find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
+  async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = V.sessions().find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
+  note() { // a quick one, from the widget
+    if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = current(), was = $('#wn') && $('#qn')?.value;
+    modal('Add a session note', `<form data-form="note" data-x="${s?.id || ''}" class="note"><textarea id="qn" name="n" rows="5" required placeholder="What do you want to remember?" aria-label="Note"></textarea><p class="mut">${s ? `Goes into the live notes of ${s.num ? s.num + '. ' : ''}${esc(titleOf(s))}` : 'Starts your first session and goes into its live notes'}</p><div class="acts"><button class="go">Save note</button><button type="button" data-act="worldNote">World note instead</button></div></form>`); $('#qn').value = was || ''; $('#qn').focus();
+  },
+  worldNote() { // a new page, or more for one there is
+    if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const was = $('#qn')?.value;
+    modal('Add a world note', `<form data-form="worldNote" class="note"><input id="wn" name="t" list="wnl" maxlength="120" placeholder="Page name, new or existing" aria-label="Page name" autocomplete="off"><datalist id="wnl">${live('entry').filter(d => d.title?.trim()).map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><textarea id="qn" name="n" rows="5" required placeholder="What do you want to remember?" aria-label="Note"></textarea><label class="fld" id="wk"><span>Kind of page</span><select name="k">${Object.entries(TYPES).reverse().map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></label><p class="mut" id="wh"></p><div class="acts"><button class="go">Save note</button><button type="button" data-act="note">Session note instead</button></div></form>`);
+    const show = () => { const t = $('#wn').value.trim(), d = t && V.find(t); $('#wk').hidden = !!d; $('#wh').textContent = !d ? t ? 'Makes a new page' : 'Makes a new page, named after the first words if you leave the name empty' : d.kind !== 'entry' ? taken(d) : `Goes at the end of ${titleOf(d)}${isShared(d) ? ', which is shared: players will see it when you next publish' : ''}`; };
+    $('#wn').oninput = show; show(); $('#qn').value = was || ''; $('#wn').focus();
+  },
   mark() { if (!rec.on) return toast('Moments can be marked while a session is recording.'); const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
   rmMark(x) { const [s, m] = x.split(' '), old = S.docs.get(s).marks; S.patch(s, { marks: old.filter(y => y.id !== m) }); toast('Removed', 'Undo', () => S.patch(s, { marks: old })); },
   goMark(x) { const [s, m] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, S.docs.get(s).marks.find(y => y.id === m).t - 5000)); },
@@ -380,7 +394,7 @@ const A = {
   async folderLeave(all) { dlg.close(); Folder.useGitHub(all === 'all'); await here(); Sync.schedule(500); toast('New recordings go to GitHub from now on'); draw(); },
   folderOpen: () => desk.shelf('open'), async folderAgain() { await Folder.run(true); await here(); draw(); },
   async folderSend() { toast(`Looking for ${Folder.conf().name}…`); await Folder.run(true); await here(); toast(!st.unsent ? 'Every recording is on your computer now' : Folder.line.missed ? 'Your computer did not answer. Check that Campaign Manager is open there and both are on the same Wi-Fi.' : 'Not every recording could be sent yet. It will be tried again.'); draw(); },
-  appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true),
+  appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true), pinWidget: () => phone.pinWidget().catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
   async restore() { // reads the backup and shows what it would change; nothing is taken in yet
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
@@ -415,6 +429,15 @@ const FORM = {
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
   },
   addLine(f, x) { const t = f.t.value.trim(), [s, k] = x.split(' '); if (!t) return; flush(); f.t.value = ''; S.patch(s, k in TEXTS ? { [k]: [(S.docs.get(s)[k] || '').trimEnd(), t].filter(Boolean).join('\n\n') } : { [k]: [...(S.docs.get(s)[k] || []), { id: sid(), t, done: '' }] }); },
+  note(f, x) {
+    const t = f.n.value.trim(); if (!t) return; if (!S.docs.get(x) || S.docs.get(x).deleted) { A.newSess(); x = st.edit; }
+    S.patch(x, { notes: [S.docs.get(x).notes?.trimEnd(), t].filter(Boolean).join('\n\n') }); toTab(x, 'during'); dlg.close(); toast('Note saved', 'Open', () => go('d-' + x)); Sync.schedule(1000);
+  },
+  worldNote(f) {
+    const n = f.n.value.trim(); if (!n) return; const t = f.t.value.trim() || firstWords(n); let d = V.find(t); if (d && d.kind !== 'entry') { f.t.value = t; f.t.oninput(); return f.t.focus(); }
+    if (d) S.patch(d.id, { body: [d.body?.trimEnd(), n].filter(Boolean).join('\n\n') }); else d = make('entry', { type: f.k.value, title: t, fields: f.k.value === 'quest' ? { Status: 'Active' } : {}, body: n, tags: [] });
+    dlg.close(); toast(`Saved in ${t}`, 'Open', () => go('d-' + d.id)); Sync.schedule(1000);
+  },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
   async mic(f) { await S.setKV('mic', { mic: f.mic.value, bits: +f.bits.value, clean: f.clean.checked }); dlg.close(); toast('Saved for this device'); },
@@ -520,7 +543,7 @@ function graph() {
 // ---- recording bar and playback clock
 let barKey = ''; Rec.onRec(() => {
   const b = $('#bar'), k = rec.on ? `${rec.paused}${rec.warn}${rec.sess}` : ''; b.hidden = !rec.on; document.body.classList.toggle('taping', rec.on);
-  if (k !== barKey) { if (!!barKey !== rec.on) { desk?.recording(rec.on); if (!rec.on && phone) { if (rec.warn) toast(rec.warn); here().then(refresh); } } barKey = k; b.innerHTML = V.recBar(); refresh(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
+  if (k !== barKey) { if (!!barKey !== rec.on) { desk?.recording(rec.on); if (!rec.on && phone) { if (rec.warn) toast(rec.warn); here().then(refresh); } } barKey = k; b.innerHTML = V.recBar(); refresh(); widget(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
 });
 player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
 player.el.addEventListener('timeupdate', () => { // the line being heard
@@ -586,6 +609,16 @@ let framed = ''; function frame() { // the system bars take the colours beside t
   if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && $('#nav').offsetHeight ? '#nav' : 'body')].join(' ');
   if (k !== framed && !/rgba/.test(k)) { framed = k; phone.bars(...k.split(' ')); }
 }
+// The home screen widget shows the newest session, or the one being recorded. It is told only when that changes.
+const current = () => (rec.on && S.docs.get(rec.sess)) || V.sessions()[0];
+let widgetSoon, widgetWas = ''; function widget() {
+  if (!phone) return; const s = current(), c = S.docs.get(s?.camp || st.camp);
+  const k = JSON.stringify(c && !c.deleted ? { camp: c.name || 'Campaign', ...(s && { id: s.id, name: (s.num ? s.num + '. ' : '') + titleOf(s), date: s.date }) } : {}); if (k !== widgetWas) { widgetWas = k; phone.widget(k).catch(() => { widgetWas = ''; }); }
+}
+function asked() { // a tap on the widget
+  const k = phone.asked(); if (!k) return; flush(); if (dlg.open) dlg.close();
+  if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); } go(k);
+}
 async function lookForUpdate(asked) { // Android asks before installing, so this only leads to the download
   try {
     const r = await fetch('https://api.github.com/repos/DoctorThor/campaign-manager/releases/latest'); if (!r.ok && r.status !== 404) throw 0; const j = r.ok ? await r.json() : {}, v = String(j.tag_name || '').replace(/^v/, ''), a = (j.assets || []).find(x => /\.apk$/.test(x.name)), num = x => x.split('.').reduce((n, y) => n * 1000 + (parseInt(y) || 0), 0);
@@ -595,8 +628,8 @@ async function lookForUpdate(asked) { // Android asks before installing, so this
 function android() {
   self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
   let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
-  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); daily(); } });
-  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow();
+  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); daily(); } });
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow(); self.asked = asked; asked();
   S.getKV('looked').then(t => { if (navigator.onLine && Date.now() - (t || 0) > 864e5) lookForUpdate(); });
 }
 

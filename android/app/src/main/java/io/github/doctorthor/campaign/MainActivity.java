@@ -3,8 +3,10 @@ package io.github.doctorthor.campaign;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ComponentName;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -26,6 +28,7 @@ import android.util.Base64;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.MimeTypeMap;
 import android.webkit.RenderProcessGoneDetail;
@@ -63,6 +66,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Shows the app's screens, which are packed inside it, and does for them what a web page cannot. */
 public class MainActivity extends Activity {
@@ -77,11 +81,14 @@ public class MainActivity extends Activity {
     private ConnectivityManager.NetworkCallback watch;
     private ValueCallback<Uri[]> choosing;
     private Runnable afterAsk;
+    private final AtomicReference<String> asked = new AtomicReference<>(""); // what a tap on the widget wants, until the screens take it
     private String ddb = "https://character-service.dndbeyond.com/character/v5/character/";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (BuildConfig.DEBUG && getIntent().getStringExtra("ddb") != null) ddb = getIntent().getStringExtra("ddb");
+        if (b == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) ask(getIntent()); // coming back from the recent apps is not a new tap
+        Widget.refresh(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         above = new View(this);
@@ -149,6 +156,17 @@ public class MainActivity extends Activity {
         jobs.shutdown();
         net.shutdown();
         super.onDestroy();
+    }
+
+    // ---- taps on the widget
+
+    private void ask(Intent i) { if (i.getComponent() != null && Widget.FROM.equals(i.getComponent().getClassName()) && i.getStringExtra("go") != null) asked.set(i.getStringExtra("go")); }
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); ask(i); if (web != null) web.evaluateJavascript("self.asked && asked()", null); }
+
+    private void keyboard(int tries) { // a page may not raise it itself without a touch, and the window may still be opening
+        if (web == null) return;
+        if (web.hasWindowFocus() && web.requestFocus() && getSystemService(InputMethodManager.class).showSoftInput(web, 0) || tries == 0) return;
+        web.postDelayed(() -> keyboard(tries - 1), 150);
     }
 
     // ---- going back: close a dialog, then the previous page, then leave
@@ -229,6 +247,7 @@ public class MainActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface public String state() { return RecService.state(); }
+        @JavascriptInterface public String asked() { return asked.getAndSet(""); }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void call(int id, String op, String arg) {
             (op.equals("ddb") || op.equals("deliver") ? net : jobs).execute(() -> {
@@ -257,6 +276,13 @@ public class MainActivity extends Activity {
             case "secretGet": return Vault.get(this);
             case "ddb": return character(arg);
             case "bars": { String[] c = arg.split(" "); runOnUiThread(() -> { if (web != null) bars(Color.parseColor(c[0]), Color.parseColor(c[1])); }); return null; }
+            case "widget": Widget.tell(this, arg); return null;
+            case "pinWidget": {
+                AppWidgetManager m = AppWidgetManager.getInstance(this);
+                if (m == null || !m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(this, Widget.class), null, null)) throw new IOException("unsupported");
+                return null;
+            }
+            case "keyboard": runOnUiThread(() -> keyboard(12)); return null;
             case "outside": runOnUiThread(() -> outside(Uri.parse(arg))); return null;
             case "settings": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))); return null;
             case "fileStart": Files.deleteIfExists(draft().toPath()); return null;

@@ -5,6 +5,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **World**: Markdown pages with `[[links]]`, backlinks, a link graph, a timeline, templates per page type, secrets hidden in player view, and a formatting guide in the editor
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative, hit points and temporary hit points
 - **Sessions**: a recap, opening scene, prep, and secrets and clues for before; live notes for during; a summary and loose ends for after, with open loose ends carried into later sessions. Also audio recording with marked moments, and transcripts made on the computer itself. Lines that are not about the game can be deleted, and a transcript can be shared with players, whole or with lines held back
+- **Android widget**: the latest session on the home screen, with buttons to record it, to add to its notes and to add to the world
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel zooms, and dragging with the middle button moves the map
 - **History and trash**: every page, session, character, encounter and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
@@ -28,7 +29,7 @@ The same files also run as a web version on GitHub Pages, served from the root o
 
 ## Android
 
-`MainActivity.java` shows the screens in a WebView from files packed in the app, so nothing is loaded from the internet. `RecService.java` records: it is a foreground service, so it carries on with the screen off or the app swiped away, and its notification can mark a moment, pause and stop. `Ogg.java` writes Opus sound a second at a time, so a flat battery loses seconds. `Tape.java` holds finished parts until `js/rec.js` takes them in. There are no libraries. Android 10 is the oldest supported.
+`MainActivity.java` shows the screens in a WebView from files packed in the app, so nothing is loaded from the internet. `RecService.java` records: it is a foreground service, so it carries on with the screen off or the app swiped away, and its notification can mark a moment, pause and stop. `Ogg.java` writes Opus sound a second at a time, so a flat battery loses seconds. `Tape.java` holds finished parts until `js/rec.js` takes them in. `Widget.java` is the home screen widget. It shows the newest session, or the one being recorded, as `js/app.js` last described it, and its buttons record, add a note to that session's live notes or to a page of the world, mark a moment, pause and stop. There are no libraries. Android 10 is the oldest supported.
 
 GitHub Actions builds it and tests it on an emulator (`.github/workflows/android.yml`). To build it yourself, run `gradle assembleDebug` in `android/` with the Android SDK installed. Released copies are signed with a key held in the repository's Actions secrets (`ANDROID_KEYSTORE`, a keystore file in base64). An update installs only over a copy signed with the same key.
 
