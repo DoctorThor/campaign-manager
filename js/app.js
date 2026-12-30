@@ -18,6 +18,7 @@ import * as Pub from './publish.js';
 import { isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
+import * as Cal from './calendar.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
@@ -27,7 +28,7 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, options: V.options };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
 
 function draw() {
@@ -40,7 +41,7 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline', 'images', 'players'].includes(tab)) tab = 'world';
+  if (['graph', 'timeline', 'images', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
@@ -115,6 +116,8 @@ document.addEventListener('input', e => {
 document.addEventListener('change', async e => {
   const t = e.target, L = t.dataset.live;
   if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); }
+  if (L === 'calm') return calTo([V.calSpot().y, t.value, 1]); if (L === 'caly') { const v = V.calSpot(); return calTo([t.value === '' ? v.y : Cal.year(t.value), v.m.id, 1]); }
+  if (t.dataset.cal) return calField(t);
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.temp) { const [en, c] = t.dataset.temp.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), temp = Math.max(0, Math.floor(+t.value) || 0); t.value = temp || ''; return y.src ? S.patch(y.pc, { temp }) : comb(en, c, { temp }); } // a party member's are kept on their sheet
@@ -144,6 +147,7 @@ addEventListener('keydown', e => {
   const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
   const box = $('#ac');
   if (box && !box.hidden && box.parentNode === e.target.closest?.('.ta')) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
+  if (e.target.classList?.contains('day') && !e.ctrlKey && !e.altKey && !e.metaKey) { const l = [...document.querySelectorAll('.day')], k = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: V.cal().week.length, ArrowUp: -V.cal().week.length }[e.key], to = k && l[l.indexOf(e.target) + k]; if (to) { e.preventDefault(); return to.focus(); } }
   if (st.local.gauge && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && gaugeKey(e)) return e.preventDefault();
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); A.mark(); }
@@ -212,6 +216,27 @@ function chosen() { const c = st.local.cut; for (const b of boxes()) c.sel[b.che
 function cutTo(id, how, words) {
   const { sel } = st.local.cut, d = Ear.script(id), there = new Set(Ear.lines(id).map(l => `${l[3]} ${l[4]}`)), { fields, was } = mark(d, [...sel].filter(k => there.has(k)), how), n = was.length; sel.clear(); st.local.cut.last = null; if (!n) return draw();
   S.patch(d.id, fields); draw(); $('#script')?.focus({ preventScroll: true }); toast(`${n} line${n > 1 ? 's' : ''} ${words}`, 'Undo', () => { const x = Ear.script(id); if (x) S.patch(x.id, unmark(x, was)); });
+}
+// ---- the calendar: st.cal holds the day looked at, S.docs.get(st.camp).cal everything that is kept
+function calTo(at) { st.cal = { camp: st.camp, at }; draw(); }
+const calRaw = () => structuredClone(S.docs.get(st.camp).cal), calPut = cal => S.patch(st.camp, { cal });
+function calToday(at, words) { const c = V.cal(), was = S.docs.get(st.camp).cal.now, n = Cal.number(c, at), l = Cal.between(c, live('entry').filter(d => d.type === 'event'), n, n + 1).filter(e => e.n === n && !(st.playerView && e.d.gm)).map(e => titleOf(e.d)); calPut({ ...calRaw(), now: at }); calTo(at); toast(`${words} ${Cal.dayText(c, at)}${l.length ? `. ${l.join(', ')}` : ''}`, 'Undo', () => { calPut({ ...calRaw(), now: was }); calTo(was); }); }
+function calDates(fix) { // the words of every date follow a month or an era with a new name
+  for (const d of live('entry')) if (d.type === 'event') { const f = { ...d.fields }; for (const k of ['Date', 'Year']) if (f[k]) f[k] = fix(f[k], k); if (JSON.stringify(f) !== JSON.stringify(d.fields)) S.patch(d.id, { fields: f }); }
+  for (const s of live('sess')) if (s.day && fix(s.day, 'day') !== s.day) S.patch(s.id, { day: fix(s.day, 'day') });
+}
+const calGet = (c, [k, id, f]) => k === 'restart' ? (c.restart ? 1 : '') : k === 'era' ? c.era : k === 'first' ? Cal.weekday(c, [c.now[0], c.months.find(m => !m.fest).id, 1]) : f === 'fest' ? (c[k].find(x => x.id === id).fest ? 1 : '') : f === 'every' ? c[k].find(x => x.id === id).every || '' : c[k].find(x => x.id === id)[f];
+function calField(t) {
+  const c = V.cal(), raw = calRaw(), path = t.dataset.cal.split('.'), [k, id, f] = path, v = t.value.trim(), back = why => { t.value = calGet(c, path); if (why) toast(why); }; let after = null;
+  if (k === 'era') { raw.era = v; if (c.era && c.era !== v) after = () => calDates((s, w) => w !== 'Date' && s.endsWith(' ' + c.era) ? (s.slice(0, -c.era.length) + v).trim() : s); }
+  else if (k === 'restart') raw.restart = !!v; else if (k === 'first') raw.first = [c.now[0], +v];
+  else {
+    const x = raw[k].find(y => y.id === id); if (!x) return;
+    if (f === 'n') { if (!v) return back(); if (c[k].some(y => y.id !== id && y.n.toLowerCase() === v.toLowerCase())) return back(`There is already a ${v}. Choose another name.`); if (k === 'months') after = () => calDates((s, w) => w === 'Year' ? s : Cal.renamed(c, id, v, s)); x.n = v; }
+    else if (f === 'fest') { if (v && !c.months.some(m => !m.fest && m.id !== id)) return back('A year needs at least one month.'); x.fest = !!v; }
+    else if (['m', 'tone'].includes(f)) x[f] = v; else { if (v === '' && f !== 'every') return back(); x[f] = +v || 0; }
+  }
+  calPut(raw); after?.(); t.value = t.defaultValue = calGet(V.cal(), path); refresh(); // the box shows what was kept, which can differ from what was typed
 }
 // ---- actions
 let ready = null; // what was checked and is waiting for a yes
@@ -330,7 +355,7 @@ const A = {
   brewRm(x) { const [id, k, i] = x.split(' '), old = S.docs.get(id)[k]; S.patch(id, { [k]: old.filter(y => y.id !== i) }); toast('Removed', 'Undo', () => S.patch(id, { [k]: old })); },
   monToWorld(i) { const m = R.monsters.find(y => y.i === i), b = l => (l || []).map(([n, d]) => `**${n}.** ${d}`).join('\n\n'), d = make('entry', { type: 'creature', title: V.find(m.n) ? m.n + ' (copy)' : m.n, tags: [], fields: { AC: String(m.ac), HP: String(m.hp), 'Initiative bonus': String(mod(m.ab[1])), CR: String(m.cr) }, body: [`*${m.sz} ${m.t}*`, m.tr && '## Traits\n\n' + b(m.tr), m.a && '## Actions\n\n' + b(m.a), m.b && '## Bonus actions\n\n' + b(m.b), m.r && '## Reactions\n\n' + b(m.r), m.l && '## Legendary actions\n\n' + b(m.l)].filter(Boolean).join('\n\n') }); go('d-' + d.id); toast('Copied. Change it however you like.'); },
   // sessions
-  newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [] }); st.edit = d.id; go('d-' + d.id); },
+  newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [], ...(V.cal() && { day: Cal.text(V.cal(), V.cal().now) }) }); st.edit = d.id; go('d-' + d.id); },
   sessTab(x) { const [id, k] = x.split(' '); flush(); toTab(id, k); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   fromLast(id) { flush(); S.patch(id, { recap: lastSummary(S.docs.get(id), live('sess')) }); },
   usePick(id) { flush(); modal('Add pages and fights', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
@@ -398,6 +423,21 @@ const A = {
   pinMode(id) { st.local.gauge = null; st.local.pin = st.local.pin === id ? null : id; draw(); },
   pin(x) { const [id, p] = x.split(' '), m = S.docs.get(id), pin = m.pins.find(y => y.id === p), d = S.docs.get(pin.to), ok = d && !d.deleted; if (st.playerView) return modal(ok ? titleOf(d) : pin.n || 'Pin', ok ? (d.kind === 'brew' ? V.brewView(d) : V.md(d.body)) : ''); modal(ok ? titleOf(d) : pin.n || 'Pin', `${ok ? d.kind === 'brew' ? V.brewView(d) : `<div class="md">${V.md((d.body || '').slice(0, 700)) || '<p class="mut">Nothing written yet.</p>'}</div>` : ''}<div class="acts">${ok ? `<a class="btn go" href="#d-${d.id}">Open</a>` : ''}<button class="bad" data-act="rmPin" data-x="${x}">Remove pin</button></div>`); },
   rmPin(x) { const [id, p] = x.split(' '), old = S.docs.get(id).pins; S.patch(id, { pins: old.filter(y => y.id !== p) }); dlg.close(); toast('Pin removed', 'Undo', () => S.patch(id, { pins: old })); },
+  // the calendar
+  calNew(k) { calPut(Cal.start(k, sid)); st.cal = null; go('calset'); toast('Your calendar is ready. Change anything you like'); },
+  calDay(x) { const [y, m, d] = x.split(' '); calTo([+y, m, +d]);  },
+  calGo(n) { const { y, m, main } = V.calSpot(), i = main.indexOf(m) + +n; calTo(i < 0 ? [y - 1, main.at(-1).id, 1] : i >= main.length ? [y + 1, main[0].id, 1] : [y, main[i].id, 1]); },
+  calNow: () => calTo(V.cal().now), calSet: () => calToday(V.calSpot().at, 'Today is now'),
+  calPass() { const c = V.cal(); calToday(Cal.date(c, Cal.number(c, c.now) + 1), 'Today is now'); },
+  calShow(id) { const c = V.cal(), p = Cal.place(c, S.docs.get(id)); if (!p) return; flush(); st.cal = { camp: st.camp, at: Cal.fit(c, [p.y === null || p.rep ? Math.max(c.now[0], p.y ?? c.now[0]) : p.y, p.m, p.d]) }; go('calendar'); },
+  calEvt(x) { flush(); const d = x && x !== 'here' ? S.docs.get(x) : null, v = V.calSpot(); modal(d ? `When is ${titleOf(d)}?` : 'New event', V.evtForm(d, v.at)); $(d ? '#evd' : '#evn').focus(); },
+  calAdd(k) {
+    const raw = calRaw(), c = V.cal(), l = k === 'fest' ? 'months' : k, w = { months: 'Month', fest: 'Festival', week: 'Day', seasons: 'Season', moons: 'Moon' }[k], id = sid(), n = Cal.unused(c[l], w), m = c.months.find(y => !y.fest).id;
+    raw[l] = [...(raw[l] || []), { id, n, ...{ months: { len: 30, fest: false, every: 0 }, fest: { len: 1, fest: true, every: 0 }, week: {}, seasons: { m, d: 1, tone: 'grey' }, moons: { cycle: 30, y: c.now[0], m, d: 1, tone: 'blue' } }[k] }]; calPut(raw); draw(); const e = $(`#c-${l}_${id}_n`); e.focus(); e.select();
+  },
+  calRm(x) { const [k, id] = x.split(' '), raw = calRaw(), was = raw[k], c = V.cal(), n = c[k].find(y => y.id === id)?.n; calPut({ ...raw, [k]: was.filter(y => y.id !== id) }); toast(`Removed ${n}`, 'Undo', () => calPut({ ...calRaw(), [k]: was })); },
+  calUp(id) { const raw = calRaw(), i = raw.months.findIndex(m => m.id === id); if (i < 1) return; raw.months.splice(i - 1, 0, ...raw.months.splice(i, 1)); calPut(raw); draw(); $(`[data-act=calUp][data-x="${id}"]`)?.focus(); },
+  calDrop() { const was = S.docs.get(st.camp).cal, camp = st.camp; S.patch(camp, { cal: null }); go('calendar'); toast('Calendar removed. Your events are still in World', 'Undo', () => S.patch(camp, { cal: was })); },
   // options
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },
@@ -454,6 +494,14 @@ const FORM = {
     const n = f.n.value.trim(); if (!n) return; const t = f.t.value.trim() || firstWords(n); let d = V.find(t); if (d && d.kind !== 'entry') { f.t.value = t; f.t.oninput(); return f.t.focus(); }
     if (d) S.patch(d.id, { body: [d.body?.trimEnd(), n].filter(Boolean).join('\n\n') }); else d = make('entry', { type: f.k.value, title: t, fields: f.k.value === 'quest' ? { Status: 'Active' } : {}, body: n, tags: [] });
     dlg.close(); toast(`Saved in ${t}`, 'Open', () => go('d-' + d.id)); Sync.schedule(1000);
+  },
+  calEvt(f, id) {
+    const c = V.cal(), d = id && S.docs.get(id), rep = !!f.rep.value, y = f.y.value === '' ? null : Cal.year(f.y.value), m = c.by.get(f.m.value), day = +f.d.value, len = Math.floor(+f.len.value) || 1, err = t => { $('#everr').textContent = t; }, t = d ? '' : f.t.value.trim();
+    if (y === null && !rep) return err('Fill in the year, or let the event repeat every year.');
+    const most = m.len + (m.every && !m.fest ? 1 : 0), at = [y ?? 0, m.id, day]; if (day > most || (!rep && Cal.number(c, at) === null)) return err(Cal.days(m, at[0]) || rep ? `${m.n} has ${rep ? most : Cal.days(m, at[0])} day${(rep ? most : Cal.days(m, at[0])) === 1 ? '' : 's'}${rep ? '' : ' that year'}.` : `There is no ${m.n} in ${Cal.yearText(c, y)}.`);
+    if (!d) { if (!t) return; const has = V.find(t); if (has) return err(taken(has)); }
+    const fields = { ...d?.fields, Date: Cal.dayText(c, at), Year: y === null ? '' : Cal.yearText(c, y), Repeats: rep ? 'Every year' : '', Lasts: len > 1 ? `${len} days` : '' }, e = d ? S.patch(id, { fields }) : make('entry', { type: 'event', title: t, fields, body: '', tags: [] });
+    dlg.close(); if (route === 'calendar') calTo(Cal.fit(c, [y ?? V.calSpot().y, m.id, day])); if (!d) toast(`Added ${t}`, 'Write more', () => { st.edit = e.id; go('d-' + e.id); });
   },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
@@ -595,7 +643,7 @@ async function ddbUpdate(asked) {
 async function pack(k) {
     const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted && d.kind !== 'conf'), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
