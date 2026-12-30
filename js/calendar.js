@@ -6,9 +6,12 @@
 //            that divide by it a month gets one more day; a festival with a rule exists only in those years
 //   week:    { id, n }                      restart: every month begins on the first weekday
 //   first:   [year, weekday]                which weekday that year begins on, unless the week restarts
-//   seasons: { id, n, m, d, tone }          lasts until the next one begins
+//   seasons: { id, n, m, d, tone, like }    lasts until the next one begins. like: which weather it has, a key of LIKES
 //   moons:   { id, n, cycle, y, m, d, tone }  full on that date, then every `cycle` days
 export const TONES = { green: 'Green', gold: 'Gold', rust: 'Rust', blue: 'Blue', violet: 'Violet', grey: 'Grey' };
+export const LIKES = { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn', wet: 'Rainy season', dry: 'Dry season' };
+const HINTS = [['winter', /winter|frost|\bcold\b/i], ['summer', /summer/i], ['autumn', /autumn|\bfall\b|harvest/i], ['spring', /spring|thaw/i], ['wet', /\b(wet|rains?|rainy|monsoon)\b/i], ['dry', /\bdry\b|drought/i]], HUE = { blue: 'winter', green: 'spring', gold: 'summer', rust: 'autumn' };
+const likeOf = s => LIKES[s.like] ? s.like : HINTS.find(([, re]) => re.test(s.n))?.[0] || HUE[s.tone] || 'spring'; // until it is chosen, its name says, then its color
 const int = (v, a, b, or) => { v = Math.floor(+v); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or; }, name = (s, or) => String(s ?? '').trim() || or;
 const list = (l, f) => (Array.isArray(l) ? l : []).filter(x => x?.id).map(f), YEARS = 1e6, cache = new WeakMap();
 export const year = v => int(v, -YEARS, YEARS, 0);
@@ -21,7 +24,7 @@ export function ready(raw) { // the calendar with anything missing or odd put ri
   const c = { era: name(raw.era, ''), months, week, restart: !!raw.restart, first: [year(raw.first?.[0]), int(raw.first?.[1], 0, week.length - 1, 0)] }, by = new Map(months.map(m => [m.id, m]));
   c.by = by; c.main = months.find(m => !m.fest); const tone = t => TONES[t] ? t : 'grey';
   const day = x => { const m = by.get(x.m) || c.main; return { m: m.id, d: int(x.d, 1, m.len + (m.every && !m.fest ? 1 : 0), 1) }; };
-  c.seasons = list(raw.seasons, (s, i) => ({ id: s.id, n: name(s.n, `Season ${i + 1}`), ...day(s), tone: tone(s.tone) })).sort((a, b) => months.indexOf(by.get(a.m)) - months.indexOf(by.get(b.m)) || a.d - b.d);
+  c.seasons = list(raw.seasons, (s, i) => ({ id: s.id, n: name(s.n, `Season ${i + 1}`), ...day(s), tone: tone(s.tone), like: likeOf(s) })).sort((a, b) => months.indexOf(by.get(a.m)) - months.indexOf(by.get(b.m)) || a.d - b.d);
   c.moons = list(raw.moons, (x, i) => ({ id: x.id, n: name(x.n, `Moon ${i + 1}`), cycle: Math.max(1, Math.min(1e5, +x.cycle || 30)), y: year(x.y), ...day(x), tone: tone(x.tone) }));
   const [y, m, d] = Array.isArray(raw.now) ? raw.now : []; c.now = fit(c, [year(y ?? 1), m, d]); cache.set(raw, c); return c;
 }

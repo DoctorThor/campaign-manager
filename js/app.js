@@ -234,7 +234,7 @@ function calField(t) {
     const x = raw[k].find(y => y.id === id); if (!x) return;
     if (f === 'n') { if (!v) return back(); if (c[k].some(y => y.id !== id && y.n.toLowerCase() === v.toLowerCase())) return back(`There is already a ${v}. Choose another name.`); if (k === 'months') after = () => calDates((s, w) => w === 'Year' ? s : Cal.renamed(c, id, v, s)); x.n = v; }
     else if (f === 'fest') { if (v && !c.months.some(m => !m.fest && m.id !== id)) return back('A year needs at least one month.'); x.fest = !!v; }
-    else if (['m', 'tone'].includes(f)) x[f] = v; else { if (v === '' && f !== 'every') return back(); x[f] = +v || 0; }
+    else if (['m', 'tone', 'like'].includes(f)) x[f] = v; else { if (v === '' && f !== 'every') return back(); x[f] = +v || 0; }
   }
   calPut(raw); after?.(); t.value = t.defaultValue = calGet(V.cal(), path); refresh(); // the box shows what was kept, which can differ from what was typed
 }
@@ -429,6 +429,9 @@ const A = {
   calGo(n) { const { y, m, main } = V.calSpot(), i = main.indexOf(m) + +n; calTo(i < 0 ? [y - 1, main.at(-1).id, 1] : i >= main.length ? [y + 1, main[0].id, 1] : [y, main[i].id, 1]); },
   calNow: () => calTo(V.cal().now), calSet: () => calToday(V.calSpot().at, 'Today is now'),
   calPass() { const c = V.cal(); calToday(Cal.date(c, Cal.number(c, c.now) + 1), 'Today is now'); },
+  wxRoll(id) { // another roll of today's weather at one place
+    const c = V.cal(), k = c.now.join(' '), was = S.docs.get(id).wx?.[k] || 0, put = n => { const d = S.docs.get(id); if (d) S.patch(id, { wx: { ...d.wx, [k]: n } }); }; put(was + 1); draw(); $('[data-act=wxRoll]')?.focus(); toast(`New weather for ${Cal.dayText(c, c.now)}`, 'Undo', () => { put(was); draw(); });
+  },
   calShow(id) { const c = V.cal(), p = Cal.place(c, S.docs.get(id)); if (!p) return; flush(); st.cal = { camp: st.camp, at: Cal.fit(c, [p.y === null || p.rep ? Math.max(c.now[0], p.y ?? c.now[0]) : p.y, p.m, p.d]) }; go('calendar'); },
   calEvt(x) { flush(); const d = x && x !== 'here' ? S.docs.get(x) : null, v = V.calSpot(); modal(d ? `When is ${titleOf(d)}?` : 'New event', V.evtForm(d, v.at)); $(d ? '#evd' : '#evn').focus(); },
   calAdd(k) {

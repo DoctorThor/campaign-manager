@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { zip, unzip } from '../js/zip.js';
+import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -161,4 +161,17 @@ test('seasons run into the next year, and moons keep to their cycle', () => {
 });
 test('a calendar with damage still opens', () => {
   for (const raw of [{}, { months: [{ id: 'f', fest: true, len: 'x' }], week: 3, moons: [{ id: 'm', cycle: 0, m: 'gone', d: 99 }], seasons: [{ id: 's', m: 'gone', d: -4 }], now: [2, 'gone', 900] }]) { const c = Cal.ready(raw), n = Cal.number(c, c.now); assert.ok(Number.isFinite(n)); Cal.season(c, n); c.moons.forEach(m => Cal.phase(c, m, n)); assert.deepEqual(Cal.date(c, n), c.now); }
+});
+test('weather is the same every time, fits its climate and season, and lasts', () => {
+  const c = Cal.ready(calOf('earth')), day = (m, d) => Cal.number(c, [1, idOf(c, m), d]), of = (k, from, len = 60) => Array.from({ length: len * 6 }, (_, i) => weather(c, climateOf(k), 'p' + i % 6, from + Math.floor(i / 6))), mean = l => l.reduce((a, w) => a + w.hi, 0) / l.length, some = (l, re) => l.filter(w => re.test(w.n)).length / l.length;
+  assert.deepEqual(weather(c, climateOf('temperate'), 'p', 99), weather(c, climateOf(' Temperate '), 'p', 99)); assert.notDeepEqual(weather(c, climateOf('Temperate'), 'p', 99), weather(c, climateOf('Temperate'), 'p', 99, 1)); assert.equal(climateOf('Damp'), null);
+  const cold = of('Continental', day('December', 28)), hot = of('Continental', day('July', 1)); assert.ok(mean(hot) - mean(cold) > 35, `${mean(hot)} ${mean(cold)}`); assert.ok(some(cold, /snow|Blizzard/i) > .1); assert.equal(some(hot, /snow|Blizzard|Sleet/i), 0);
+  assert.ok(some(of('Rainforest', 0), /rain|Drizzle|Thunder/i) > .5); assert.ok(some(of('Desert', 0), /rain|Drizzle|Thunder/i) < .12);
+  for (const k of CLIMATES) for (const w of of(k.n, day('November', 1), 80)) { assert.ok(w.hi >= w.lo && w.hi < 130 && w.lo > -80, `${k.n} ${w.hi} ${w.lo}`); assert.equal(w.notes.some(x => x[0] === 'Extreme cold'), w.lo <= 0); assert.equal(w.notes.some(x => x[0] === 'Extreme heat'), w.hi >= 100); }
+  const run = Array.from({ length: 200 }, (_, i) => weather(c, climateOf('Temperate'), 'p', i).hi); assert.ok(run.slice(1).reduce((a, h, i) => a + Math.abs(h - run[i]), 0) / 199 < 8, 'one day is like the next');
+});
+test('a season says which weather it has', () => {
+  const raw = calOf('earth'), like = x => Cal.ready({ ...raw, seasons: [{ ...raw.seasons[0], ...x }] }).seasons[0].like; assert.deepEqual(Cal.ready(raw).seasons.map(s => s.like), ['spring', 'summer', 'autumn', 'winter']);
+  assert.equal(like({ n: 'Deepwinter' }), 'winter'); assert.equal(like({ n: 'The Fogs', tone: 'rust' }), 'autumn'); assert.equal(like({ n: 'Winter', like: 'dry' }), 'dry'); assert.equal(like({ n: 'Odd', tone: 'violet', like: 'x' }), 'spring');
+  for (const seasons of [[], [raw.seasons[0]]]) assert.ok(Number.isFinite(weather(Cal.ready({ ...raw, seasons }), CLIMATES[3], 'p', 5).hi));
 });
