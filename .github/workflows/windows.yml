@@ -28,6 +28,7 @@ jobs:
           node test/installed.mjs
       - name: Update the installed program to a newer version
         if: github.ref != 'refs/heads/main'
+        shell: bash # PowerShell cuts the dotted options in two
         run: |
           npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer
           node test/update.mjs
