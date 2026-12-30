@@ -8,7 +8,7 @@
     const b = document.createElement('button'), name = () => { b.textContent = root.dataset.theme === 'dark' ? 'Light mode' : 'Dark mode'; };
     b.type = 'button'; b.className = 'theme'; name(); document.querySelector('header').append(b);
     b.onclick = () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; name(); try { localStorage.setItem(KEY, root.dataset.theme); } catch {} };
-    const m = document.querySelector('.map'); if (m) mapTools(m); const talk = document.querySelector('.talk'); if (talk) sift(talk);
+    const m = document.querySelector('.map'); if (m) mapTools(m); const cal = document.querySelector('#almanac'); if (cal) import('./almanac.js').then(m => m.start(cal), () => {}); const talk = document.querySelector('.talk'); if (talk) sift(talk);
     const form = document.querySelector('#find'); if (!form) return;
     const q = form.querySelector('#q'), hits = document.querySelector('#hits'), all = document.querySelector('#all'), count = document.querySelector('#count'), more = document.querySelector('#more'), sess = [...document.querySelectorAll('#sessions a')], ask = document.createElement('button'); let list = null, talks = null, timer, turn = 0;
     ask.type = 'button'; ask.textContent = `Also search what was said in ${sess.length === 1 ? 'the session' : `all ${sess.length} sessions`}`; ask.onclick = hear; more?.append(ask);

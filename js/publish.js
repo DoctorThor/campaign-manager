@@ -5,7 +5,7 @@ import * as Sync from './sync.js';
 import { address, build, isShared, MARK, notice, titleOf } from './public.js';
 
 const J = b => ({ method: 'POST', body: JSON.stringify(b) }), wait = ms => new Promise(r => setTimeout(r, ms));
-export const EXTRA = [['site.css', 'js/site.css'], ['site.js', 'js/site.js'], ['measure.js', 'js/measure.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
+export const EXTRA = [['site.css', 'js/site.css'], ['site.js', 'js/site.js'], ['measure.js', 'js/measure.js'], ['calendar.js', 'js/calendar.js'], ['almanac.js', 'js/almanac.js'], ['icon.svg', 'icons/icon.svg'], ['fonts/jost.woff2', 'fonts/jost-latin-wght-normal.woff2'], ['fonts/source-sans.woff2', 'fonts/source-sans-3-latin-wght-normal.woff2'], ['fonts/source-sans-italic.woff2', 'fonts/source-sans-3-latin-wght-italic.woff2']];
 // The website's own files come out of the app. In the installed apps that can fail, and then nothing may be sent
 export async function own(from) { const r = await fetch(from); if (!r.ok) throw new Error(`A part of the website is missing from this app (${from}), so nothing was published.`); return r.blob(); }
 export const cleanRepo = s => s.trim().replace(/^https:\/\/github\.com\//i, '').replace(/(\.git)?\/*$/, '');
@@ -34,7 +34,8 @@ export async function prepare(campId) {
   for (const [id, m] of b.media) if (!at.tree.has(`media/${id}.webp`)) { if (!await S.idbGet('blobs', id)) await Sync.fetchMedia(m.ref).catch(() => {}); if (!await S.idbGet('blobs', id)) missing.push(m.page); }
   const was = new Set([...at.tree.keys()].filter(p => p.startsWith('p/')).map(p => p.slice(2, -5))), now = new Set(b.pages.map(d => d.id)), changed = [];
   for (const d of b.pages) if (was.has(d.id) && await Sync.gitSha(b.files.get(`p/${d.id}.html`)) !== at.tree.get(`p/${d.id}.html`)) changed.push(d);
-  return { at, b, missing, changed, added: b.pages.filter(d => !was.has(d.id)), gone: [...was].filter(i => !now.has(i)).map(i => { const d = S.docs.get(i), s = d?.kind === 'script' || !d ? S.docs.get(i.slice(1)) : null; return s?.kind === 'sess' ? `${s.title || 'A deleted session'}, transcript` : d?.title || 'A deleted page'; }), notes: b.pages.filter(d => d.kind !== 'script').map(d => [d, notice(d, docs)]).filter(x => x[1].length) };
+  const page = b.files.get('calendar.html'), had = at.tree.get('calendar.html'), cal = !page ? had ? 'gone' : '' : !had ? 'added' : await Sync.gitSha(page) !== had ? 'changed' : '';
+  return { at, b, cal, missing, changed, added: b.pages.filter(d => !was.has(d.id)), gone: [...was].filter(i => !now.has(i)).map(i => { const d = S.docs.get(i), s = d?.kind === 'script' || !d ? S.docs.get(i.slice(1)) : null; return s?.kind === 'sess' ? `${s.title || 'A deleted session'}, transcript` : d?.title || 'A deleted page'; }), notes: b.pages.filter(d => d.kind !== 'script').map(d => [d, notice(d, docs)]).filter(x => x[1].length) };
 }
 
 async function picture(id, max) { // drawn afresh, which drops anything the camera wrote into the file, such as where it was taken

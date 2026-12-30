@@ -4,7 +4,8 @@ import { esc, render, inline, plain, strip, links } from './md.js';
 import { TYPES, PLURAL } from './rules.js';
 import { lexicon, mentions } from './mentions.js';
 import * as Far from './measure.js';
-import { ready, rank } from './calendar.js';
+import { ready, rank, place, dayText, yearly } from './calendar.js';
+import { page as almanac } from './almanac.js';
 import { clock, open } from './lines.js';
 
 export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
@@ -12,7 +13,8 @@ const NOTES = { npc: ['Wants', 'Voice and manner'], creature: ['AC', 'HP', 'Init
 export function address(repo) { const [o, n] = repo.toLowerCase().split('/'); return `https://${o}.github.io/${n === o + '.github.io' ? '' : repo.split('/')[1] + '/'}`; }
 export const titleOf = d => (d.title || d.name || '').trim() || 'Untitled';
 export const isShared = d => !!d && !d.deleted && !d.gm && d.share === true && ['entry', 'map'].includes(d.kind);
-export const fieldsOf = d => { const own = (TYPES[d.type] || TYPES.note)[1]; return [...new Set([...own, ...Object.keys(d.fields || {})])].filter(k => String(d.fields?.[k] ?? '').trim()); };
+const OWN = /^\s*climate\s*$/i; // the climate and the weather made from it are the GM's. No setting lets them out
+export const fieldsOf = d => { const own = (TYPES[d.type] || TYPES.note)[1]; return [...new Set([...own, ...Object.keys(d.fields || {})])].filter(k => !OWN.test(k) && String(d.fields?.[k] ?? '').trim()); };
 export const shows = (d, k) => d.show?.[k] ?? ((TYPES[d.type] || TYPES.note)[1].includes(k) && !(NOTES[d.type] || []).includes(k));
 const seen = d => d.kind === 'map' ? [] : fieldsOf(d).filter(k => shows(d, k)).map(k => [k, String(d.fields[k])]);
 const textOf = d => ['map', 'script'].includes(d.kind) ? '' : strip(d.body), said = d => plain([titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].join('\n'), true);
@@ -28,6 +30,15 @@ export function tales(docs) { // newest first
   const by = new Map(docs.map(d => [d.id, d])), ok = s => s?.kind === 'sess' && !s.deleted;
   return docs.filter(d => d.kind === 'script' && !d.deleted && d.share === true && ok(by.get(d.sess))).map(d => tale(d, by.get(d.sess))).filter(t => t.rows.length).sort((a, b) => b.date.localeCompare(a.date) || b.num - a.num || a.id.localeCompare(b.id));
 }
+
+// The shared calendar holds how the year is made up, the moons and today. An event is on it only if its own page is shared, and only with the
+// parts of its date that players can see. What is sent is worked out anew from those, so words nobody marked cannot ride along
+export const calShared = camp => camp?.site?.cal === true && !!ready(camp.cal);
+export function onCal(c, d) { // an event as { id, title, fields }, or null when players cannot tell its day
+  if (d.type !== 'event' || d.kind !== 'entry') return null; const p = place(c, { fields: Object.fromEntries(seen(d).map(([k, v]) => [k, plain(v, true)])) }); if (!p) return null;
+  return { id: d.id, title: titleOf(d), fields: { Date: dayText(c, [0, p.m, p.d]), Year: p.y === null ? '' : String(p.y), Lasts: String(p.len), Repeats: p.rep ? 'Every year' : '' } };
+}
+const bare = c => ({ era: c.era, months: c.months, week: c.week, restart: c.restart, first: c.first, seasons: c.seasons.map(({ id, n, m, d, tone }) => ({ id, n, m, d, tone })), moons: c.moons, now: c.now }); // without the weather each season is like
 
 // What one page says to players, without links: shown in the app before a page is shared
 export const preview = d => { const o = { player: true, dice: false, link: (t, a) => `<b>${esc(a || t)}</b>` }; return { fields: seen(d).map(([k, v]) => [k, inline(v, o)]), body: render(textOf(d), o) }; };
@@ -57,7 +68,7 @@ function outline(html) {
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'";
 function shell(site, title, body, up, here = '') {
-  const nav = [['index.html', 'Encyclopedia'], ...(site.time ? [['timeline.html', 'Timeline']] : [])].map(([u, t]) => `<a href="${up}${u}"${here === u ? ' aria-current="page"' : ''}>${t}</a>`).join('');
+  const nav = [['index.html', 'Encyclopedia'], ...(site.time ? [['timeline.html', 'Timeline']] : []), ...(site.cal ? [['calendar.html', 'Calendar']] : [])].map(([u, t]) => `<a href="${up}${u}"${here === u ? ' aria-current="page"' : ''}>${t}</a>`).join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -87,7 +98,8 @@ export function build(docs, camp) {
   const pages = docs.filter(isShared).sort(byTitle), talk = tales(docs), stop = pages.filter(broken), at = new Map(), files = new Map(), media = new Map();
   for (const d of [...pages].reverse()) for (const a of (d.alias || '').split(',')) if (a.trim()) at.set(a.trim().toLowerCase(), d); for (const d of [...pages].reverse()) at.set(titleOf(d).toLowerCase(), d);
   const link = (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="${d.id}.html">${esc(a || t)}</a>` : esc(a || t); }, o = { player: true, dice: false, link };
-  const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0 };
+  const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0, cal: calShared(camp) };
+  const cal = ready(camp.cal), dated = site.cal ? events.map(d => onCal(cal, d)).filter(Boolean) : [];
   const out = new Map(pages.map(d => [d, new Set([textOf(d), ...seen(d).map(x => x[1])].flatMap(links).map(t => at.get(t.toLowerCase())).filter(Boolean))]));
   const pins = d => (d.kind === 'map' ? d.pins || [] : []).map(p => ({ x: +p.x || 0, y: +p.y || 0, d: pages.find(x => x.id === p.to) })).filter(p => p.d);
   // Names said at the table link to shared pages by title or first name. Every page takes part, so a name that belongs to an unshared one stays plain, and other names never count, so a link cannot give away who somebody really is
@@ -107,9 +119,10 @@ ${rows.join('\n')}
     const row = x => `<li><a href="${x.to}.html">${esc(titleOf(pages.find(p => p.id === x.to)))}</a> <span>${esc(Far.say(x.n, x.unit, 'en'))}</span></li>`; // always 'en', so that every device writes the same page
     const near = apart(d, pages).map(([m, l]) => { const r = l.map(x => row({ ...x, unit: m.scale[1] })), n = r.length > 9 ? 8 : 9; return `<p class="mut">In a straight line on <a href="${m.id}.html">${esc(titleOf(m))}</a></p><ul class="list">${r.slice(0, n).join('')}</ul>${r.length > n ? `<details><summary>Show ${r.length - n} more</summary><ul class="list">${r.slice(n).join('')}</ul></details>` : ''}`; }).join('');
     const map = d.kind === 'map' && d.img ? `<div class="map"${Far.ok(d.scale) ? ` data-wide="${+d.scale[0]}" data-unit="${esc(d.scale[1])}" data-tall="${+d.scale[2]}"` : ''} tabindex="0" role="region" aria-label="${esc(titleOf(d))}, scrolls"><div class="sheet">${pic(d)}${ps.map(p => `<a class="pin" style="left:${p.x}%;top:${p.y}%" href="${p.d.id}.html">${esc(titleOf(p.d))}</a>`).join('')}</div></div><p><a href="../media/${d.img.blob}.webp">Open the map picture on its own</a></p>` : '';
+    const on = dated.find(x => x.id === d.id), p = on && place(cal, on), when = p ? `<p><a href="../calendar.html#${[p.rep ? Math.max(cal.now[0], p.y ?? cal.now[0]) : p.y, encodeURIComponent(p.m), p.d].join('/')}">Show on the calendar</a></p>` : '';
     files.set(`p/${d.id}.html`, shell(site, titleOf(d), `<article class="${side ? 'with' : ''}">
 <div class="title"><p class="kind">${kindOf(d)}</p><h1>${esc(titleOf(d))}</h1></div>
-${side}<div class="text">${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}${near ? `<section class="far"><h2>Distances</h2>${near}</section>` : ''}</div>
+${side}<div class="text">${when}${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}${near ? `<section class="far"><h2>Distances</h2>${near}</section>` : ''}</div>
 ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Mentioned in</h2><ul class="list">${back.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a> <span class="mut">${kindOf(x)}</span></li>`).join('')}</ul></section>` : ''}
 </article>`, '../'));
   }
@@ -120,8 +133,9 @@ ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Ment
 <p id="more" hidden></p>
 <div id="all">${talk.length ? `<section id="sessions"><h2>Sessions <small>${talk.length}</small></h2>${told(talk.slice(0, 5))}${talk.length > 5 ? `<details><summary>Show ${talk.length - 5} more</summary>${told(talk.slice(5))}</details>` : ''}</section>\n` : ''}${groups.map(([t, l]) => `<section><h2>${t} <small>${l.length}</small></h2><ul class="list">${l.map(d => `<li><a href="p/${d.id}.html">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>`).join('\n') || (talk.length ? '' : '<p>There is nothing here yet. Come back after the next session.</p>')}</div>`, '', 'index.html'));
   const year = d => { const m = seen(d).find(x => x[0] === 'Year')?.[1].match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, val = (d, k) => plain(seen(d).find(x => x[0] === k)?.[1] || '', true);
-  const cal = ready(camp.cal), nth = d => shows(d, 'Date') ? rank(cal, d) : 1e9; // the calendar only puts dates within a year in order
+  const nth = d => shows(d, 'Date') ? rank(cal, d) : 1e9; // the calendar only puts dates within a year in order
   if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? nth(a) - nth(b) : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
+  if (site.cal) files.set('calendar.html', shell(site, 'Calendar', `<div id="almanac" data-cal="${esc(JSON.stringify({ cal: bare(cal), events: dated }))}">${almanac(cal, dated, cal.now, false)}</div>`, '', 'calendar.html'));
   files.set('404.html', `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found</title><style>body{background:#0b2029;color:#e6f1f5;font:20px/1.5 system-ui,sans-serif;padding:12vh 24px;max-width:36em;margin:auto}</style></head><body><h1>Page not found</h1><p>This page is not in the encyclopedia, or it has been taken out.</p></body></html>\n`);
   files.set('search.json', JSON.stringify([...pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() })), ...talk.map(t => ({ u: `p/${t.id}.html`, t: t.title, k: 'Session', x: t.when }))]));
   files.set('.nojekyll', ''); files.set(MARK, camp.id + '\n');
