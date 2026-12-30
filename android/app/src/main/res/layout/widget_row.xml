@@ -11,13 +11,13 @@
     <ImageView android:id="@+id/record_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_rec" android:importantForAccessibility="no" />
     <TextView android:id="@+id/record_t" style="@style/WButton" android:text="Record" android:visibility="gone" />
   </LinearLayout>
-  <LinearLayout android:id="@+id/note" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Note" android:visibility="gone">
-    <ImageView android:id="@+id/note_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_note" android:importantForAccessibility="no" />
-    <TextView android:id="@+id/note_t" style="@style/WButton" android:text="Note" android:visibility="gone" />
-  </LinearLayout>
   <LinearLayout android:id="@+id/mark" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Mark" android:visibility="gone">
     <ImageView android:id="@+id/mark_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_mark" android:importantForAccessibility="no" />
     <TextView android:id="@+id/mark_t" style="@style/WButton" android:text="Mark" android:visibility="gone" />
+  </LinearLayout>
+  <LinearLayout android:id="@+id/note" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Note" android:visibility="gone">
+    <ImageView android:id="@+id/note_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_note" android:importantForAccessibility="no" />
+    <TextView android:id="@+id/note_t" style="@style/WButton" android:text="Note" android:visibility="gone" />
   </LinearLayout>
   <LinearLayout android:id="@+id/pause" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Pause" android:visibility="gone">
     <ImageView android:id="@+id/pause_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_pause" android:importantForAccessibility="no" />

@@ -52,9 +52,9 @@ try {
   });
   await step('the widget goes on the home screen, records and takes a note', async () => {
     const front = () => sh('dumpsys activity activities | grep -m1 ResumedActivity').includes(PKG), away = async () => { sh('input keyevent HOME'); await until('the home screen', () => !front()); await wait(1500); };
-    await goto('options'); await act('pinWidget').click(); await tap(/^Add to home screen$/i); await wait(2500); await away(); await until('the widget', () => see(/The bell at Saltmere|^Session \d|^\d+\. /), 30000); await shot('widget-1-home');
+    await goto('options'); await act('pinWidget').click(); await tap(/^Add to home screen$/i); await wait(2500); await away(); await until('the widget', () => see(/The bell at Saltmere|^Session \d|^\d+\. /), 30000); await shot('widget-1-home'); const newest = await p.evaluate(async () => (await import('./js/views.js')).sessions()[0].id);
     sh(`am start -W -n ${PKG}/io.github.doctorthor.campaign.Sizes`); await shot('widget-2-sizes'); await away();
-    await tap(/^Record$/); await until('recording', async () => front() && (await state()).on, 30000); await wait(2500); await away(); await shot('widget-3-recording');
+    await tap(/^Record$/); await until('recording', async () => front() && (await state()).on, 30000); assert.equal((await state()).sess, newest, 'the session it showed'); await wait(2500); await away(); await shot('widget-3-recording');
     await p.evaluate(() => Native.call(-1, 'recPause', 'true')); await until('pause', async () => (await state()).paused); const at = async re => until(re, () => see(re), 30000), mark = await at(/^Mark$/), note = await at(/^Note$/); await shot('widget-4-paused'); // a running clock keeps uiautomator from reading the screen
     sh(`am start -W -n ${PKG}/io.github.doctorthor.campaign.Sizes`); await shot('widget-5-sizes-paused'); await away();
     const sess = (await state()).sess, now = async () => (await docs('sess')).find(x => x.id === sess), had = (await now()).marks?.length || 0; sh(`input tap ${mark.join(' ')}`); await until('the moment', async () => (await now()).marks?.length === had + 1);

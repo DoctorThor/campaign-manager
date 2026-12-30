@@ -26,7 +26,7 @@ import java.util.Locale;
  */
 public class Widget extends AppWidgetProvider {
     static final String FROM = "io.github.doctorthor.campaign.FromWidget"; // MainActivity under a name other apps cannot open
-    static final int ROW = 130, DATE = 160, TALL = 205, NARROW = 170, WIDE = 240, WIDER = 290, WIDEST = 320; // in dp
+    static final int ROW = 130, DATE = 160, TALL = 205, NARROW = 170, ROOMY = 200, WIDE = 240, WIDER = 290, WIDEST = 320; // in dp
 
     /** Takes in what the screens want shown: the campaign, and the id, name and date of a session. */
     static void tell(Context c, String json) { c.getSharedPreferences("widget", 0).edit().putString("show", json).apply(); refresh(c); }
@@ -79,7 +79,7 @@ public class Widget extends AppWidgetProvider {
         v.setTextViewText(R.id.top, top);
         v.setTextColor(R.id.top, c.getColor(on ? R.color.w_red : R.color.w_mut));
         v.setTextViewText(R.id.title, title);
-        show(v, R.id.title, !(on && row)); // a single row has room for the clock only
+        show(v, R.id.title, !(on && h < DATE)); // a low one has room for the clock only
         v.setTextViewText(R.id.date, when);
         show(v, R.id.date, !on && h >= DATE && !id.isEmpty() && !camp.isEmpty());
 
@@ -98,6 +98,7 @@ public class Widget extends AppWidgetProvider {
         v.setImageViewResource(R.id.pause_i, RecService.paused ? R.drawable.w_play : R.drawable.w_pause);
         v.setContentDescription(R.id.pause, RecService.paused ? "Resume" : "Pause");
         if (!row) {
+            show(v, R.id.record_t, w >= ROOMY);
             show(v, R.id.mark_t, w >= WIDER);
             show(v, R.id.note_t, w >= (on ? WIDER : WIDE));
             v.setTextViewText(R.id.note_t, on ? "Note" : "Add note");
