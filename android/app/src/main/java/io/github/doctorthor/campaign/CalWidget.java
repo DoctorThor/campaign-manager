@@ -144,7 +144,7 @@ public class CalWidget extends AppWidgetProvider {
         SpannableString name = new SpannableString(w < NARROW ? m.name : m.name + " " + m.year);
         name.setSpan(new ForegroundColorSpan(c.getColor(R.color.w_mut)), m.name.length(), name.length(), 0);
         v.setTextViewText(R.id.month, name);
-        v.setTextViewTextSize(R.id.month, android.util.TypedValue.COMPLEX_UNIT_SP, w < NARROW ? 16 : 19);
+        v.setTextViewTextSize(R.id.month, android.util.TypedValue.COMPLEX_UNIT_SP, w < NARROW ? 15 : 19);
         v.setOnClickPendingIntent(R.id.month, open(c, "cal " + sel));
         v.setOnClickPendingIntent(R.id.prev, at == 0 ? open(c, "cal " + (m.a - 1)) : day(c, start(all.get(at - 1), today))); // past what is kept here, the app takes over
         v.setOnClickPendingIntent(R.id.next, at == all.size() - 1 ? open(c, "cal " + m.z) : day(c, start(all.get(at + 1), today)));
@@ -158,8 +158,9 @@ public class CalWidget extends AppWidgetProvider {
             String s = week.getString(i);
             int keep = wide >= 62 ? 99 : wide >= 26 ? 3 : wide >= 18 ? 2 : 1;
             RemoteViews d = new RemoteViews(c.getPackageName(), R.layout.cal_wd);
-            d.setTextViewText(R.id.wd, s.codePointCount(0, s.length()) > keep && !(keep == 3 && s.matches("\\d{1,2}\\D{2}")) ? s.substring(0, s.offsetByCodePoints(0, keep)) : s);
-            d.setContentDescription(R.id.wd, s);
+            if (s.matches("\\d{1,2}\\D{2}")) { if (keep < 3) s = s.replaceAll("\\D", ""); keep = 4; } // 10th, or just 10
+            d.setTextViewText(R.id.wd, s.codePointCount(0, s.length()) > keep ? s.substring(0, s.offsetByCodePoints(0, keep)) : s);
+            d.setContentDescription(R.id.wd, week.getString(i));
             v.addView(R.id.week, d);
         }
         v.removeAllViews(R.id.grid);
@@ -208,6 +209,7 @@ public class CalWidget extends AppWidgetProvider {
         v.setInt(R.id.cell, "setBackgroundResource", d == sel ? R.drawable.w_day_sel : R.drawable.w_day);
         v.setInt(R.id.tone, "setBackgroundColor", color(m.tone.charAt((int) (d - m.a))));
         v.setTextViewText(R.id.num, m.fest(d) ? m.label(d) : String.valueOf(d - m.one() + 1));
+        if (wide < 27) { v.setTextViewTextSize(R.id.num, android.util.TypedValue.COMPLEX_UNIT_SP, 10); v.setViewPadding(R.id.num, 0, 0, 0, 0); } // ten days a week on a narrow one
         boolean tight = tall < 18 * font + 10; // no room under the number, so the number itself says that something happens
         v.setInt(R.id.num, "setBackgroundResource", d == today ? R.drawable.w_today : tight && !l.isEmpty() ? l.get(0).look(d) : 0);
 
