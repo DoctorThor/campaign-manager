@@ -53,7 +53,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame(); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); frame(); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -160,10 +160,16 @@ let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; refresh(); });
 function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
+const readable = async file => await createImageBitmap(file).catch(() => null) || (toast('That file is not a picture this device can read.'), null);
+function redraw(b, max, q) { const k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); if (!g) return null; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); }
 async function shrink(file, max) { // keep pictures small enough to sync
-  const b = await createImageBitmap(file).catch(() => null); if (!b) { toast('That file is not a picture this device can read.'); return null; }
-  const k = Math.min(1, max / Math.max(b.width, b.height)); if (k === 1 && file.size < 1.5e6 && /webp|jpeg|png/.test(file.type)) return file;
-  const c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', .86));
+  const b = await readable(file); return !b ? null : Math.max(b.width, b.height) <= max && file.size < 1.5e6 && /webp|jpeg|png/.test(file.type) ? file : redraw(b, max, .86);
+}
+async function mapPicture(file) { // people zoom far into maps, so these keep much more detail. Large ones are always JPEG, which a phone can open without unpacking all of it
+  const b = await readable(file); if (!b) return null; const wide = b.width, tall = b.height, done = blob => (b.close(), { blob, tall: tall / wide });
+  if (Math.max(wide, tall) <= 12000 && (file.type === 'image/jpeg' ? file.size < 15e6 : file.size < 1.5e6 && /webp|png/.test(file.type))) return done(file);
+  for (const [max, q] of [[12000, .86], [12000, .7], [8192, .8], [4096, .86]]) { const out = await redraw(b, max, q); if (out && out.size < 30e6) return done(out); } // a device short of memory may only manage a smaller one
+  toast('That picture is too large for this device.'); return done(null);
 }
 async function save(name, blob) {
   if (phone) return phone.save(name, blob).then(() => toast('Saved in Downloads, Campaign Manager'), () => toast('That file could not be saved. Check that this device has space.'));
@@ -266,7 +272,7 @@ const A = {
     else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }
     t.value = v; t.focus(); t.setSelectionRange(c, c); t.dispatchEvent(new Event('input', { bubbles: true })); },
   ac: i => acPick(+i),
-  async setImg(id) { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, S.docs.get(id).kind === 'image' ? 2400 : 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
+  async setImg(id) { const [f] = await files('image/*'); if (!f) return; const d = S.docs.get(id); if (d.kind === 'map') return newPicture(d, f); const b = await shrink(f, d.kind === 'image' ? 2400 : 1600); if (b) { S.patch(id, { img: await S.saveBlob(b) }); await here(); } },
   rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
   toggleGm: id => { const gm = !S.docs.get(id).gm; S.patch(id, gm ? { gm, share: false } : { gm }); },
   // the players' website
@@ -419,8 +425,8 @@ const A = {
     toast('Moved to World, Images', 'Undo', () => { S.remove(d.id); S.put(old); go('d-' + id); });
   },
   // maps
-  async newMap() { const [f] = await files('image/*'); if (!f) return; const b = await shrink(f, 4096); if (!b) return; const img = await S.saveBlob(b); await here(); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
-  zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) + +n, r.left + r.width / 2, r.top + r.height / 2); },
+  async newMap() { const [f] = await files('image/*'); if (!f) return; toast('Adding the map…'); const m = await mapPicture(f); if (!m?.blob) return; const img = await S.saveBlob(m.blob); await here(); toast('Map added'); go('d-' + make('map', { title: f.name.replace(/\.\w+$/, ''), img, pins: [] }).id); },
+  zoom(x) { const [id, n] = x.split(' '), r = $('#mscroll').getBoundingClientRect(); zoomMap((st.local['z' + id] || 100) * 1.5 ** n, r.left + r.width / 2, r.top + r.height / 2); },
   gauge(id) { const g = st.local.gauge; st.local.pin = null; st.local.gauge = g ? null : { id, pts: [] }; if (g) return draw(); A.gaugeMode('line'); },
   gaugeMode(mode) { const { id } = st.local.gauge, need = !Far.ok(S.docs.get(id).scale) && mode !== 'scale'; st.local.gauge = { id, mode: need ? 'scale' : mode, then: need ? mode : 'line', pts: [] }; draw(); },
   gaugeEnd() { const g = st.local.gauge; if (g.pts.length > 1) g.done = true; gaugeDraw(); }, gaugeBack() { const g = st.local.gauge; g.pts.pop(); g.done = false; g.at = null; gaugeDraw(); }, gaugeClear() { const g = st.local.gauge; g.pts = []; g.done = false; gaugeDraw(); },
@@ -533,9 +539,17 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
   const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
 });
+// As far as three screen pixels for each one in the picture, so a larger picture can be zoomed further
+const deepest = () => Math.max(1200, 300 * ($('.msheet img')?.naturalWidth || 0) / $('#mscroll').clientWidth);
+// A sharper picture for a map that is already here. Pins and the scale are kept as parts of the whole, so they still fit if the shape is the same
+async function newPicture(d, f) {
+  const was = tall(), old = { img: d.img, ...(d.scale ? { scale: d.scale } : {}) }; toast('Changing the picture…'); const m = await mapPicture(f); if (!m?.blob) return;
+  S.patch(d.id, { img: await S.saveBlob(m.blob), ...(Far.ok(d.scale) ? { scale: [d.scale[0], d.scale[1], +m.tall.toFixed(5)] } : {}) }); await here(); draw();
+  toast(was && Math.abs(m.tall / was - 1) > .01 && (d.pins?.length || d.scale) ? 'Picture changed. It has a different shape, so check the pins and the scale.' : 'Picture changed', 'Undo', () => { S.patch(d.id, old); draw(); });
+}
 // Zooms the open map and keeps the spot at x, y on the screen where it is
 function zoomMap(to, x, y) {
-  const b = $('#mscroll'), s = $('.msheet'), a = s.getBoundingClientRect(), z = Math.max(100, Math.min(600, to)); st.local['z' + s.dataset.map] = z; s.style.width = z + '%';
+  const b = $('#mscroll'), s = $('.msheet'), a = s.getBoundingClientRect(), z = Math.max(100, Math.min(deepest(), to)); st.local['z' + s.dataset.map] = z; s.style.width = z + '%';
   const n = s.getBoundingClientRect(); b.scrollLeft += n.left + (x - a.left) / a.width * n.width - x; b.scrollTop += n.top + (y - a.top) / a.height * n.height - y; gaugeDraw();
 }
 // Ctrl + wheel zooms the map at the pointer. A pinch on a touchpad arrives as the same event, in smaller steps.
@@ -543,6 +557,13 @@ document.addEventListener('wheel', e => {
   if (!e.ctrlKey || !e.target.closest('#mscroll')) return; e.preventDefault(); const id = $('.msheet').dataset.map, d = e.deltaMode ? e.deltaY * 20 : e.deltaY;
   zoomMap((st.local['z' + id] || 100) * Math.exp(-Math.max(-20, Math.min(20, d)) * .01), e.clientX, e.clientY);
 }, { passive: false });
+// Two fingers zoom the map at the spot between them, and move it
+function pinchable() {
+  const b = $('#mscroll'); if (!b || b.ontouchstart) return; let last = null; const two = ([p, q]) => ({ d: Math.hypot(p.clientX - q.clientX, p.clientY - q.clientY) || 1, x: (p.clientX + q.clientX) / 2, y: (p.clientY + q.clientY) / 2 });
+  b.ontouchstart = e => { last = e.touches.length === 2 ? two(e.touches) : null; if (last) e.preventDefault(); };
+  b.ontouchmove = e => { if (!last || e.touches.length !== 2) return; e.preventDefault(); const n = two(e.touches); b.scrollLeft += last.x - n.x; b.scrollTop += last.y - n.y; zoomMap((st.local['z' + $('.msheet').dataset.map] || 100) * n.d / last.d, n.x, n.y); last = n; };
+  b.ontouchend = b.ontouchcancel = () => { last = null; };
+}
 // Dragging with the middle button moves the map
 document.addEventListener('pointerdown', e => {
   const b = e.button === 1 && e.target.closest('#mscroll'); if (!b) return; let x = e.clientX, y = e.clientY; b.setPointerCapture(e.pointerId); b.classList.add('panning');
