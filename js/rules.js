@@ -25,7 +25,7 @@ export const addOwn = l => { own = l; Object.keys(R).forEach(shelve); }; // home
 
 export const TYPES = {
   npc: ['Character', ['Role', 'Ancestry', 'Home', 'Faction', 'Wants', 'Voice and manner']],
-  place: ['Place', ['Kind', 'Region', 'Ruler', 'Population', 'Known for']],
+  place: ['Place', ['Kind', 'Region', 'Climate', 'Ruler', 'Population', 'Known for']],
   faction: ['Faction', ['Leader', 'Headquarters', 'Goal', 'Allies', 'Enemies']],
   quest: ['Quest', ['Status', 'Given by', 'Where', 'Reward']],
   item: ['Item', ['Kind', 'Rarity', 'Held by', 'Found at']],
