@@ -4,6 +4,7 @@ import { esc, render, inline, plain, strip, links } from './md.js';
 import { TYPES, PLURAL } from './rules.js';
 import { lexicon, mentions } from './mentions.js';
 import * as Far from './measure.js';
+import { ready, rank } from './calendar.js';
 import { clock, open } from './lines.js';
 
 export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
@@ -119,7 +120,8 @@ ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Ment
 <p id="more" hidden></p>
 <div id="all">${talk.length ? `<section id="sessions"><h2>Sessions <small>${talk.length}</small></h2>${told(talk.slice(0, 5))}${talk.length > 5 ? `<details><summary>Show ${talk.length - 5} more</summary>${told(talk.slice(5))}</details>` : ''}</section>\n` : ''}${groups.map(([t, l]) => `<section><h2>${t} <small>${l.length}</small></h2><ul class="list">${l.map(d => `<li><a href="p/${d.id}.html">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>`).join('\n') || (talk.length ? '' : '<p>There is nothing here yet. Come back after the next session.</p>')}</div>`, '', 'index.html'));
   const year = d => { const m = seen(d).find(x => x[0] === 'Year')?.[1].match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, val = (d, k) => plain(seen(d).find(x => x[0] === k)?.[1] || '', true);
-  if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? 0 : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
+  const cal = ready(camp.cal), nth = d => shows(d, 'Date') ? rank(cal, d) : 1e9; // the calendar only puts dates within a year in order
+  if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? nth(a) - nth(b) : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
   files.set('404.html', `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found</title><style>body{background:#0b2029;color:#e6f1f5;font:20px/1.5 system-ui,sans-serif;padding:12vh 24px;max-width:36em;margin:auto}</style></head><body><h1>Page not found</h1><p>This page is not in the encyclopedia, or it has been taken out.</p></body></html>\n`);
   files.set('search.json', JSON.stringify([...pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() })), ...talk.map(t => ({ u: `p/${t.id}.html`, t: t.title, k: 'Session', x: t.when }))]));
   files.set('.nojekyll', ''); files.set(MARK, camp.id + '\n');

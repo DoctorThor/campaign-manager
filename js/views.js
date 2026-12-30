@@ -13,6 +13,7 @@ import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tal
 import { desk, phone, host } from './host.js';
 import { conf, inFolder, home as keeper, canSend, shelf, line } from './folder.js';
 import * as Far from './measure.js';
+import * as Cal from './calendar.js';
 import { TEXTS, LISTS, order as latest, writing, carried, lastSummary } from './plan.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
@@ -69,9 +70,9 @@ export function backlinks(d) {
 }
 
 // ---- small parts
-const I = { home: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z', world: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM18 17H7M8 8h6M8 11h6', pcs: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', encs: 'M4 4l10 10M20 4L10 14M7 17l-3 3M17 17l3 3M6 13l5 5M18 13l-5 5', sessions: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4', maps: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', rules: 'M5 3h12l2 2v16H5zM9 8h6M9 12h6M9 16h4', search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21', dice: 'M12 2l9 5v10l-9 5-9-5V7zM12 2v6M3 7l5 9h8l5-9M12 8l-4 8M12 8l4 8M8 16l4 6 4-6', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', more: 'M4 7h16M4 12h16M4 17h16', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7' };
+const I = { home: 'M3 3h7v8H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 15h7v6H3z', world: 'M4 4h11a3 3 0 0 1 3 3v13H7a3 3 0 0 1-3-3zM18 17H7M8 8h6M8 11h6', pcs: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', encs: 'M4 4l10 10M20 4L10 14M7 17l-3 3M17 17l3 3M6 13l5 5M18 13l-5 5', sessions: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4', maps: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', rules: 'M5 3h12l2 2v16H5zM9 8h6M9 12h6M9 16h4', search: 'M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L21 21', dice: 'M12 2l9 5v10l-9 5-9-5V7zM12 2v6M3 7l5 9h8l5-9M12 8l-4 8M12 8l4 8M8 16l4 6 4-6', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', more: 'M4 7h16M4 12h16M4 17h16', back: 'M15 5l-7 7 7 7', fwd: 'M9 5l7 7-7 7', calendar: 'M4 5h16v15H4zM4 10h16M8 2.5V7M16 2.5V7M8 14h3M14 14h2M8 17h3' };
 export const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I[n]}"/></svg>`;
-export const NAV = [['home', 'Home'], ['world', 'World'], ['sessions', 'Sessions'], ['pcs', 'Party'], ['encs', 'Encounters'], ['maps', 'Maps'], ['rules', 'Rules']];
+export const NAV = [['home', 'Home'], ['world', 'World'], ['sessions', 'Sessions'], ['pcs', 'Party'], ['encs', 'Encounters'], ['maps', 'Maps'], ['rules', 'Rules'], ['calendar', 'Calendar']];
 export { clock };
 export const bytes = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(1)} GB`;
 export const dateText = s => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
@@ -119,7 +120,13 @@ export function home() {
   ${room('encs', 'Encounters', en.length, en.length ? `<ul>${en.slice(0, 3).map(row).join('')}</ul>` : none('Pick monsters, check the difficulty, run the fight.') + btn('newEnc', 'Build one', '', 'go'))}
   ${room('maps', 'Maps', m.length, m.length ? `<ul>${m.slice(0, 3).map(row).join('')}</ul>` : none('Add a map image and pin your pages to it.') + btn('newMap', 'Add a map', '', 'go'))}
   ${room('rules', 'Rules', 0, `<p class="mut">${R.monsters.length} monsters, ${R.spells.length} spells and ${R.items.length} magic items.</p>`)}
+  ${calRoom(room)}
   ${q.length ? `<section class="room r-quest"><h2>Active quests</h2><ul>${q.slice(0, 5).map(row).join('')}</ul></section>` : ''}</div>`;
+}
+function calRoom(room) { // today in the world, and what is next
+  const c = cal(); if (!c) return room('calendar', 'Calendar', 0, st.playerView ? '<p class="mut">This campaign has no calendar yet.</p>' : `<p class="mut">Your own months, seasons and moons.</p><a class="btn go" href="#calendar">Set up a calendar</a>`);
+  const n = Cal.number(c, c.now), q = Cal.season(c, n), next = Cal.between(c, happenings(), n, n + Cal.yearDays(c, c.now[0]) + 1).slice(0, 3);
+  return room('calendar', 'Calendar', 0, `<p><a class="lead" href="#calendar">${esc(Cal.text(c, c.now))}</a><br><span class="mut">${esc([q?.s.n, ...c.moons.slice(0, 2).map(m => `${m.n} ${Cal.phase(c, m, n).n.toLowerCase()}`)].filter(Boolean).join(', '))}</span></p>${next.length ? `<ul>${next.map(e => `<li><a href="#d-${e.d.id}">${esc(titleOf(e.d))}</a></li>`).join('')}</ul>` : ''}`);
 }
 const pct = x => Math.max(0, Math.min(100, 100 * (x.hp || 0) / (x.max || 1)));
 
@@ -134,7 +141,7 @@ const listTools = () => `<div class="tools"><input id="flt" data-live="filter" t
 export const world = () => `<div class="head"><h1>World</h1>${btn('newMenu', 'New page', '', 'go')}</div>${views('world')}${listTools()}<div id="plist" class="cols">${pageList()}</div>`;
 export const graph = () => `<div class="head"><h1>World</h1></div>${views('graph')}<div id="gbox"><canvas id="graph" aria-label="Map of links between pages"></canvas><p class="mut">${desk ? 'Drag to move, scroll to zoom, click a page to open it.' : 'Drag to move, pinch or scroll to zoom, tap a page to open it.'}</p></div>`;
 export function timeline() {
-  const num = d => { const m = String(d.fields?.Year ?? '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, l = visible(live('entry')).filter(d => d.type === 'event').sort((a, b) => num(a) - num(b) || byTitle(a, b));
+  const c = cal(), num = d => { const m = String(d.fields?.Year ?? '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, l = visible(live('entry')).filter(d => d.type === 'event').sort((a, b) => (num(a) === num(b) ? Cal.rank(c, a) - Cal.rank(c, b) : num(a) - num(b)) || byTitle(a, b));
   return `<div class="head"><h1>World</h1>${btn('newEntry', 'New event', 'event', 'go')}</div>${views('timeline')}${l.length ? `<ol class="tl">${l.map(d => `<li><b>${esc(d.fields?.Year || 'Undated')}</b><div><a href="#d-${d.id}">${esc(titleOf(d))}</a> <span class="mut">${esc(d.fields?.Date || '')}</span><p>${esc(plain(d.body, st.playerView).slice(0, 180))}</p></div></li>`).join('')}</ol>` : '<p class="empty">Events appear here in order of their year.</p>'}`;
 }
 export function entry(d) {
@@ -144,14 +151,14 @@ export function entry(d) {
   if (d.gm && st.playerView) return '<p class="empty">This page is hidden in player view.</p>';
   if (ed) return `<div class="two">${side}<article class="page edit">
     <div class="head">${inp(d, 'title', null, { ph: 'Page name', aria: 'Page name' })}${btn('doneEdit', 'Done', d.id, 'go')}</div>
-    <div class="grid">${inp(d, 'type', 'Type', { opts: Object.keys(TYPES).map(t => [t, TYPES[t][0]]) })}${keys.map(k => inp(d, 'fields.' + k, k, k === 'Status' ? { opts: ['', ...STATUS] } : { ph: '' })).join('')}</div>
+    <div class="grid">${inp(d, 'type', 'Type', { opts: Object.keys(TYPES).map(t => [t, TYPES[t][0]]) })}${keys.map(k => inp(d, 'fields.' + k, k, k === 'Status' ? { opts: ['', ...STATUS] } : k === 'Repeats' && d.type === 'event' ? { opts: [...new Set(['', 'Every year', d.fields?.Repeats || ''])] } : { ph: k === 'Lasts' && d.type === 'event' ? '1 day' : '' })).join('')}</div>${evtWhen(d, true)}
     <div class="mdt">${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('fmtHelp', 'Formatting guide')}</div>
     <div class="ta">${inp(d, 'body', null, { area: 16, aria: 'Page text', ph: 'Write here. Type [[ to link to another page.' })}<div id="ac" hidden></div></div>
     <div class="grid">${inp(d, 'tagText', 'Tags, separated by commas').replace('value=""', `value="${esc((d.tags || []).join(', '))}"`)}${inp(d, 'alias', 'Other names, separated by commas')}</div>
     <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('history', 'History', d.id)}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
   return `<div class="two">${side}<article class="page">
     <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : `<div class="acts">${shareBtn(d)}${btn('history', 'History', d.id)}${btn('edit', 'Edit', d.id, 'go')}</div>`}</div>
-    ${conflicts(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
+    ${conflicts(d)}${evtWhen(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
     ${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
@@ -171,7 +178,7 @@ function snippet(b, d) {
 // ---- earlier versions and the trash (kept by js/store.js, on this device only)
 const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const WHY = { edit: 'Before changes made on this device', sync: 'Before a change from another device', deleted: 'Before it was deleted', restore: 'Before an earlier version was put back', backup: 'Before a backup was opened' };
-const PART = { title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
+const PART = { title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', day: 'In-world date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
 const SKIP = ['updated', 'conflicts', 'share', 'gm', 'show', 'told', 'audio']; // sharing and recordings are not turned back with a version
 export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
 export const differs = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)].filter(k => !SKIP.includes(k) && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map(k => PART[k] || 'Other details'))];
@@ -246,6 +253,72 @@ export function plan(p) { // the last look before anything is sent
   ${missing.length ? `<div class="conf"><p><b>Pictures not on this device.</b> They will be left out for now:</p>${names(missing.map(titleOf))}</div>` : ''}
   ${at.on ? '' : `<div class="conf"><p><b>One step left on GitHub.</b> ${at.open ? '' : 'GitHub only hosts websites from public repositories on its free plan, and this one is private. '}After publishing, open <a href="https://github.com/${esc(at.repo)}/settings/pages" target="_blank" rel="noopener">its Pages settings</a>, choose <b>Deploy from a branch</b>, pick <b>${esc(at.branch)}</b> and save. You do this once.</p></div>`}
   <div class="acts">${btn('pubGo', 'Publish now', '', 'go')}${btn('close', 'Not yet')}</div></div>`;
+}
+
+// ---- the campaign's calendar
+export const cal = (camp = st.camp) => Cal.ready(S.docs.get(camp)?.cal);
+const happenings = () => visible(live('entry')).filter(d => d.type === 'event');
+export function calSpot() { // the month on screen and the day chosen in it
+  const c = cal(); if (!c) return null; let v = st.cal; if (v?.camp !== st.camp) v = st.cal = { camp: st.camp, at: c.now }; v.at = Cal.fit(c, v.at);
+  const main = c.months.filter(m => !m.fest); let i = c.months.indexOf(c.by.get(v.at[1])); while (i >= 0 && c.months[i].fest) i--; return { at: v.at, y: v.at[0], m: i < 0 ? main[0] : c.months[i], main };
+}
+export const dayId = at => 'day-' + at.join('_');
+function moonIcon(x, p) { // lit on the right while it grows, as seen from the north
+  const a = p.turn === null ? p.age : p.turn / 4, grow = a > .5, big = p.lit > .5, rx = +(9 * Math.abs(Math.cos(2 * Math.PI * a))).toFixed(2), lit = p.turn === 2 ? '' : p.turn === 0 ? '<circle cx="12" cy="12" r="9" class="lit"/>' : `<path class="lit" d="M12 3A9 9 0 0 ${grow ? 1 : 0} 12 21A${rx} 9 0 0 ${grow === big ? 1 : 0} 12 3Z"/>`;
+  return `<svg class="moon t-${x.tone}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/>${lit}<circle cx="12" cy="12" r="9" class="rim"/></svg>`;
+}
+const some = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`, away = n => !n ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 0 ? `In ${some(n, 'day')}` : `${some(-n, 'day')} ago`;
+const played = c => { const m = new Map(); for (const s of sessions()) { const r = Cal.read(c, s.day), n = r && r.y !== null ? Cal.number(c, [r.y, r.m, r.d]) : null; if (n !== null) m.set(n, [...(m.get(n) || []), s]); } return m; };
+export function calendar() {
+  const c = cal(); if (!c) return calStart(); const { at, y, m, main } = calSpot(), i = c.months.indexOf(m), after = [], ahead = [];
+  for (let k = i + 1; k < c.months.length && c.months[k].fest; k++) after.push(c.months[k]); if (m === main[0]) for (let k = 0; k < i; k++) ahead.push(c.months[k]); // festivals before the first month and after this one
+  const shown = [...ahead, m, ...after].filter(x => Cal.days(x, y)), a = Cal.number(c, [y, shown[0].id, 1]), z = Cal.number(c, [y, shown.at(-1).id, Cal.days(shown.at(-1), y)]) + 1, ev = Cal.between(c, happenings(), a, z), plays = played(c), today = Cal.number(c, c.now), sel = Cal.number(c, at), gm = !st.playerView;
+  const cell = (x, d) => {
+    const w = [y, x.id, d], n = Cal.number(c, w), l = ev.filter(e => n >= e.n && n < e.n + e.len), s = plays.get(n) || [], q = Cal.season(c, n), moons = c.moons.map(o => [o, Cal.phase(c, o, n)]).filter(([, p]) => p.turn === 0 || p.turn === 2), all = [...l.map(e => [titleOf(e.d), e.n < n ? 'on' : '']), ...s.map(e => [titleOf(e), 'play'])];
+    const say = [Cal.dayText(c, w), n === today && 'today', q?.from === n && `${q.s.n} begins`, ...moons.map(([o, p]) => `${o.n} ${p.n.toLowerCase()}`), ...all.map(e => e[0])].filter(Boolean).join(', ');
+    return `<button id="${dayId(w)}" class="day${x.fest ? ' fest' : ''}${n === today ? ' now' : ''}${n === sel ? ' sel' : ''}${q ? ` t-${q.s.tone}` : ''}" data-act="calDay" data-x="${w.join(' ')}" aria-label="${esc(say)}" aria-pressed="${n === sel}"><span class="dn"><b>${x.fest ? esc(Cal.dayText(c, w)) : d}</b>${moons.map(([o, p]) => moonIcon(o, p)).join('')}</span>${q?.from === n ? `<small class="sn">${esc(q.s.n)}</small>` : ''}${all.slice(0, all.length > 3 ? 2 : 3).map(([t, k]) => `<span class="ev ${k}">${esc(t)}</span>`).join('')}${all.length > 3 ? `<small class="mo">${all.length - 2} more</small>` : ''}</button>`;
+  };
+  const row = f => Array.from({ length: Cal.days(f, y) }, (_, k) => cell(f, k + 1)).join(''), fests = l => l.some(f => Cal.days(f, y)) ? `<div class="fests">${l.map(row).join('')}</div>` : '', W = c.week.length, pad = Cal.weekday(c, [y, m.id, 1]), over = (pad + Cal.days(m, y)) % W;
+  const loose = happenings().filter(d => !Cal.place(c, d)).sort((p, q) => (Cal.yearOf(q.fields?.Year) === y) - (Cal.yearOf(p.fields?.Year) === y) || byTitle(p, q)), all = st.open.loose, next = Cal.between(c, happenings(), today, today + Cal.yearDays(c, c.now[0]) + 1).filter(e => e.n >= today).slice(0, 6);
+  return `<div class="head"><h1>${esc(m.n)} <span class="yr">${esc(Cal.yearText(c, y))}</span></h1><div class="acts">${gm ? '<a class="btn" href="#calset">Settings</a>' : ''}${btn('calNow', 'Today')}${gm ? btn('calEvt', 'New event', '', 'go') : ''}</div></div>
+  <div class="calbar"><button class="ic" data-act="calGo" data-x="-1" aria-label="Previous month">${icon('back')}</button><button class="ic" data-act="calGo" data-x="1" aria-label="Next month">${icon('fwd')}</button><select id="calm" data-live="calm" aria-label="Month">${main.map(x => `<option value="${x.id}"${x === m ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select><input id="caly" data-live="caly" type="number" inputmode="numeric" aria-label="Year" value="${y}"></div>
+  <div class="calv"><div><div class="calbox">${fests(ahead)}<div class="cal" style="--w:${W}">${c.week.map(w => `<span class="wd" title="${esc(w.n)}">${esc(w.n)}</span>`).join('')}${pad ? `<i style="grid-column:span ${pad}"></i>` : ''}${row(m)}${over ? `<i style="grid-column:span ${W - over}"></i>` : ''}</div>${fests(after)}</div></div>
+  <aside class="calside"><section aria-live="polite"><h2>${esc(Cal.text(c, at))}</h2>${dayInfo(c, at, sel, today, ev, plays)}
+  ${gm ? `<div class="acts">${btn('calEvt', 'Add an event here', 'here')}${sel === today ? btn('calPass', 'On to the next day') : btn('calSet', 'Make this today')}</div>` : ''}</section>
+  ${next.length ? `<section><h2>Coming up</h2><ul class="evs">${next.map(e => `<li><a href="#d-${e.d.id}">${esc(titleOf(e.d))}</a><small>${esc(Cal.dayText(c, Cal.date(c, e.n)))}, ${away(e.n - today).toLowerCase()}</small></li>`).join('')}</ul></section>` : ''}
+  ${loose.length && gm ? `<section><h2>Events without a day</h2><ul class="evs">${(all ? loose : loose.slice(0, 5)).map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))}</a>${btn('calEvt', 'Set the date', d.id, 'lk')}<small>${esc([d.fields?.Date, d.fields?.Year].filter(Boolean).join(', ') || 'Undated')}</small></li>`).join('')}</ul>${loose.length > 5 ? btn('openC', all ? 'Show fewer' : `Show all ${loose.length}`, 'loose') : ''}</section>` : ''}</aside></div>`;
+}
+function dayInfo(c, at, n, today, ev, plays) {
+  const w = Cal.weekday(c, at), q = Cal.season(c, n), l = ev.filter(e => n >= e.n && n < e.n + e.len), s = plays.get(n) || [];
+  return `<p class="mut">${esc([w !== null && !/^\d/.test(c.week[w].n) && c.week[w].n, away(n - today)].filter(Boolean).join('. '))}</p>
+  ${l.length + s.length ? `<ul class="evs">${l.map(e => `<li><a href="#d-${e.d.id}">${esc(titleOf(e.d))}</a>${e.d.gm ? ' <em>GM</em>' : ''}<small>${e.len > 1 ? `Day ${n - e.n + 1} of ${e.len}` : Cal.yearly(e.d) ? 'Every year' : ''}</small></li>`).join('')}${s.map(x => `<li><a href="#d-${x.id}">${esc(titleOf(x))}</a><small>Played ${dateText(x.date)}</small></li>`).join('')}</ul>` : ''}
+  ${q ? `<p class="sky"><i class="sw t-${q.s.tone}"></i><span><b>${esc(q.s.n)}</b><small>Day ${n - q.from + 1}${q.to === null ? '' : `, ${some(q.to - n, 'day')} left`}</small></span></p>` : ''}
+  ${c.moons.map(x => { const p = Cal.phase(c, x, n); return `<p class="sky">${moonIcon(x, p)}<span><b>${esc(x.n)}</b><small>${p.n}${p.full ? `, full in ${some(p.full, 'day')}` : ''}</small></span></p>`; }).join('')}`;
+}
+const calStart = () => `<div class="head"><h1>Calendar</h1></div>${st.playerView ? '<p class="empty">This campaign has no calendar yet.</p>' : `<div class="calnew"><p>Give your world its own months, weekdays, festivals, seasons and moons. Pick the closest starting point. You can change all of it afterwards.</p><ul class="pick">${Object.entries(Cal.STARTS).map(([k, [t, d]]) => `<li><button data-act="calNew" data-x="${k}"><b>${t}</b><small>${d}</small></button></li>`).join('')}</ul></div>`}`;
+// the settings: each box changes one thing and is saved when it is left (data-cal, in app.js)
+export function calset() {
+  const c = cal(); if (!c || st.playerView) return calendar();
+  const box = (p, v, t, o = {}) => { const a = `id="c-${p.replace(/\./g, '_')}" data-cal="${p}" aria-label="${esc(o.of ? `${t}, ${o.of}` : t)}"`; return `<label class="${o.cls || ''}"><span>${t}</span>${o.opts ? `<select ${a}>${o.opts.map(([k, n]) => `<option value="${esc(k)}"${String(v) === String(k) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>` : `<input ${a} ${o.num ? `type="number" inputmode="${o.any ? 'decimal' : 'numeric'}" step="${o.any ? 'any' : 1}"${o.min === undefined ? '' : ` min="${o.min}"`}` : 'type="text" maxlength="60"'} value="${esc(v)}" autocomplete="off" placeholder="${esc(o.ph || '')}">`}</label>`; };
+  const tones = Object.entries(Cal.TONES), months = c.months.map(m => [m.id, m.n]), rm = (k, x, no) => `<button class="x" data-act="calRm" data-x="${k} ${x.id}" aria-label="Remove ${esc(x.n)}"${no ? ' disabled' : ''}>×</button>`, y = c.now[0], first = c.months.find(m => !m.fest);
+  const sec = (t, hint, body) => `<section><h2>${t}</h2><p class="mut">${hint}</p>${body}</section>`, main = c.months.filter(m => !m.fest).length, tot = Cal.yearDays(c, y);
+  return `<div class="calset"><div class="head"><h1>Calendar settings</h1><a class="btn go" href="#calendar">Done</a></div>
+  ${sec('Months and festivals', `${esc(Cal.yearText(c, y))} has ${some(tot, 'day')}. A festival stands between two months and has no weekday. For leap years, a month gains a day every so many years, and a festival with that box filled is held only in those years.`, `<ol class="crows ms">${c.months.map((m, i) => `<li>${box(`months.${m.id}.n`, m.n, 'Name', { cls: 'w' })}${box(`months.${m.id}.fest`, m.fest ? 1 : '', 'Kind', { of: m.n, opts: [['', 'Month'], [1, 'Festival']] })}${box(`months.${m.id}.len`, m.len, 'Days', { num: 1, min: 1, of: m.n })}${box(`months.${m.id}.every`, m.every || '', 'Leap, every … years', { num: 1, min: 0, ph: 'Never', of: m.n })}<button class="x up" data-act="calUp" data-x="${m.id}" aria-label="Move ${esc(m.n)} up"${i ? '' : ' disabled'}>↑</button>${rm('months', m, !m.fest && main < 2)}</li>`).join('')}</ol><div class="acts">${btn('calAdd', 'Add a month', 'months')}${btn('calAdd', 'Add a festival', 'fest')}</div>`)}
+  ${sec('Week', 'The names of the weekdays, in order.', `<ul class="crows ws">${c.week.map(w => `<li>${box(`week.${w.id}.n`, w.n, 'Name', { cls: 'w' })}${rm('week', w, c.week.length < 2)}</li>`).join('')}</ul><div class="acts">${btn('calAdd', 'Add a weekday', 'week')}</div><div class="grid">${box('restart', c.restart ? 1 : '', 'Weeks', { opts: [['', 'Run on from month to month'], [1, 'Start again each month']], cls: 'fld' })}${c.restart ? '' : box('first', Cal.weekday(c, [y, first.id, 1]), `1 ${esc(first.n)} ${esc(Cal.yearText(c, y))} is`, { opts: c.week.map((w, i) => [i, w.n]), cls: 'fld' })}</div>`)}
+  ${sec('Seasons', 'Each one lasts until the next begins.', `<ul class="crows ss">${c.seasons.map(s => `<li class="t-${s.tone}">${box(`seasons.${s.id}.n`, s.n, 'Name', { cls: 'w' })}${box(`seasons.${s.id}.d`, s.d, 'Begins on day', { num: 1, min: 1, of: s.n })}${box(`seasons.${s.id}.m`, s.m, 'Month', { opts: months, of: s.n })}${box(`seasons.${s.id}.tone`, s.tone, 'Color', { opts: tones, of: s.n })}${rm('seasons', s)}</li>`).join('')}</ul><div class="acts">${btn('calAdd', 'Add a season', 'seasons')}</div>`)}
+  ${sec('Moons', 'Give the days from one full moon to the next, and one date when it is full. Every other phase follows from those.', `<ul class="crows mo">${c.moons.map(x => `<li>${box(`moons.${x.id}.n`, x.n, 'Name', { cls: 'w' })}${box(`moons.${x.id}.cycle`, x.cycle, 'Cycle in days', { num: 1, any: 1, min: 1, of: x.n })}${box(`moons.${x.id}.d`, x.d, 'Full on day', { num: 1, min: 1, of: x.n })}${box(`moons.${x.id}.m`, x.m, 'Month', { opts: months, of: x.n })}${box(`moons.${x.id}.y`, x.y, 'Year', { num: 1, of: x.n })}${box(`moons.${x.id}.tone`, x.tone, 'Color', { opts: tones, of: x.n })}${rm('moons', x)}</li>`).join('')}</ul><div class="acts">${btn('calAdd', 'Add a moon', 'moons')}</div>`)}
+  ${sec('Years', 'Letters written after the year, such as DR.', `<div class="grid">${box('era', c.era, 'After the year', { cls: 'fld' })}</div>`)}
+  <div class="acts">${btn('calDrop', 'Remove this calendar', '', 'bad')}</div></div>`;
+}
+// An event's date, for a new event or for a page there is
+export function evtForm(d, at) {
+  const c = cal(), p = d && Cal.place(c, d), f = d?.fields || {}, y = p ? p.y ?? '' : Cal.yearOf(f.Year) ?? at[0], m = p?.m || at[1], day = p?.d || at[2];
+  const fld = (t, h) => `<label class="fld"><span>${t}</span>${h}</label>`;
+  return `<form data-form="calEvt" data-x="${d?.id || ''}" class="note">${d ? '' : fld('What happens', '<input id="evn" name="t" required maxlength="120" autocomplete="off">')}<div class="grid">${fld('Day', `<input id="evd" name="d" type="number" min="1" inputmode="numeric" required value="${day}">`)}${fld('Month or festival', `<select name="m">${c.months.map(x => `<option value="${x.id}"${x.id === m ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select>`)}${fld('Year', `<input name="y" type="number" inputmode="numeric" value="${y}">`)}${fld('Lasts, in days', `<input name="len" type="number" min="1" max="400" inputmode="numeric" value="${p?.len || 1}">`)}${fld('Repeats', `<select name="rep"><option value="">Never</option><option value="1"${d && Cal.yearly(d) ? ' selected' : ''}>Every year</option></select>`)}</div><p class="mut">An event that repeats starts in that year. Leave the year empty if it has always been held.</p><p class="err" id="everr" role="alert"></p><div class="acts"><button class="go">Save</button></div></form>`;
+}
+function evtWhen(d, ed) { // on an event's own page
+  const c = d.type === 'event' && cal(); if (!c) return ''; const p = Cal.place(c, d);
+  return `<p class="when">${p ? btn('calShow', 'Show on the calendar', d.id, 'lk') : ed ? '<span class="mut">Not on the calendar yet.</span>' : ''}${st.playerView ? '' : btn('calEvt', p ? 'Change the date' : 'Set the date', d.id, 'lk')}</p>`;
 }
 
 // ---- party
@@ -382,8 +455,8 @@ export function sess(s) {
     after: () => { const c = carried(s, all); return `<div class="cols2"><div>${part(s, 'summary', ed, { rows: 10, ph: 'What happened. The next session can start its recap from this.', none: 'What happened. The next session can start its recap from this.' })}</div>
       <div>${ticks(s, 'loose', ed, 'Unresolved threads, promises and rewards. Whatever stays open shows up in the next session’s prep.', 'Add a loose end')}${c.length ? `<section class="part"><h2>Loose ends from earlier</h2>${earlier(s, c)}</section>` : ''}</div></div>`; }
   }[tab]();
-  return `<article class="sess"><div class="head">${ed ? inp(s, 'title', null, { aria: 'Session title', ph: 'Session title' }) : `<div><p class="kind">${s.num ? `Session ${s.num}, ` : ''}${dateText(s.date)}</p><h1>${esc(titleOf(s))}</h1></div>`}${hid ? '' : `<div class="acts">${tab === 'during' || rec.on ? '' : btn('recStart', 'Record', s.id, 'rec')}${btn(ed ? 'doneEdit' : 'edit', ed ? 'Done' : 'Edit', s.id, 'go')}</div>`}</div>${hid ? '<p class="mut">Your notes for this session are hidden in player view.</p>' : conflicts(s)}
-  ${ed ? `<div class="grid">${inp(s, 'num', 'Number', { num: 1 })}${inp(s, 'date', 'Date', { type: 'date' })}</div>` : ''}
+  return `<article class="sess"><div class="head">${ed ? inp(s, 'title', null, { aria: 'Session title', ph: 'Session title' }) : `<div><p class="kind">${s.num ? `Session ${s.num}, ` : ''}${dateText(s.date)}${s.day?.trim() ? `. ${esc(s.day)}` : ''}</p><h1>${esc(titleOf(s))}</h1></div>`}${hid ? '' : `<div class="acts">${tab === 'during' || rec.on ? '' : btn('recStart', 'Record', s.id, 'rec')}${btn(ed ? 'doneEdit' : 'edit', ed ? 'Done' : 'Edit', s.id, 'go')}</div>`}</div>${hid ? '<p class="mut">Your notes for this session are hidden in player view.</p>' : conflicts(s)}
+  ${ed ? `<div class="grid">${inp(s, 'num', 'Number', { num: 1 })}${inp(s, 'date', 'Date', { type: 'date' })}${cal(s.camp) || s.day ? inp(s, 'day', 'In-world date', { ph: cal(s.camp) ? Cal.text(cal(s.camp), cal(s.camp).now) : '' }) : ''}</div>` : ''}
   ${hid ? body : `<div class="tabs" role="tablist" aria-label="Parts of the session">${[['before', 'Before'], ['during', 'During'], ['after', 'After']].map(([k, t]) => `<button role="tab" id="tab-${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}" aria-controls="panel" tabindex="${tab === k ? 0 : -1}" data-act="sessTab" data-x="${s.id} ${k}">${t}</button>`).join('')}</div>
   ${ed || mine ? `<p>${btn('fmtHelp', 'Formatting guide', '', 'lk')}</p>` : ''}<div id="panel" role="tabpanel" aria-labelledby="tab-${tab}">${body}</div><div id="ac" hidden></div>`}
   ${ed ? `<div class="acts">${btn('history', 'History', s.id)}${btn('del', 'Delete session', s.id, 'bad')}</div>` : ''}</article>`;
