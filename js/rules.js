@@ -30,7 +30,7 @@ export const TYPES = {
   quest: ['Quest', ['Status', 'Given by', 'Where', 'Reward']],
   item: ['Item', ['Kind', 'Rarity', 'Held by', 'Found at']],
   creature: ['Creature', ['AC', 'HP', 'Initiative bonus', 'CR', 'Habitat']],
-  event: ['Event', ['Year', 'Date', 'Where', 'Who']],
+  event: ['Event', ['Year', 'Date', 'Repeats', 'Lasts', 'Where', 'Who']],
   lore: ['Lore', ['Subject']],
   note: ['Note', []]
 };

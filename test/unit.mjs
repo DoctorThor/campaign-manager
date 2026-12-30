@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import { zip, unzip } from '../js/zip.js';
+import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { zip, unzip } from '../js/zip.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -139,4 +139,26 @@ test('the parts of a session follow renamed pages and reach the backup', () => {
   const s = { id: 's', recap: 'See [[Old]]', notes: 'plain', use: [{ id: 'u', to: 'p' }, { id: 'v', to: 'gone' }], clues: [{ id: 'c', t: '[[Old]] lies', done: true }], loose: [{ id: 'l', t: 'Pay', done: '' }] }, o = relinked(s, t => t.replace('[[Old]]', '[[New]]'));
   assert.deepEqual(o, { recap: 'See [[New]]', clues: [{ id: 'c', t: '[[New]] lies', done: true }] }); assert.equal(writing(s).length, 4);
   assert.equal(markdown(s, i => i === 'p' && 'Inn'), '## Recap\n\nSee [[Old]]\n\n## Prep\n\n- [[Inn]]\n\n## Secrets and clues\n\n- [x] [[Old]] lies\n\n## Live notes\n\nplain\n\n## Loose ends\n\n- [ ] Pay'); assert.equal(markdown({}, () => 0), '');
+});
+
+const calOf = k => { let i = 0; return Cal.start(k, () => 'c' + i++); }, idOf = (c, n) => c.months.find(m => m.n === n).id;
+test('every day of a calendar has one number, one weekday and a way back', () => {
+  for (const k of ['harptos', 'earth', 'plain']) { const c = Cal.ready(calOf(k)); let was = null; for (let n = -4000; n < 4000; n++) { const at = Cal.date(c, n), w = Cal.weekday(c, at); assert.equal(Cal.number(c, at), n); if (w !== null) { if (was !== null && !c.restart) assert.equal(w, (was + 1) % c.week.length); was = w; } } }
+  const c = Cal.ready(calOf('harptos')); assert.deepEqual([Cal.yearDays(c, 1488), Cal.yearDays(c, 1489)], [366, 365]); assert.equal(Cal.number(c, [1489, idOf(c, 'Shieldmeet'), 1]), null); assert.equal(Cal.weekday(c, [1488, idOf(c, 'Shieldmeet'), 1]), null);
+});
+test('dates are read the ways people write them', () => {
+  const c = Cal.ready(calOf('harptos')), r = s => { const x = Cal.read(c, s); return x && [c.by.get(x.m).n, x.d, x.y]; };
+  assert.deepEqual(r('14 Hammer 1489 DR'), ['Hammer', 14, 1489]); assert.deepEqual(r('Hammer 14, 1489'), ['Hammer', 14, 1489]); assert.deepEqual(r('the 3rd of eleint'), ['Eleint', 3, null]); assert.deepEqual(r('Midwinter 1490'), ['Midwinter', 1, 1490]); assert.equal(r('31 Hammer'), null); assert.equal(r('First frost'), null); assert.equal(r('14 Warhammer'), null);
+  const p = Cal.ready(calOf('plain')); assert.deepEqual([Cal.read(p, '4 Month 12 7')].map(x => [p.by.get(x.m).n, x.d, x.y]), [['Month 12', 4, 7]]); assert.equal(Cal.renamed(p, idOf(p, 'Month 1'), 'Frost', '4 Month 12'), '4 Month 12'); assert.equal(Cal.renamed(p, idOf(p, 'Month 1'), 'Frost', '4 Month 1, year 7'), '4 Frost, year 7');
+});
+test('events land on their days, year after year when they repeat', () => {
+  const c = Cal.ready(calOf('harptos')), e = (id, Date, Year, x = {}) => ({ id, fields: { Date, Year, ...x } }), l = [e('a', '29 Nightal', '1488 DR', { Lasts: '4 days' }), e('b', 'Shieldmeet', '', { Repeats: 'Every year' }), e('c', '1 Hammer', '1490', { Repeats: 'Every year' }), e('d', '1 Hammer', '')], n = (y, m, d) => Cal.number(c, [y, idOf(c, m), d]), on = (a, b) => Cal.between(c, l, a, b).map(x => x.d.id).join('');
+  assert.equal(on(n(1489, 'Hammer', 2), n(1489, 'Hammer', 3)), 'a'); assert.equal(on(n(1489, 'Hammer', 3), n(1490, 'Hammer', 1)), ''); assert.equal(on(n(1491, 'Hammer', 1), n(1493, 'Hammer', 1)), 'ccb'); assert.equal(Cal.place(c, l[3]), null);
+});
+test('seasons run into the next year, and moons keep to their cycle', () => {
+  const c = Cal.ready(calOf('harptos')), n = (y, m, d) => Cal.number(c, [y, idOf(c, m), d]), s = Cal.season(c, n(1489, 'Hammer', 1)), moon = c.moons[0]; assert.equal(s.s.n, 'Winter'); assert.equal(s.from, n(1488, 'Nightal', 20)); assert.equal(s.to, n(1489, 'Ches', 19));
+  for (const y of [1372, 1488, 1492]) assert.equal(Cal.phase(c, moon, n(y, 'Hammer', 1)).turn, 0, 'full on the first day of a leap year'); let full = 0; for (let i = 0; i < 1461; i++) { const p = Cal.phase(c, moon, n(1488, 'Hammer', 1) + i); if (p.turn === 0) { full++; assert.equal(p.full, 0); } else assert.ok(p.full > 0 && p.full <= 31); } assert.equal(full, 48);
+});
+test('a calendar with damage still opens', () => {
+  for (const raw of [{}, { months: [{ id: 'f', fest: true, len: 'x' }], week: 3, moons: [{ id: 'm', cycle: 0, m: 'gone', d: 99 }], seasons: [{ id: 's', m: 'gone', d: -4 }], now: [2, 'gone', 900] }]) { const c = Cal.ready(raw), n = Cal.number(c, c.now); assert.ok(Number.isFinite(n)); Cal.season(c, n); c.moons.forEach(m => Cal.phase(c, m, n)); assert.deepEqual(Cal.date(c, n), c.now); }
 });
