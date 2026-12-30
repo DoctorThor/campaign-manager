@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/item" android:layout_width="match_parent" android:layout_height="40dp" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp" android:background="@drawable/w_clear">
+  <ImageView android:id="@+id/bar" android:layout_width="4dp" android:layout_height="22dp" android:layout_marginEnd="8dp" android:importantForAccessibility="no" />
+  <TextView android:id="@+id/what" style="@style/WText" android:layout_width="0dp" android:layout_weight="1" android:textSize="15sp" />
+  <TextView android:id="@+id/when" style="@style/WSmall" android:layout_marginStart="8dp" />
+</LinearLayout>

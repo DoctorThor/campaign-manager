@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="widget">Your latest session, with quick recording, session notes and world notes</string>
+  <string name="calendar">Your campaign’s own calendar, a month at a time, with a button to add events</string>
   <color name="w_mut">#9DB6C0</color>
   <color name="w_ink">#E6F1F5</color>
   <color name="w_red">#FF7A66</color>
@@ -18,4 +19,5 @@
   <style name="WTitle" parent="WText"><item name="android:textSize">19sp</item><item name="android:fontFamily">sans-serif-medium</item></style>
   <style name="WClock" parent="WText"><item name="android:textSize">22sp</item><item name="android:fontFamily">sans-serif-medium</item><item name="android:fontFeatureSettings">tnum</item></style>
   <style name="WButton" parent="WText"><item name="android:layout_marginStart">6dp</item><item name="android:textSize">14sp</item><item name="android:fontFamily">sans-serif-medium</item><item name="android:textColor">#FFFFFF</item></style>
+  <style name="WEvent" parent="WText"><item name="android:layout_width">match_parent</item><item name="android:layout_marginTop">1dp</item><item name="android:paddingStart">3dp</item><item name="android:paddingEnd">1dp</item><item name="android:includeFontPadding">false</item><item name="android:textSize">10sp</item></style>
 </resources>

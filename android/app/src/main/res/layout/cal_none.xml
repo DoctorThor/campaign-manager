@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_back" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault" android:orientation="vertical" android:gravity="center" android:padding="16dp">
+  <TextView android:id="@+id/top" style="@style/WSmall" android:text="Campaign Manager" />
+  <TextView android:id="@+id/title" style="@style/WTitle" android:layout_marginTop="2dp" android:text="Open to begin" />
+  <TextView android:id="@+id/begin" style="@style/WButton" android:layout_height="48dp" android:layout_marginStart="0dp" android:layout_marginTop="12dp" android:gravity="center" android:paddingStart="18dp" android:paddingEnd="18dp" android:background="@drawable/w_blue" android:text="Open" />
+</LinearLayout>

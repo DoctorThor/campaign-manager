@@ -32,17 +32,22 @@ public class Widget extends AppWidgetProvider {
     static void tell(Context c, String json) { c.getSharedPreferences("widget", 0).edit().putString("show", json).apply(); refresh(c); }
 
     static synchronized void refresh(Context c) {
+        drawAll(c, Widget.class, Widget::views);
+    }
+    interface Look { RemoteViews at(Context c, int w, int h); }
+    /** Draws every copy of a widget on the home screen, each at its own size. */
+    static void drawAll(Context c, Class<?> which, Look look) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         if (m == null) return; // a device without widgets
-        for (int id : m.getAppWidgetIds(new ComponentName(c, Widget.class))) draw(c, m, id);
+        for (int id : m.getAppWidgetIds(new ComponentName(c, which))) draw(c, m, id, look);
     }
-    private static void draw(Context c, AppWidgetManager m, int id) {
+    private static void draw(Context c, AppWidgetManager m, int id, Look look) {
         Bundle o = m.getAppWidgetOptions(id); // the launcher gives upright as narrow and tall, sideways as wide and low
         int w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
         int sw = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH), sh = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
         if (w <= 0 || h <= 0) { w = 300; h = 170; }
         if (sw <= 0 || sh <= 0) { sw = w; sh = h; }
-        m.updateAppWidget(id, new RemoteViews(views(c, sw, sh), views(c, w, h)));
+        m.updateAppWidget(id, new RemoteViews(look.at(c, sw, sh), look.at(c, w, h)));
     }
 
     @Override public void onUpdate(Context c, AppWidgetManager m, int[] ids) { refresh(c); }
@@ -120,10 +125,10 @@ public class Widget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.stop, press(c, "rec.stop"));
         return v;
     }
-    private static void show(RemoteViews v, int id, boolean on) { v.setViewVisibility(id, on ? View.VISIBLE : View.GONE); }
+    static void show(RemoteViews v, int id, boolean on) { v.setViewVisibility(id, on ? View.VISIBLE : View.GONE); }
 
-    /** A tap that opens the app at a page, or has it start recording, a note or a search. */
-    private static PendingIntent open(Context c, String what) {
+    /** A tap that opens the app at a page, or has it start recording, a note, an event or a search. */
+    static PendingIntent open(Context c, String what) {
         Intent i = new Intent(what).setClassName(c, FROM).putExtra("go", what).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }

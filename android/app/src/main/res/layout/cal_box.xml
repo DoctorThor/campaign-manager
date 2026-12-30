@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_back" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault" android:orientation="vertical" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="6dp" android:paddingBottom="10dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical">
+    <TextView android:id="@+id/month" style="@style/WTitle" android:layout_width="0dp" android:layout_weight="1" android:layout_height="44dp" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp" android:background="@drawable/w_clear" android:text="Calendar" />
+    <LinearLayout android:id="@+id/prev" android:layout_width="40dp" android:layout_height="44dp" android:gravity="center" android:background="@drawable/w_clear" android:contentDescription="Previous month">
+      <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_left" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/next" android:layout_width="40dp" android:layout_height="44dp" android:gravity="center" android:background="@drawable/w_clear" android:contentDescription="Next month">
+      <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_right" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/plus" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginStart="4dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Add event">
+      <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_add" android:importantForAccessibility="no" />
+    </LinearLayout>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/week" android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="1dp" android:paddingBottom="2dp" />
+  <LinearLayout android:id="@+id/grid" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:background="@color/w_line" android:paddingStart="1dp" android:paddingTop="1dp" />
+  <LinearLayout android:id="@+id/foot" android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="8dp" android:gravity="center_vertical">
+    <LinearLayout android:id="@+id/about" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp" android:background="@drawable/w_clear">
+      <TextView android:id="@+id/day" style="@style/WText" android:textSize="15sp" android:fontFamily="sans-serif-medium" />
+      <TextView android:id="@+id/sub" style="@style/WSmall" />
+    </LinearLayout>
+    <TextView android:id="@+id/today" style="@style/WButton" android:layout_height="44dp" android:layout_marginStart="4dp" android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp" android:background="@drawable/w_plain" android:text="Today" />
+    <LinearLayout android:id="@+id/add" android:layout_width="wrap_content" android:layout_height="44dp" android:layout_marginStart="6dp" android:gravity="center" android:paddingStart="10dp" android:paddingEnd="12dp" android:background="@drawable/w_blue" android:contentDescription="Add event">
+      <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_add" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/add_t" style="@style/WButton" android:text="Event" />
+    </LinearLayout>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/list" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="4dp" />
+</LinearLayout>

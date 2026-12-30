@@ -25,6 +25,10 @@
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
     </receiver>
+    <receiver android:name=".CalWidget" android:exported="false" android:label="Calendar">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar" />
+    </receiver>
     <service android:name=".RecService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />
     <!-- Installs a downloaded update of this app once it has been left for a minute -->
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

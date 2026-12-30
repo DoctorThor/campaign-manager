@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A vector, since a colour filter fills in a shape that is only an outline -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="9dp" android:height="9dp" android:viewportWidth="9" android:viewportHeight="9">
+  <path android:strokeColor="#FFFFFF" android:strokeWidth="1.3" android:pathData="M4.5,0.7a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6z" />
+</vector>

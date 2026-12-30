@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
         if (BuildConfig.DEBUG && getIntent().getStringExtra("releases") != null) releases = getIntent().getStringExtra("releases");
         if (b == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) ask(getIntent()); // coming back from the recent apps is not a new tap
         Widget.refresh(this);
+        CalWidget.refresh(this);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         above = new View(this);
@@ -283,9 +284,10 @@ public class MainActivity extends Activity {
             case "ddb": return character(arg);
             case "bars": { String[] c = arg.split(" "); runOnUiThread(() -> { if (web != null) bars(Color.parseColor(c[0]), Color.parseColor(c[1])); }); return null; }
             case "widget": Widget.tell(this, arg); return null;
+            case "calWidget": CalWidget.tell(this, arg); return null;
             case "pinWidget": {
                 AppWidgetManager m = AppWidgetManager.getInstance(this);
-                if (m == null || !m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(this, Widget.class), null, null)) throw new IOException("unsupported");
+                if (m == null || !m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(this, arg.equals("calendar") ? CalWidget.class : Widget.class), null, null)) throw new IOException("unsupported");
                 return null;
             }
             case "keyboard": runOnUiThread(() -> keyboard(12)); return null;
