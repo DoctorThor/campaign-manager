@@ -19,6 +19,7 @@ import { isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
 import * as Cal from './calendar.js';
+import { turn } from './almanac.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
@@ -157,7 +158,7 @@ addEventListener('keydown', e => {
 // ---- messages and dialogs
 let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { dlg.innerHTML = ''; if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; refresh(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; refresh(); });
 function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
 async function shrink(file, max) { // keep pictures small enough to sync
   const b = await createImageBitmap(file).catch(() => null); if (!b) { toast('That file is not a picture this device can read.'); return null; }
@@ -219,6 +220,8 @@ function cutTo(id, how, words) {
 }
 // ---- the calendar: st.cal holds the day looked at, S.docs.get(st.camp).cal everything that is kept
 function calTo(at) { st.cal = { camp: st.camp, at }; draw(); }
+let backCal = false; const shareEnd = () => { if (!backCal) return dlg.close(); backCal = false; modal('Share the calendar', V.calBox()); }; // an event opened from the calendar's list leads back to it
+const sitePut = x => { const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, ...x } }); };
 const calRaw = () => structuredClone(S.docs.get(st.camp).cal), calPut = cal => S.patch(st.camp, { cal });
 function calToday(at, words) { const c = V.cal(), was = S.docs.get(st.camp).cal.now, n = Cal.number(c, at), l = Cal.between(c, live('entry').filter(d => d.type === 'event'), n, n + 1).filter(e => e.n === n && !(st.playerView && e.d.gm)).map(e => titleOf(e.d)); calPut({ ...calRaw(), now: at }); calTo(at); toast(`${words} ${Cal.dayText(c, at)}${l.length ? `. ${l.join(', ')}` : ''}`, 'Undo', () => { calPut({ ...calRaw(), now: was }); calTo(was); }); }
 function calDates(fix) { // the words of every date follow a month or an era with a new name
@@ -267,9 +270,10 @@ const A = {
   rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
   toggleGm: id => { const gm = !S.docs.get(id).gm; S.patch(id, gm ? { gm, share: false } : { gm }); },
   // the players' website
-  share(id) { flush(); modal(titleOf(S.docs.get(id)), V.shareBox(S.docs.get(id))); },
-  shareYes(id) { flush(); S.patch(id, { share: true, gm: false }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
-  unshare(id) { flush(); S.patch(id, { share: false }); dlg.close(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
+  shareEvt(id) { A.share(id); backCal = true; },
+  share(id) { flush(); backCal = false; modal(titleOf(S.docs.get(id)), V.shareBox(S.docs.get(id))); },
+  shareYes(id) { flush(); S.patch(id, { share: true, gm: false }); shareEnd(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
+  unshare(id) { flush(); S.patch(id, { share: false }); shareEnd(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
   tell(id) { flush(); modal('Share this transcript', V.tellBox(S.docs.get(id))); },
   tellYes(id) { const d = Ear.script(id); S.patch(d.id, { share: true, told: Object.fromEntries(Object.keys(d.parts).map(p => [p, 1])) }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
   untell(id) { S.patch(Ear.script(id).id, { share: false, told: {} }); dlg.close(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
@@ -426,7 +430,7 @@ const A = {
   // the calendar
   calNew(k) { calPut(Cal.start(k, sid)); st.cal = null; go('calset'); toast('Your calendar is ready. Change anything you like'); },
   calDay(x) { const [y, m, d] = x.split(' '); calTo([+y, m, +d]);  },
-  calGo(n) { const { y, m, main } = V.calSpot(), i = main.indexOf(m) + +n; calTo(i < 0 ? [y - 1, main.at(-1).id, 1] : i >= main.length ? [y + 1, main[0].id, 1] : [y, main[i].id, 1]); },
+  calGo: n => calTo(turn(V.cal(), V.calSpot(), +n)),
   calNow: () => calTo(V.cal().now), calSet: () => calToday(V.calSpot().at, 'Today is now'),
   calPass() { const c = V.cal(); calToday(Cal.date(c, Cal.number(c, c.now) + 1), 'Today is now'); },
   wxRoll(id) { // another roll of today's weather at one place
@@ -440,7 +444,11 @@ const A = {
   },
   calRm(x) { const [k, id] = x.split(' '), raw = calRaw(), was = raw[k], c = V.cal(), n = c[k].find(y => y.id === id)?.n; calPut({ ...raw, [k]: was.filter(y => y.id !== id) }); toast(`Removed ${n}`, 'Undo', () => calPut({ ...calRaw(), [k]: was })); },
   calUp(id) { const raw = calRaw(), i = raw.months.findIndex(m => m.id === id); if (i < 1) return; raw.months.splice(i - 1, 0, ...raw.months.splice(i, 1)); calPut(raw); draw(); $(`[data-act=calUp][data-x="${id}"]`)?.focus(); },
-  calDrop() { const was = S.docs.get(st.camp).cal, camp = st.camp; S.patch(camp, { cal: null }); go('calendar'); toast('Calendar removed. Your events are still in World', 'Undo', () => S.patch(camp, { cal: was })); },
+  calShare() { flush(); modal('Share the calendar', V.calBox()); },
+  calShareYes() { sitePut({ cal: true }); dlg.close(); draw(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
+  calUnshare() { sitePut({ cal: false }); dlg.close(); draw(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
+  calDrop() { const { cal: was, site } = S.docs.get(st.camp), camp = st.camp; S.patch(camp, { cal: null, ...(site?.cal && { site: { ...site, cal: false } }) }); // a new calendar is not shared until asked
+    go('calendar'); toast('Calendar removed. Your events are still in World', 'Undo', () => S.patch(camp, { cal: was, ...(site?.cal && { site: { ...S.docs.get(camp).site, cal: true } }) })); },
   // options
   async install() { st.install.prompt(); await st.install.userChoice; st.install = null; draw(); },
   async syncNow() { await Sync.run(); refresh(); }, async unsync() { await Sync.disconnect(); toast('This device no longer syncs. Everything on it is still here.'); draw(); },

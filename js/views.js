@@ -9,11 +9,13 @@ import { lexicon, mentions } from './mentions.js';
 import { clock, waits } from './lines.js';
 import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
-import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales } from './public.js';
+import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales, calShared, onCal } from './public.js';
 import { desk, phone, host } from './host.js';
 import { conf, inFolder, home as keeper, canSend, shelf, line } from './folder.js';
 import * as Far from './measure.js';
 import * as Cal from './calendar.js';
+import { away, dayId, moonIcon, sheet, spot } from './almanac.js';
+export { dayId };
 import { CLIMATES, climateOf, weather, celsius } from './weather.js';
 import { TEXTS, LISTS, order as latest, writing, carried, lastSummary } from './plan.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
@@ -167,7 +169,7 @@ export function image(m) {
 const pageImages = d => { const l = visible(live('image')).filter(m => (m.on || []).some(p => p.id === d.id)).sort(byTitle); return l.length ? `<section class="back pics"><h2>Images</h2><div class="mgrid">${l.map(m => card(m)).join('')}</div></section>` : ''; };
 export function entry(d) {
   const T = TYPES[d.type] || TYPES.note, ed = st.edit === d.id && !st.playerView, back = visible(backlinks(d));
-  const keys = [...new Set([...T[1], ...Object.keys(d.fields || {}).filter(k => d.fields[k])])];
+  const keys = st.playerView ? fieldsOf(d) : [...new Set([...T[1], ...Object.keys(d.fields || {}).filter(k => d.fields[k])])]; // fieldsOf leaves out the climate
   const side = `<aside class="side">${listTools()}<div id="plist">${pageList(d.id)}</div></aside>`;
   if (d.gm && st.playerView) return '<p class="empty">This page is hidden in player view.</p>';
   if (ed) return `<div class="two">${side}<article class="page edit">
@@ -179,12 +181,12 @@ export function entry(d) {
     <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${btn('newImages', 'Add images to this page', d.id)}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('history', 'History', d.id)}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
   return `<div class="two">${side}<article class="page">
     <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : `<div class="acts">${shareBtn(d)}${btn('history', 'History', d.id)}${btn('edit', 'Edit', d.id, 'go')}</div>`}</div>
-    ${conflicts(d)}${evtWhen(d)}${weatherAt(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
+    ${conflicts(d)}${evtWhen(d)}${st.playerView ? '' : weatherAt(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
     ${pageImages(d)}${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
 }
-// The weather today at a place, by its own climate or by that of the place it lies in
+// The weather today at a place, for the GM only, by its own climate or by that of the place it lies in
 function skyOver(d) { // { from, c }: the place whose climate counts here. A climate typed in words of its own counts for nothing
   const seen = new Set(); while (d && !seen.has(d) && d.type === 'place') { seen.add(d); const own = String(d.fields?.Climate || '').trim(); if (own) { const c = climateOf(own); return c && { from: d, c }; } const r = String(d.fields?.Region || '').trim(); d = r && find(links(r)[0] || r); } return null;
 }
@@ -194,11 +196,11 @@ function climates(d) {
 }
 const SKY = { sun: 'M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9zM12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19', part: 'M8 9.5a4 4 0 0 1 7.5-2M10 2v1.5M4.5 4.5l1 1M3 10h1.5M15.5 4.5l-.7.8M8 20a4 4 0 0 1 .3-8 5 5 0 0 1 9.5 1.3A3.4 3.4 0 0 1 17.5 20z', cloud: 'M7 18a4.5 4.5 0 0 1 .4-9 5.8 5.8 0 0 1 11 1.600A3.8 3.8 0 0 1 18 18z', rain: 'M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.5A3.3 3.3 0 0 1 17.5 14zM8 17l-1 4M12.5 17l-1 4M17 17l-1 4', snow: 'M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.5A3.3 3.3 0 0 1 17.5 14zM7 18h.01M12 17.5h.01M17 18h.01M9.5 21h.01M14.5 21h.01', storm: 'M7 14a4 4 0 0 1 .4-8 5.5 5.5 0 0 1 10.5 1.5A3.3 3.3 0 0 1 17.5 14M13 11l-3 5h4l-3 5.5', fog: 'M4 8h13M7 12h14M3 16h12M9 20h10', wind: 'M3 9h11a2.7 2.7 0 1 0-2.7-2.7M3 13h15a2.7 2.7 0 1 1-2.7 2.7M3 17h7a2.2 2.2 0 1 1-2.2 2.2', cave: 'M3 20c0-9 3-15 9-15s9 6 9 15zM9 20c0-4 1-7 3-7s3 3 3 7' };
 function weatherAt(d) {
-  const o = d.type === 'place' && skyOver(d); if (!o) return ''; const c = cal(), gm = !st.playerView;
-  if (!c) return gm ? '<section class="wx"><p>Weather needs a calendar, with seasons and a current day. <a href="#calendar">Set up a calendar</a></p></section>' : '';
+  const o = d.type === 'place' && skyOver(d); if (!o) return ''; const c = cal();
+  if (!c) return '<section class="wx"><p>Weather needs a calendar, with seasons and a current day. <a href="#calendar">Set up a calendar</a></p></section>';
   const n = Cal.number(c, c.now), w = weather(c, o.c, o.from.id, n, o.from.wx?.[c.now.join(' ')]), q = Cal.season(c, n), deg = f => `${f}°F <small>${celsius(f)}°C</small>`.replace(/-/g, '−');
-  return `<section class="wx" aria-label="Weather today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SKY[w.icon]}"/></svg><div class="wxt"><p class="mut">${gm ? `<a href="#calendar">${esc(Cal.text(c, c.now))}</a>` : esc(Cal.text(c, c.now))}${q ? `, ${esc(q.s.n)}` : ''}</p><h2>${w.n}</h2><p>${[w.wind, o.c.n + ' climate'].filter(Boolean).join('. ')}${o.from.id !== d.id && visible([o.from]).length ? `, as in <a href="#d-${o.from.id}">${esc(titleOf(o.from))}</a>` : ''}</p></div>
-  <dl><div><dt>High</dt><dd>${deg(w.hi)}</dd></div><div><dt>Low</dt><dd>${deg(w.lo)}</dd></div></dl>${gm ? btn('wxRoll', 'Roll again', o.from.id) : ''}
+  return `<section class="wx" aria-label="Weather today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SKY[w.icon]}"/></svg><div class="wxt"><p class="mut"><a href="#calendar">${esc(Cal.text(c, c.now))}</a>${q ? `, ${esc(q.s.n)}` : ''}</p><h2>${w.n}</h2><p>${[w.wind, o.c.n + ' climate'].filter(Boolean).join('. ')}${o.from.id !== d.id ? `, as in <a href="#d-${o.from.id}">${esc(titleOf(o.from))}</a>` : ''}</p></div>
+  <dl><div><dt>High</dt><dd>${deg(w.hi)}</dd></div><div><dt>Low</dt><dd>${deg(w.lo)}</dd></div></dl>${btn('wxRoll', 'Roll again', o.from.id)}
   ${w.notes.length ? `<ul>${w.notes.map(([t, x]) => `<li><b>${t}.</b> ${x}</li>`).join('')}</ul>` : ''}</section>`;
 }
 // From this page's pin to every other place pinned on the same map, for maps with a scale
@@ -259,9 +261,22 @@ export function shareBox(d) { // exactly what players would get, before they get
   ${f.length ? `<fieldset><legend>Details players can see</legend>${f.map(k => `<label class="chk"><input type="checkbox" id="sh-${esc(k.replace(/\W/g, '_'))}" data-show="${d.id}" data-k="${esc(k)}"${shows(d, k) ? ' checked' : ''}> ${esc(k)}</label>`).join('')}</fieldset>` : ''}
   ${d.img ? inp(d, 'alt', 'Describe the picture, for players who cannot see it', { ph: d.kind === 'map' ? 'A harbour town on the north shore' : 'A tall figure in a grey coat' }) : ''}
   <h3>What players will see</h3><div class="seen"><h2>${esc(titleOf(d))}</h2>${picture(d.img, 'pic', titleOf(d))}${p?.fields.length ? `<dl>${p.fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}${p ? `<div class="md">${p.body || '<p class="mut">No text.</p>'}</div>` : `<p>${pins.length ? 'Pins: ' + pins.map(x => esc(titleOf(x))).join(', ') + '.' : 'No pins. A pin appears once the page it opens is shared.'} Anything drawn on the picture itself will show.${Far.ok(d.scale) ? ` Players can measure on it: the whole map is ${esc(Far.say(d.scale[0], d.scale[1]))} across.` : ''}</p>`}${far.length ? `<p>Distances to other shared places on ${far.map(([m]) => esc(titleOf(m))).join(' and ')}.</p>` : ''}</div>
+  ${d.type === 'place' && skyOver(d) ? '<p class="mut">The climate and weather of this place are never shared.</p>' : ''}${calNote(d)}
   ${n.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these here:</p><ul>${quote(n)}</ul></div>` : ''}
   ${bad ? '<div class="conf"><p><b>This page cannot be shared yet.</b> It has a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p></div>' : ''}
   <div class="acts">${on ? btn('unshare', 'Stop sharing', d.id, 'bad') + btn('close', 'Done', '', 'go') : bad ? '' : btn('shareYes', 'Share this page', d.id, 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
+}
+function calNote(d) { // where an event stands on the shared calendar
+  const c = cal(d.camp), camp = S.docs.get(d.camp); if (d.type !== 'event' || d.kind !== 'entry' || !c) return ''; const e = onCal(c, d), p = e && Cal.place(c, e);
+  return `<p class="mut">${!p ? Cal.place(c, d) ? 'Players cannot tell its day from the details chosen above, so it will not be on their calendar.' : 'It has no day on the calendar.' : `On the players’ calendar at ${esc(p.y === null ? Cal.dayText(c, [0, p.m, p.d]) + ', every year' : Cal.text(c, [p.y, p.m, p.d]))}${calShared(camp) ? '' : ', once you share the calendar too'}.`}</p>`;
+}
+export function calBox() { // the calendar itself, and which events go with it
+  const camp = S.docs.get(st.camp), c = cal(), on = calShared(camp), q = Cal.season(c, Cal.number(c, c.now)), names = l => esc(l.map(x => x.n).join(', ')), fests = c.months.filter(m => m.fest), row = (t, x) => x ? `<div><dt>${t}</dt><dd>${x}</dd></div>` : '';
+  const l = live('entry').filter(d => d.type === 'event').map(d => [d, isShared(d), Cal.place(c, d)]).sort((a, b) => b[1] - a[1] || byTitle(a[0], b[0])), n = l.filter(x => x[1]).length;
+  return `<div class="share"><p>Players get a calendar page on the website and can look through every month. Weather, climates and session dates stay with you.</p>
+  <h3>What players will see</h3><div class="seen"><dl>${row('Today', esc(Cal.text(c, c.now)) + (q ? `, ${esc(q.s.n)}` : ''))}${row('Months', names(c.months.filter(m => !m.fest)))}${row('Festivals', names(fests))}${row('Weekdays', names(c.week))}${row('Seasons', names(c.seasons))}${row('Moons, with their phases', names(c.moons))}</dl></div>
+  <h3>Events <small class="mut">${n} of ${l.length} shared</small></h3><p>Each event is shared on its own. The others are not on the players’ calendar.</p>${l.length ? `<ul class="evs calevs">${l.map(([d, s, p]) => `<li><a href="#d-${d.id}">${esc(titleOf(d))}</a>${btn('shareEvt', s ? 'Shared' : 'Share', d.id, s ? 'on' : '')}<small>${esc(p ? p.y === null || p.rep ? `${Cal.dayText(c, [0, p.m, p.d])}, every year` : Cal.text(c, [p.y, p.m, p.d]) : 'No day on the calendar')}${s && p && !onCal(c, d) ? '. Its date is hidden from players, so it is not on their calendar' : ''}</small></li>`).join('')}</ul>` : ''}
+  <div class="acts">${on ? btn('calUnshare', 'Stop sharing', '', 'bad') + btn('close', 'Done', '', 'go') : btn('calShareYes', 'Share the calendar', '', 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes, such as a new day, reach the website the next time you publish.</p></div>`;
 }
 export function tellBox(s) { // the same for a transcript
   const d = script(s.id), on = d.share === true, more = waits(d), t = tale(d, s, !on || more), n = t.rows.length, off = lines(s.id).filter(l => l[5]).length, count = (k, w) => `${k.toLocaleString()} ${w}${k === 1 ? '' : 's'}`;
@@ -274,19 +289,20 @@ const pub = { busy: '', err: '' }; export { pub };
 export function players() {
   const c = S.docs.get(st.camp), s = c.site || {}, own = [...S.docs.values()].filter(d => d.camp === c.id), l = shared(c.id), talk = tales(own), told = new Set(own.filter(d => d.kind === 'script' && d.share === true && !d.deleted).flatMap(d => [d.id, d.sess])), top = `<div class="head"><h1>World</h1></div>${views('players')}`, wait = s.repo && s.at && [...S.docs.values()].some(d => (d === c || (d.camp === c.id && (isShared(d) || told.has(d.id) || d.share === false || d.deleted))) && d.updated > s.at + 5000);
   const list = `<section><h2>Shared pages <small class="mut">${l.length}</small></h2>${l.length ? `<ul class="pl">${l.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))} <small class="mut">${d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || 'Note'}</small></a></li>`).join('')}</ul>` : '<p>None yet. Open a page or a map and choose <b>Share with players</b>. You see what they will see before anything is shared.</p>'}</section>${talk.length ? `<section><h2>Shared transcripts <small class="mut">${talk.length}</small></h2><ul class="pl">${talk.map(t => `<li><a href="#d-${t.sess}">${esc(t.title)} <small class="mut">${esc(t.when)}</small></a></li>`).join('')}</ul></section>` : ''}`;
-  if (!s.repo) return `${top}<div class="opts"><section><h2>Set up the website</h2><p>Players open it in any browser. It holds only the pages you share, and anyone who has the link can read it.</p>${config() ? `<ol><li><a href="https://github.com/new?visibility=public&description=Player+encyclopedia" target="_blank" rel="noopener">Make a new GitHub repository</a>. Set it to <b>Public</b> and leave it empty. Its name becomes part of the website’s address.</li><li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Open your Campaign Manager token</a>, choose Edit, and add the new repository under <b>Repository access</b>. The token itself stays the same.</li><li>Write its name here.</li></ol><form data-form="site" class="inline"><input id="wrepo" name="repo" required value="" placeholder="${esc(config().repo.split('/')[0])}/our-campaign" aria-label="Website repository" autocapitalize="none" autocomplete="off"><button class="go">Connect</button></form><p class="err" id="werr" role="alert"></p>` : '<p>It uses the same GitHub connection as sync, so <a href="#options">connect sync first</a>.</p>'}</section>${list}</div>`;
+  const year = cal() ? `<section><h2>Calendar</h2><p>${calShared(c) ? 'Shared, with the events you have shared.' : 'Not shared.'}</p>${btn('calShare', calShared(c) ? 'Shared with players' : 'Share with players', '', calShared(c) ? 'on' : '')}</section>` : '';
+  if (!s.repo) return `${top}<div class="opts"><section><h2>Set up the website</h2><p>Players open it in any browser. It holds only the pages you share, and anyone who has the link can read it.</p>${config() ? `<ol><li><a href="https://github.com/new?visibility=public&description=Player+encyclopedia" target="_blank" rel="noopener">Make a new GitHub repository</a>. Set it to <b>Public</b> and leave it empty. Its name becomes part of the website’s address.</li><li><a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener">Open your Campaign Manager token</a>, choose Edit, and add the new repository under <b>Repository access</b>. The token itself stays the same.</li><li>Write its name here.</li></ol><form data-form="site" class="inline"><input id="wrepo" name="repo" required value="" placeholder="${esc(config().repo.split('/')[0])}/our-campaign" aria-label="Website repository" autocapitalize="none" autocomplete="off"><button class="go">Connect</button></form><p class="err" id="werr" role="alert"></p>` : '<p>It uses the same GitHub connection as sync, so <a href="#options">connect sync first</a>.</p>'}</section>${list}${year}</div>`;
   const u = address(s.repo);
   return `${top}<div class="opts"><section><h2>Your players’ link</h2><p><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a></p><p>${s.at ? `Last published ${new Date(s.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.${wait ? ' Shared pages have changed since then.' : ''}` : 'Nothing has been published yet.'} Anyone who has the link can read it.</p>
-  <div class="acts"><button class="go" data-act="pubCheck"${pub.busy ? ' disabled' : ''}>${esc(pub.busy || 'Check and publish')}</button>${btn('copySite', 'Copy the link', u)}</div>${pub.err ? `<p class="err" role="alert">${esc(pub.err)}</p>` : ''}</section>${list}
+  <div class="acts"><button class="go" data-act="pubCheck"${pub.busy ? ' disabled' : ''}>${esc(pub.busy || 'Check and publish')}</button>${btn('copySite', 'Copy the link', u)}</div>${pub.err ? `<p class="err" role="alert">${esc(pub.err)}</p>` : ''}</section>${list}${year}
   <section><h2>Front page</h2>${inp(c, 'site.title', 'Title', { ph: c.name })}<div style="height:12px"></div>${inp(c, 'site.intro', 'Welcome text', { area: 4, ph: 'What players read first' })}</section>
   <section><h2>Repository</h2><p>${esc(s.repo)}</p>${btn('siteOff', 'Use a different repository')}<p class="mut" style="margin-top:8px">The website that is there now stays up until you delete that repository on GitHub.</p></section></div>`;
 }
 const inPlan = d => titleOf(d) + (d.kind === 'script' ? ', transcript' : '');
 export function plan(p) { // the last look before anything is sent
   const names = l => `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, part = (h, l) => l.length ? `<h3>${h} <small class="mut">${l.length}</small></h3>${names(l)}` : '';
-  const { added, changed, gone, b, notes, missing, at } = p;
+  const { b, notes, missing, at } = p, of = k => p.cal === k ? ['The calendar'] : [], added = [...of('added'), ...p.added.map(inPlan)], changed = [...of('changed'), ...p.changed.map(inPlan)], gone = [...of('gone'), ...p.gone];
   if (b.stop.length) return `<div class="conf"><p><b>Nothing can be published yet.</b> These pages have a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p>${names(b.stop.map(titleOf))}</div>`;
-  return `<div class="share">${part('New for players', added.map(inPlan))}${part('Updated', changed.map(inPlan))}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
+  return `<div class="share">${part('New for players', added)}${part('Updated', changed)}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
   ${gone.length ? '<p class="mut">Pages taken out leave the website, but someone may already have read or saved them.</p>' : ''}
   ${notes.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these:</p>${notes.map(([d, n]) => `<p><b>On <a href="#d-${d.id}">${esc(titleOf(d))}</a></b></p><ul>${quote(n)}</ul>`).join('')}</div>` : ''}
   ${missing.length ? `<div class="conf"><p><b>Pictures not on this device.</b> They will be left out for now:</p>${names(missing.map(titleOf))}</div>` : ''}
@@ -298,28 +314,21 @@ export function plan(p) { // the last look before anything is sent
 export const cal = (camp = st.camp) => Cal.ready(S.docs.get(camp)?.cal);
 const happenings = () => visible(live('entry')).filter(d => d.type === 'event');
 export function calSpot() { // the month on screen and the day chosen in it
-  const c = cal(); if (!c) return null; let v = st.cal; if (v?.camp !== st.camp) v = st.cal = { camp: st.camp, at: c.now }; v.at = Cal.fit(c, v.at);
-  const main = c.months.filter(m => !m.fest); let i = c.months.indexOf(c.by.get(v.at[1])); while (i >= 0 && c.months[i].fest) i--; return { at: v.at, y: v.at[0], m: i < 0 ? main[0] : c.months[i], main };
+  const c = cal(); if (!c) return null; let v = st.cal; if (v?.camp !== st.camp) v = st.cal = { camp: st.camp, at: c.now }; v.at = Cal.fit(c, v.at); return spot(c, v.at);
 }
-export const dayId = at => 'day-' + at.join('_');
-function moonIcon(x, p) { // lit on the right while it grows, as seen from the north
-  const a = p.turn === null ? p.age : p.turn / 4, grow = a > .5, big = p.lit > .5, rx = +(9 * Math.abs(Math.cos(2 * Math.PI * a))).toFixed(2), lit = p.turn === 2 ? '' : p.turn === 0 ? '<circle cx="12" cy="12" r="9" class="lit"/>' : `<path class="lit" d="M12 3A9 9 0 0 ${grow ? 1 : 0} 12 21A${rx} 9 0 0 ${grow === big ? 1 : 0} 12 3Z"/>`;
-  return `<svg class="moon t-${x.tone}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/>${lit}<circle cx="12" cy="12" r="9" class="rim"/></svg>`;
-}
-const some = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`, away = n => !n ? 'Today' : n === 1 ? 'Tomorrow' : n === -1 ? 'Yesterday' : n > 0 ? `In ${some(n, 'day')}` : `${some(-n, 'day')} ago`;
+const some = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
 const played = c => { const m = new Map(); for (const s of sessions()) { const r = Cal.read(c, s.day), n = r && r.y !== null ? Cal.number(c, [r.y, r.m, r.d]) : null; if (n !== null) m.set(n, [...(m.get(n) || []), s]); } return m; };
 export function calendar() {
-  const c = cal(); if (!c) return calStart(); const { at, y, m, main } = calSpot(), i = c.months.indexOf(m), after = [], ahead = [];
-  for (let k = i + 1; k < c.months.length && c.months[k].fest; k++) after.push(c.months[k]); if (m === main[0]) for (let k = 0; k < i; k++) ahead.push(c.months[k]); // festivals before the first month and after this one
-  const shown = [...ahead, m, ...after].filter(x => Cal.days(x, y)), a = Cal.number(c, [y, shown[0].id, 1]), z = Cal.number(c, [y, shown.at(-1).id, Cal.days(shown.at(-1), y)]) + 1, ev = Cal.between(c, happenings(), a, z), plays = played(c), today = Cal.number(c, c.now), sel = Cal.number(c, at), gm = !st.playerView;
+  const c = cal(); if (!c) return calStart(); const { at, y, m, main } = calSpot(), { ahead, after, a, z, W, pad, over } = sheet(c, calSpot());
+  const ev = Cal.between(c, happenings(), a, z), plays = played(c), today = Cal.number(c, c.now), sel = Cal.number(c, at), gm = !st.playerView;
   const cell = (x, d) => {
     const w = [y, x.id, d], n = Cal.number(c, w), l = ev.filter(e => n >= e.n && n < e.n + e.len), s = plays.get(n) || [], q = Cal.season(c, n), moons = c.moons.map(o => [o, Cal.phase(c, o, n)]).filter(([, p]) => p.turn === 0 || p.turn === 2), all = [...l.map(e => [titleOf(e.d), e.n < n ? 'on' : '']), ...s.map(e => [titleOf(e), 'play'])];
     const say = [Cal.dayText(c, w), n === today && 'today', q?.from === n && `${q.s.n} begins`, ...moons.map(([o, p]) => `${o.n} ${p.n.toLowerCase()}`), ...all.map(e => e[0])].filter(Boolean).join(', ');
     return `<button id="${dayId(w)}" class="day${x.fest ? ' fest' : ''}${n === today ? ' now' : ''}${n === sel ? ' sel' : ''}${q ? ` t-${q.s.tone}` : ''}" data-act="calDay" data-x="${w.join(' ')}" aria-label="${esc(say)}" aria-pressed="${n === sel}"><span class="dn"><b>${x.fest ? esc(Cal.dayText(c, w)) : d}</b>${moons.map(([o, p]) => moonIcon(o, p)).join('')}</span>${q?.from === n ? `<small class="sn">${esc(q.s.n)}</small>` : ''}${all.slice(0, all.length > 3 ? 2 : 3).map(([t, k]) => `<span class="ev ${k}">${esc(t)}</span>`).join('')}${all.length > 3 ? `<small class="mo">${all.length - 2} more</small>` : ''}</button>`;
   };
-  const row = f => Array.from({ length: Cal.days(f, y) }, (_, k) => cell(f, k + 1)).join(''), fests = l => l.some(f => Cal.days(f, y)) ? `<div class="fests">${l.map(row).join('')}</div>` : '', W = c.week.length, pad = Cal.weekday(c, [y, m.id, 1]), over = (pad + Cal.days(m, y)) % W;
+  const row = f => Array.from({ length: Cal.days(f, y) }, (_, k) => cell(f, k + 1)).join(''), fests = l => l.some(f => Cal.days(f, y)) ? `<div class="fests">${l.map(row).join('')}</div>` : '';
   const loose = happenings().filter(d => !Cal.place(c, d)).sort((p, q) => (Cal.yearOf(q.fields?.Year) === y) - (Cal.yearOf(p.fields?.Year) === y) || byTitle(p, q)), all = st.open.loose, next = Cal.between(c, happenings(), today, today + Cal.yearDays(c, c.now[0]) + 1).filter(e => e.n >= today).slice(0, 6);
-  return `<div class="head"><h1>${esc(m.n)} <span class="yr">${esc(Cal.yearText(c, y))}</span></h1><div class="acts">${gm ? '<a class="btn" href="#calset">Settings</a>' : ''}${btn('calNow', 'Today')}${gm ? btn('calEvt', 'New event', '', 'go') : ''}</div></div>
+  return `<div class="head"><h1>${esc(m.n)} <span class="yr">${esc(Cal.yearText(c, y))}</span></h1><div class="acts">${gm ? '<a class="btn" href="#calset">Settings</a>' + btn('calShare', calShared(S.docs.get(st.camp)) ? 'Shared with players' : 'Share with players', '', calShared(S.docs.get(st.camp)) ? 'on' : '') : ''}${btn('calNow', 'Today')}${gm ? btn('calEvt', 'New event', '', 'go') : ''}</div></div>
   <div class="calbar"><button class="ic" data-act="calGo" data-x="-1" aria-label="Previous month">${icon('back')}</button><button class="ic" data-act="calGo" data-x="1" aria-label="Next month">${icon('fwd')}</button><select id="calm" data-live="calm" aria-label="Month">${main.map(x => `<option value="${x.id}"${x === m ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select><input id="caly" data-live="caly" type="number" inputmode="numeric" aria-label="Year" value="${y}"></div>
   <div class="calv"><div><div class="calbox">${fests(ahead)}<div class="cal" style="--w:${W}">${c.week.map(w => `<span class="wd" title="${esc(w.n)}">${esc(w.n)}</span>`).join('')}${pad ? `<i style="grid-column:span ${pad}"></i>` : ''}${row(m)}${over ? `<i style="grid-column:span ${W - over}"></i>` : ''}</div>${fests(after)}</div></div>
   <aside class="calside"><section aria-live="polite"><h2>${esc(Cal.text(c, at))}</h2>${dayInfo(c, at, sel, today, ev, plays)}
@@ -330,7 +339,7 @@ export function calendar() {
 function dayInfo(c, at, n, today, ev, plays) {
   const w = Cal.weekday(c, at), q = Cal.season(c, n), l = ev.filter(e => n >= e.n && n < e.n + e.len), s = plays.get(n) || [];
   return `<p class="mut">${esc([w !== null && !/^\d/.test(c.week[w].n) && c.week[w].n, away(n - today)].filter(Boolean).join('. '))}</p>
-  ${l.length + s.length ? `<ul class="evs">${l.map(e => `<li><a href="#d-${e.d.id}">${esc(titleOf(e.d))}</a>${e.d.gm ? ' <em>GM</em>' : ''}<small>${e.len > 1 ? `Day ${n - e.n + 1} of ${e.len}` : Cal.yearly(e.d) ? 'Every year' : ''}</small></li>`).join('')}${s.map(x => `<li><a href="#d-${x.id}">${esc(titleOf(x))}</a><small>Played ${dateText(x.date)}</small></li>`).join('')}</ul>` : ''}
+  ${l.length + s.length ? `<ul class="evs">${l.map(e => `<li><a href="#d-${e.d.id}">${esc(titleOf(e.d))}</a>${e.d.gm ? ' <em>GM</em>' : ''}${st.playerView ? '' : btn('share', isShared(e.d) ? 'Shared' : 'Share', e.d.id, 'lk')}<small>${e.len > 1 ? `Day ${n - e.n + 1} of ${e.len}` : Cal.yearly(e.d) ? 'Every year' : ''}</small></li>`).join('')}${s.map(x => `<li><a href="#d-${x.id}">${esc(titleOf(x))}</a><small>Played ${dateText(x.date)}</small></li>`).join('')}</ul>` : ''}
   ${q ? `<p class="sky"><i class="sw t-${q.s.tone}"></i><span><b>${esc(q.s.n)}</b><small>Day ${n - q.from + 1}${q.to === null ? '' : `, ${some(q.to - n, 'day')} left`}</small></span></p>` : ''}
   ${c.moons.map(x => { const p = Cal.phase(c, x, n); return `<p class="sky">${moonIcon(x, p)}<span><b>${esc(x.n)}</b><small>${p.n}${p.full ? `, full in ${some(p.full, 'day')}` : ''}</small></span></p>`; }).join('')}`;
 }
