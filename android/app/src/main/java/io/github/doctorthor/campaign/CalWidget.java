@@ -141,9 +141,10 @@ public class CalWidget extends AppWidgetProvider {
         float tall = room / rows.size() - 1;
 
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.cal_box);
-        SpannableString name = new SpannableString(m.name + " " + m.year);
+        SpannableString name = new SpannableString(w < NARROW ? m.name : m.name + " " + m.year);
         name.setSpan(new ForegroundColorSpan(c.getColor(R.color.w_mut)), m.name.length(), name.length(), 0);
         v.setTextViewText(R.id.month, name);
+        v.setTextViewTextSize(R.id.month, android.util.TypedValue.COMPLEX_UNIT_SP, w < NARROW ? 16 : 19);
         v.setOnClickPendingIntent(R.id.month, open(c, "cal " + sel));
         v.setOnClickPendingIntent(R.id.prev, at == 0 ? open(c, "cal " + (m.a - 1)) : day(c, start(all.get(at - 1), today))); // past what is kept here, the app takes over
         v.setOnClickPendingIntent(R.id.next, at == all.size() - 1 ? open(c, "cal " + m.z) : day(c, start(all.get(at + 1), today)));
@@ -207,7 +208,8 @@ public class CalWidget extends AppWidgetProvider {
         v.setInt(R.id.cell, "setBackgroundResource", d == sel ? R.drawable.w_day_sel : R.drawable.w_day);
         v.setInt(R.id.tone, "setBackgroundColor", color(m.tone.charAt((int) (d - m.a))));
         v.setTextViewText(R.id.num, m.fest(d) ? m.label(d) : String.valueOf(d - m.one() + 1));
-        v.setInt(R.id.num, "setBackgroundResource", d == today ? R.drawable.w_today : 0);
+        boolean tight = tall < 18 * font + 10; // no room under the number, so the number itself says that something happens
+        v.setInt(R.id.num, "setBackgroundResource", d == today ? R.drawable.w_today : tight && !l.isEmpty() ? l.get(0).look(d) : 0);
 
         int moons = 0, most = wide < 28 ? 0 : wide < 42 ? 1 : 2;
         for (int i = 0; i < m.moon.length() && moons < most; i++) {
@@ -230,7 +232,7 @@ public class CalWidget extends AppWidgetProvider {
             v.setTextViewText(chip[i], more ? "+" + (l.size() - i) : l.get(i).title);
             v.setInt(chip[i], "setBackgroundResource", more ? 0 : l.get(i).look(d));
         }
-        show(v, R.id.pills, fit < 1 && !l.isEmpty());
+        show(v, R.id.pills, fit < 1 && !tight && !l.isEmpty());
         if (fit < 1) for (int i = 0; i < 3; i++) {
             show(v, pill[i], i < l.size());
             if (i < l.size()) v.setInt(pill[i], "setBackgroundResource", l.get(i).look(d));

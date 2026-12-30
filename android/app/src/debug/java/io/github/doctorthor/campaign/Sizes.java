@@ -8,7 +8,7 @@ import android.widget.FrameLayout;
 public class Sizes extends Activity {
     static final int[][] ALL = {{8, 50, 390, 60}, {8, 118, 250, 60}, {8, 186, 150, 60}, {8, 254, 390, 220}, {8, 482, 390, 135}, {8, 625, 170, 170}, {186, 625, 200, 210}}; // left, top, width and height in dp
 
-    static final int[][] CALENDAR = {{6, 40, 400, 400}, {6, 446, 230, 210}, {242, 446, 164, 210}, {6, 662, 400, 230}};
+    static final int[][] CALENDAR = {{6, 40, 400, 400}, {6, 446, 220, 230}, {232, 446, 174, 230}, {6, 682, 400, 230}};
 
     @Override protected void onResume() {
         super.onResume();
