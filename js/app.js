@@ -15,6 +15,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
+import { isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
@@ -167,6 +168,8 @@ const fileName = s => (s || 'Untitled').replace(/[\\/:*?"<>|#^[\]]/g, ' ').repla
 
 // ---- helpers
 function pick(id) { if (!id) return; st.camp = id; V.dirtyIndex(); S.setKV('camp', id); }
+const taken = d => `${titleOf(d)} is already the name of something else (${V.kindName(d).toLowerCase()}). Choose another name.`;
+const firstWords = s => { const l = s.split('\n')[0].replace(/[[\]#*>|]/g, '').trim(), c = l.slice(0, 50); return (l.length > 50 ? c.replace(/\s+\S*$/, '') + '…' : c) || 'Note'; };
 const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
 function newEntry(type, title = '') { const d = make('entry', { type, title, fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
@@ -336,8 +339,14 @@ const A = {
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = V.sessions().find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
   note() { // a quick one, from the widget
-    if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = current();
-    modal('Add a note', `<form data-form="note" data-x="${s?.id || ''}" class="note"><textarea id="qn" name="n" rows="5" required placeholder="What do you want to remember?" aria-label="Note"></textarea><p class="mut">${s ? `Goes into the live notes of ${s.num ? s.num + '. ' : ''}${esc(titleOf(s))}` : 'Starts your first session and goes into its live notes'}</p><button class="go">Save note</button></form>`); $('#qn').focus();
+    if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = current(), was = $('#wn') && $('#qn')?.value;
+    modal('Add a session note', `<form data-form="note" data-x="${s?.id || ''}" class="note"><textarea id="qn" name="n" rows="5" required placeholder="What do you want to remember?" aria-label="Note"></textarea><p class="mut">${s ? `Goes into the live notes of ${s.num ? s.num + '. ' : ''}${esc(titleOf(s))}` : 'Starts your first session and goes into its live notes'}</p><div class="acts"><button class="go">Save note</button><button type="button" data-act="worldNote">World note instead</button></div></form>`); $('#qn').value = was || ''; $('#qn').focus();
+  },
+  worldNote() { // a new page, or more for one there is
+    if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const was = $('#qn')?.value;
+    modal('Add a world note', `<form data-form="worldNote" class="note"><input id="wn" name="t" list="wnl" maxlength="120" placeholder="Page name, new or existing" aria-label="Page name" autocomplete="off"><datalist id="wnl">${live('entry').filter(d => d.title?.trim()).map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><textarea id="qn" name="n" rows="5" required placeholder="What do you want to remember?" aria-label="Note"></textarea><label class="fld" id="wk"><span>Kind of page</span><select name="k">${Object.entries(TYPES).reverse().map(([k, [t]]) => `<option value="${k}">${t}</option>`).join('')}</select></label><p class="mut" id="wh"></p><div class="acts"><button class="go">Save note</button><button type="button" data-act="note">Session note instead</button></div></form>`);
+    const show = () => { const t = $('#wn').value.trim(), d = t && V.find(t); $('#wk').hidden = !!d; $('#wh').textContent = !d ? t ? 'Makes a new page' : 'Makes a new page, named after the first words if you leave the name empty' : d.kind !== 'entry' ? taken(d) : `Goes at the end of ${titleOf(d)}${isShared(d) ? ', which is shared: players will see it when you next publish' : ''}`; };
+    $('#wn').oninput = show; show(); $('#qn').value = was || ''; $('#wn').focus();
   },
   mark() { if (!rec.on) return toast('Moments can be marked while a session is recording.'); const id = rec.sess, m = { id: sid(), t: Math.round(Rec.now()), n: '' }; S.patch(id, { marks: [...(S.docs.get(id).marks || []), m] }); modal(`Marked at ${V.clock(m.t)}`, `<form data-form="mark" data-x="${id} ${m.id}"><input id="mkn" name="n" placeholder="What happened? You can fill this in later" aria-label="What happened" autocomplete="off"><button class="go">Save</button></form>`); $('#mkn').focus(); },
   rmMark(x) { const [s, m] = x.split(' '), old = S.docs.get(s).marks; S.patch(s, { marks: old.filter(y => y.id !== m) }); toast('Removed', 'Undo', () => S.patch(s, { marks: old })); },
@@ -423,6 +432,11 @@ const FORM = {
   note(f, x) {
     const t = f.n.value.trim(); if (!t) return; if (!S.docs.get(x) || S.docs.get(x).deleted) { A.newSess(); x = st.edit; }
     S.patch(x, { notes: [S.docs.get(x).notes?.trimEnd(), t].filter(Boolean).join('\n\n') }); toTab(x, 'during'); dlg.close(); toast('Note saved', 'Open', () => go('d-' + x)); Sync.schedule(1000);
+  },
+  worldNote(f) {
+    const n = f.n.value.trim(); if (!n) return; const t = f.t.value.trim() || firstWords(n); let d = V.find(t); if (d && d.kind !== 'entry') { f.t.value = t; f.t.oninput(); return f.t.focus(); }
+    if (d) S.patch(d.id, { body: [d.body?.trimEnd(), n].filter(Boolean).join('\n\n') }); else d = make('entry', { type: f.k.value, title: t, fields: f.k.value === 'quest' ? { Status: 'Active' } : {}, body: n, tags: [] });
+    dlg.close(); toast(`Saved in ${t}`, 'Open', () => go('d-' + d.id)); Sync.schedule(1000);
   },
   mark(f, x) { const [s, m] = x.split(' '); S.patch(s, { marks: S.docs.get(s).marks.map(y => y.id === m ? { ...y, n: f.n.value } : y) }); dlg.close(); },
   fixName(f, id) { const a = f.a.value.trim(), b = f.b.value.trim(); if (!a || !b || a === b) return; const n = correct(id, a, b); dlg.close(); toast(n ? `Corrected in ${n} line${n > 1 ? 's' : ''}` : `“${a}” is not in this transcript. Later ones will be corrected`); },
@@ -603,7 +617,7 @@ let widgetSoon, widgetWas = ''; function widget() {
 }
 function asked() { // a tap on the widget
   const k = phone.asked(); if (!k) return; flush(); if (dlg.open) dlg.close();
-  if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note'].includes(k)) { A[k](); return phone.keyboard(); } go(k);
+  if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); } go(k);
 }
 async function lookForUpdate(asked) { // Android asks before installing, so this only leads to the download
   try {

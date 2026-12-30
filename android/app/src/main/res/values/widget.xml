@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="widget">Your latest session, with quick recording and notes</string>
+  <string name="widget">Your latest session, with quick recording, session notes and world notes</string>
   <color name="w_mut">#9DB6C0</color>
   <color name="w_ink">#E6F1F5</color>
   <color name="w_red">#FF7A66</color>

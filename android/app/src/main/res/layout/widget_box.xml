@@ -20,6 +20,10 @@
       <ImageView android:id="@+id/note_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_note" android:importantForAccessibility="no" />
       <TextView android:id="@+id/note_t" style="@style/WButton" android:text="Note" />
     </LinearLayout>
+    <LinearLayout android:id="@+id/world" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="World note">
+      <ImageView android:id="@+id/world_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_world" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/world_t" style="@style/WButton" android:text="World note" />
+    </LinearLayout>
     <LinearLayout android:id="@+id/pause" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Pause" android:visibility="gone">
       <ImageView android:id="@+id/pause_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_pause" android:importantForAccessibility="no" />
       <TextView android:id="@+id/pause_t" style="@style/WButton" android:text="Pause" android:visibility="gone" />

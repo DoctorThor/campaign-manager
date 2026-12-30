@@ -21,12 +21,12 @@ import java.time.format.DateTimeParseException;
 import java.util.Locale;
 
 /**
- * The home screen widget: the latest session with buttons to record and to add a note, and the recorder's own buttons while it runs.
+ * The home screen widget: the latest session with buttons to record, to add to its notes and to add to the world, and the recorder's own buttons while it runs.
  * The screens say what to show whenever it changes (js/app.js), since only they can read the campaign.
  */
 public class Widget extends AppWidgetProvider {
     static final String FROM = "io.github.doctorthor.campaign.FromWidget"; // MainActivity under a name other apps cannot open
-    static final int ROW = 130, DATE = 160, TALL = 205, NARROW = 170, ROOMY = 200, WIDE = 240, WIDER = 290, WIDEST = 320; // in dp
+    static final int ROW = 130, DATE = 160, TALL = 205, NARROW = 170, WIDE = 240, ROOMY = 270, WIDER = 290, WIDEST = 330; // in dp
 
     /** Takes in what the screens want shown: the campaign, and the id, name and date of a session. */
     static void tell(Context c, String json) { c.getSharedPreferences("widget", 0).edit().putString("show", json).apply(); refresh(c); }
@@ -92,6 +92,7 @@ public class Widget extends AppWidgetProvider {
         boolean begun = !camp.isEmpty();
         show(v, R.id.record, !on && begun);
         show(v, R.id.note, begun && (!row || w >= (on ? WIDEST : WIDE)));
+        show(v, R.id.world, !on && begun && w >= (row ? WIDEST : NARROW)); // while recording, the note box leads there
         show(v, R.id.mark, on);
         show(v, R.id.pause, on && wide);
         show(v, R.id.stop, on && w >= NARROW);
@@ -100,8 +101,8 @@ public class Widget extends AppWidgetProvider {
         if (!row) {
             show(v, R.id.record_t, w >= ROOMY);
             show(v, R.id.mark_t, w >= WIDER);
-            show(v, R.id.note_t, w >= (on ? WIDER : WIDE));
-            v.setTextViewText(R.id.note_t, on ? "Note" : "Add note");
+            show(v, R.id.note_t, w >= (on ? WIDER : WIDEST));
+            show(v, R.id.world_t, w >= WIDEST);
             show(v, R.id.more, h >= TALL && begun);
             for (int t : new int[] {R.id.search_t, R.id.party_t, R.id.fights_t}) show(v, t, wide);
             v.setOnClickPendingIntent(R.id.search, open(c, "search"));
@@ -112,6 +113,7 @@ public class Widget extends AppWidgetProvider {
         PendingIntent page = open(c, id.isEmpty() ? begun ? "sessions" : "home" : "d-" + id);
         v.setOnClickPendingIntent(android.R.id.background, page);
         v.setOnClickPendingIntent(R.id.note, open(c, "note"));
+        v.setOnClickPendingIntent(R.id.world, open(c, "worldNote"));
         v.setOnClickPendingIntent(R.id.record, open(c, "record"));
         v.setOnClickPendingIntent(R.id.mark, press(c, "rec.mark"));
         v.setOnClickPendingIntent(R.id.pause, press(c, "rec.pause"));
