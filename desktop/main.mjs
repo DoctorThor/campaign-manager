@@ -3,7 +3,7 @@ import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme,
 import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import { scribe } from './scribe.mjs'; import { shelf } from './shelf.mjs'; import { post, deliver } from './post.mjs'; import os from 'node:os';
 const ROOT = path.resolve(import.meta.dirname, '..'), HOME = 'app://campaign/', data = f => path.join(app.getPath('userData'), f), TEST = !app.isPackaged && process.env.CM_TEST;
 if (TEST) app.setPath('userData', TEST);
-let win, recording = false, quitting = false, awake = null, dozing = null;
+let win, recording = false, quitting = false, renew = false, ready = '', awake = null, dozing = null;
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -21,7 +21,7 @@ async function open() {
   const w = await readJson('window.json') || {};
   win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0b2029', icon: path.join(ROOT, 'icons/icon-512.png'),
     titleBarStyle: 'hidden', titleBarOverlay: overlay(),
-    webPreferences: { preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
+    webPreferences: { additionalArguments: ['--app-version=' + app.getVersion()], preload: path.join(import.meta.dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, spellcheck: true } });
   if (w.max) win.maximize();
   win.once('ready-to-show', () => win.show());
   win.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
@@ -38,7 +38,7 @@ async function open() {
     const b = win.getNormalBounds(); await fs.writeFile(data('window.json'), JSON.stringify({ ...b, max: win.isMaximized() })).catch(() => {});
     quitting = true; send('closing'); if (!recording) win.hide(); setTimeout(() => win?.destroy(), recording ? 22000 : 12000); // the app saves and syncs out of sight, then answers "closed"
   });
-  win.on('closed', () => { win = null; app.quit(); });
+  win.on('closed', () => { win = null; if (renew) updater.autoUpdater.quitAndInstall(); else app.quit(); });
   win.loadURL(HOME + 'index.html');
 }
 
@@ -81,7 +81,11 @@ handle('shelf', async (op, arg) => { // the folder that keeps recordings. Only t
   if (op === 'open') return shell.openPath(await box().dir()); if (op === 'listen') return mail.open(); if (op === 'deaf') return mail.close(); if (op === 'deliver') return deliver(arg.to, arg.id, arg.bytes); throw new Error('refused');
 });
 handle('show-backups', async () => { await fs.mkdir(backups(), { recursive: true }); return shell.openPath(backups()); });
-handle('update', () => { if (!recording) { quitting = true; updater.autoUpdater.quitAndInstall(); } });
+handle('update', () => { if (!recording && ready) { renew = true; win.close(); } }); // closes the usual way first, so the last changes are saved and synced
+const look = async () => { // new versions come from the repository's latest release. One that is downloaded installs when the app closes
+  if (!app.isPackaged) return {}; try { const r = await updater.autoUpdater.checkForUpdates(); return ready ? { ready } : r?.isUpdateAvailable ? { getting: r.updateInfo.version } : {}; } catch { return { why: 'offline' }; }
+};
+handle('look', look);
 
 function menu() {
   const go = (label, x, accelerator) => ({ label, accelerator, click: () => send('go', x) }), act = (label, x, accelerator) => ({ label, accelerator, click: () => send('act', x) });
@@ -106,6 +110,6 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((wc, p, cb, d) => cb((ok(wc, p) && !(d.mediaTypes || []).includes('video')) || (p === 'clipboard-sanitized-write')));
   session.defaultSession.setPermissionCheckHandler((wc, p, o) => ok(wc, p, o));
   menu(); open();
-  if (app.isPackaged) { const a = updater.autoUpdater; a.on('update-downloaded', i => send('update', i.version)); a.on('error', () => {}); const look = () => a.checkForUpdates().catch(() => {}); setTimeout(look, 8000); setInterval(look, 4 * 3600e3); }
+  if (app.isPackaged) { const a = updater.autoUpdater; a.on('update-downloaded', i => { ready = i.version; send('update', ready); }); a.on('error', () => {}); setTimeout(look, 8000); setInterval(look, 4 * 3600e3); }
 });
 app.on('window-all-closed', () => app.quit());

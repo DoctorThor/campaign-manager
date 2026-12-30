@@ -55,4 +55,6 @@ In the Windows and Android apps, Party > Add from D&D Beyond takes links to char
 
 ## Releasing
 
-Raise `version` in `package.json`, commit, then publish a GitHub release (or push a tag) with the matching name, such as `v1.0.1`. GitHub Actions tests it on Windows and Android, and adds the installer and the APK to the release some minutes later. The Windows program updates itself. The Android app says when a new version is out and opens the download.
+Raise `version` in `package.json` (and `package-lock.json`), merge to `main`, then move the `desktop` branch to the same commit. GitHub Actions tests it on Windows and Android and publishes a release named after the version, with the installer and the APK. Nothing has to be published by hand, and a version that is already out is refused.
+
+Installed copies look at the newest release when they open and every few hours. The Windows program downloads a new version in the background and installs it when it is closed. The Android app downloads it too, and installs it once it has been left for a minute (`Update.java`). Android asks once for permission to let the app install updates. Android 11 and older ask every time. Nothing installs during a recording. `test/update.mjs` and the last step of `test/android.mjs` try real updates to a made-up version 99.

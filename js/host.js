@@ -18,6 +18,7 @@ export const phone = N ? {
   save: (name, blob) => keep(name, blob, false), backup: blob => keep(`Campaign backup ${new Date().toLocaleDateString('sv')}.zip`, blob, true),
   deliver(to, id, bytes) { const go = async () => { await call('fileStart'); const b = new Blob([bytes]); for (let i = 0; i < b.size; i += 786432) await call('fileAdd', await b64(b.slice(i, i + 786432))); return Uint8Array.from(atob(await call('deliver', JSON.stringify({ to, id }))), c => c.charCodeAt(0)); }, p = saving.then(go); saving = p.catch(() => {}); return p; }, // over Wi-Fi to the computer that keeps recordings
   widget: o => call('widget', o), pinWidget: () => call('pinWidget'), asked: () => N.asked(), keyboard: () => call('keyboard'), // the home screen widget: what it shows, and what a tap on it wants
+  updates: () => call('updates').then(JSON.parse), allowUpdates: () => call('allowUpdates'), getUpdate: u => call('getUpdate', u), installUpdate: () => call('installUpdate'), // new versions of the app itself
   bars: (top, bottom) => call('bars', `${top} ${bottom}`), settings: () => call('settings'), outside: u => call('outside', u)
 } : null;
 export const host = desk || phone;
