@@ -3,7 +3,8 @@ plugins { id 'com.android.application' version '9.5.3' }
 
 def root = file('../..')
 def pkg = new groovy.json.JsonSlurper().parse(new File(root, 'package.json'))
-def (major, minor, fix) = pkg.version.tokenize('.')*.toInteger()
+def version = findProperty('as') ?: pkg.version // -Pas=99.0.0 makes a newer copy, for testing updates
+def (major, minor, fix) = version.tokenize('.')*.toInteger()
 
 def web = tasks.register('web', Sync) { // the same files the web and Windows versions use
   from(root) { include 'index.html', 'style.css', 'js/**', 'data/**', 'fonts/**', 'icons/**' }
@@ -18,7 +19,7 @@ android {
     applicationId = 'io.github.doctorthor.campaign'
     minSdk = 29
     targetSdk = 36
-    versionName = pkg.version
+    versionName = version
     versionCode = major * 10000 + minor * 100 + fix
   }
   buildFeatures { buildConfig = true }

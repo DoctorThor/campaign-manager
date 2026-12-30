@@ -7,6 +7,8 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
   <uses-feature android:name="android.hardware.microphone" android:required="false" />
   <queries>
     <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
@@ -24,5 +26,8 @@
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
     </receiver>
     <service android:name=".RecService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />
+    <!-- Installs a downloaded update of this app once it has been left for a minute -->
+    <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+    <receiver android:name=".Update$Result" android:exported="false" />
   </application>
 </manifest>

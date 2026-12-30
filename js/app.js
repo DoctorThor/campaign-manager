@@ -394,7 +394,7 @@ const A = {
   async folderLeave(all) { dlg.close(); Folder.useGitHub(all === 'all'); await here(); Sync.schedule(500); toast('New recordings go to GitHub from now on'); draw(); },
   folderOpen: () => desk.shelf('open'), async folderAgain() { await Folder.run(true); await here(); draw(); },
   async folderSend() { toast(`Looking for ${Folder.conf().name}…`); await Folder.run(true); await here(); toast(!st.unsent ? 'Every recording is on your computer now' : Folder.line.missed ? 'Your computer did not answer. Check that Campaign Manager is open there and both are on the same Wi-Fi.' : 'Not every recording could be sent yet. It will be tried again.'); draw(); },
-  appSettings: () => phone.settings(), checkUpdate: () => lookForUpdate(true), pinWidget: () => phone.pinWidget().catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
+  appSettings: () => phone.settings(), checkUpdate: () => desk ? deskUpdate() : lookForUpdate(true), pinWidget: () => phone.pinWidget().catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
   async restore() { // reads the backup and shows what it would change; nothing is taken in yet
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
@@ -598,7 +598,7 @@ function desktop() {
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
     if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
-    if (c === 'update') return toast(`Version ${x} is ready`, 'Restart to update', () => rec.on ? toast('Stop recording first, then update.') : desk.update());
+    if (c === 'update') return deskReady(x);
     if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
@@ -619,18 +619,30 @@ function asked() { // a tap on the widget
   const k = phone.asked(); if (!k) return; flush(); if (dlg.open) dlg.close();
   if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); } go(k);
 }
-async function lookForUpdate(asked) { // Android asks before installing, so this only leads to the download
+const newer = (v, when, go) => toast(`Version ${v} is ready. ${when}`, 'Update now', () => rec.on ? toast('Stop recording first, then update.') : go());
+const NO_NET = 'GitHub could not be reached. Try again when you are online.';
+async function deskUpdate() {
+  const r = await desk.look(); if (r.why) return toast(NO_NET); if (r.ready) return deskReady(r.ready);
+  toast(r.getting ? `Downloading version ${r.getting}. It installs when you close the app` : 'This is the newest version');
+}
+const deskReady = v => newer(v, 'It installs when you close the app.', () => desk.update());
+let looking = false; async function lookForUpdate(asked) { // downloads a new version, which installs a minute after the app is left, or asks first where Android wants that
+  if (looking) return asked && toast('Still downloading the new version'); looking = true;
   try {
     const r = await fetch('https://api.github.com/repos/DoctorThor/campaign-manager/releases/latest'); if (!r.ok && r.status !== 404) throw 0; const j = r.ok ? await r.json() : {}, v = String(j.tag_name || '').replace(/^v/, ''), a = (j.assets || []).find(x => /\.apk$/.test(x.name)), num = x => x.split('.').reduce((n, y) => n * 1000 + (parseInt(y) || 0), 0);
-    S.setKV('looked', Date.now()); if (a && num(v) > num(phone.version)) toast(`Version ${v} is ready`, 'Download', () => phone.outside(a.browser_download_url)); else if (asked) toast('This is the newest version');
-  } catch { if (asked) toast('GitHub could not be reached. Try again when you are online.'); }
+    if (!a || num(v) <= num(phone.version)) { S.setKV('looked', Date.now()); if (asked) toast('This is the newest version'); return; }
+    const u = await phone.updates(); if (!u.can) { S.setKV('looked', Date.now()); return toast(`Version ${v} is ready. Let the app install its own updates`, 'Allow', () => { S.setKV('looked', 0); phone.allowUpdates(); }); }
+    if (asked) toast(`Downloading version ${v}`); await phone.getUpdate(a.browser_download_url); S.setKV('looked', Date.now());
+    newer(v, u.quiet ? 'It installs after you leave the app.' : '', async () => { flush(); await S.settled(); phone.installUpdate().catch(() => toast('The update could not be installed')); });
+  } catch { if (asked) toast(NO_NET); } finally { looking = false; }
 }
+const updateSoon = () => S.getKV('looked').then(t => { if (navigator.onLine && !rec.on && Date.now() - (t || 0) > 4 * 3600e3) lookForUpdate(); });
 function android() {
   self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
   let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
-  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); daily(); } });
+  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); daily(); } else updateSoon(); });
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow(); self.asked = asked; asked();
-  S.getKV('looked').then(t => { if (navigator.onLine && Date.now() - (t || 0) > 864e5) lookForUpdate(); });
+  updateSoon();
 }
 
 // ---- tidying: old versions go, and so do pictures and recordings that nothing uses any more

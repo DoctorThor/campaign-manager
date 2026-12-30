@@ -82,11 +82,14 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> choosing;
     private Runnable afterAsk;
     private final AtomicReference<String> asked = new AtomicReference<>(""); // what a tap on the widget wants, until the screens take it
+    static volatile MainActivity shown; // while it is on screen
+    static String releases = "https://github.com/DoctorThor/campaign-manager/releases/download/";
     private String ddb = "https://character-service.dndbeyond.com/character/v5/character/";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (BuildConfig.DEBUG && getIntent().getStringExtra("ddb") != null) ddb = getIntent().getStringExtra("ddb");
+        if (BuildConfig.DEBUG && getIntent().getStringExtra("releases") != null) releases = getIntent().getStringExtra("releases");
         if (b == null && (getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) ask(getIntent()); // coming back from the recent apps is not a new tap
         Widget.refresh(this);
         LinearLayout box = new LinearLayout(this);
@@ -147,6 +150,9 @@ public class MainActivity extends Activity {
         m.registerDefaultNetworkCallback(watch);
         web.loadUrl(HOME);
     }
+
+    @Override protected void onStart() { super.onStart(); shown = this; Update.wait(this); }
+    @Override protected void onStop() { if (shown == this) shown = null; if (choosing == null && !isChangingConfigurations()) Update.soon(this); super.onStop(); }
 
     @Override protected void onDestroy() {
         if (watch != null) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(watch);
@@ -250,7 +256,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String asked() { return asked.getAndSet(""); }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void call(int id, String op, String arg) {
-            (op.equals("ddb") || op.equals("deliver") ? net : jobs).execute(() -> {
+            (op.equals("ddb") || op.equals("deliver") || op.equals("getUpdate") ? net : jobs).execute(() -> {
                 try {
                     if (op.equals("recStart")) runOnUiThread(() -> start(id, arg)); else reply(id, true, run(op, arg));
                 } catch (Exception e) { reply(id, false, String.valueOf(e.getMessage())); }
@@ -285,6 +291,10 @@ public class MainActivity extends Activity {
             case "keyboard": runOnUiThread(() -> keyboard(12)); return null;
             case "outside": runOnUiThread(() -> outside(Uri.parse(arg))); return null;
             case "settings": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())))); return null;
+            case "updates": return new JSONObject().put("can", getPackageManager().canRequestPackageInstalls()).put("quiet", Update.quiet(this)).toString();
+            case "allowUpdates": runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())))); return null;
+            case "getUpdate": Update.get(this, arg); return null;
+            case "installUpdate": if (!Update.install(this)) throw new IOException("not installed"); return null;
             case "fileStart": Files.deleteIfExists(draft().toPath()); return null;
             case "fileAdd": try (FileOutputStream o = new FileOutputStream(draft(), true)) { o.write(Base64.decode(arg, Base64.DEFAULT)); } return null;
             case "deliver": { JSONObject o = new JSONObject(arg); return Base64.encodeToString(deliver(o.getString("to"), o.getString("id")), Base64.NO_WRAP); }
