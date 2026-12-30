@@ -16,7 +16,7 @@ import * as Far from './measure.js';
 import { TEXTS, LISTS, order as latest, writing, carried, lastSummary } from './plan.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 
-export const st = { camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', here: new Set(), usage: null, install: null, rolls: [], adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
+export const st = { camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', iq: '', here: new Set(), usage: null, install: null, rolls: [], adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
 export const live = kind => S.list(kind, st.camp);
 export const titleOf = d => d?.title || d?.name || 'Untitled';
 const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
@@ -31,7 +31,7 @@ export function outLinks(d) {
   return outCache.get(d);
 }
 export function find(title) {
-  if (!index) { index = new Map(); for (const d of S.list('brew')) if (d.title?.trim()) index.set(d.title.trim().toLowerCase(), d); for (const k of ['map', 'sess', 'pc', 'entry']) for (const d of live(k)) { index.set(titleOf(d).toLowerCase(), d); (d.alias || '').split(',').forEach(a => a.trim() && index.set(a.trim().toLowerCase(), d)); } }
+  if (!index) { index = new Map(); for (const d of S.list('brew')) if (d.title?.trim()) index.set(d.title.trim().toLowerCase(), d); for (const d of live('image')) if (d.linked) index.set(titleOf(d).toLowerCase(), d); for (const k of ['map', 'sess', 'pc', 'entry']) for (const d of live(k)) { index.set(titleOf(d).toLowerCase(), d); (d.alias || '').split(',').forEach(a => a.trim() && index.set(a.trim().toLowerCase(), d)); } }
   return index.get(String(title).toLowerCase());
 }
 const link = (t, a) => { const d = find(t); return d && !(st.playerView && d.gm) ? `<a class="wl" href="#d-${d.id}">${esc(a || t)}</a>` : st.playerView ? esc(a || t) : `<button class="wl new" data-act="createLinked" data-x="${esc(t)}" title="Not written yet. Create it">${esc(a || t)}</button>`; };
@@ -65,7 +65,7 @@ export function said(sess) { // the names in each line
 const saidLine = (sess, id) => { const l = lines(sess), i = said(sess).findIndex((m, n) => !(st.playerView && l[n][5]) && m.some(x => x[2] === id)); return i < 0 ? null : l[i]; };
 export function backlinks(d) {
   const names = [titleOf(d), ...(d.alias || '').split(',')].map(x => x.trim().toLowerCase()).filter(Boolean);
-  return ['entry', 'pc', 'sess', 'map'].flatMap(live).filter(x => x.id !== d.id && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id) || (!st.playerView && (x.use || []).some(u => u.to === d.id))));
+  return ['entry', 'pc', 'sess', 'map', 'image'].flatMap(live).filter(x => x.id !== d.id && !(x.on || []).some(p => p.id === d.id) && (names.some(n => outLinks(x).has(n)) || (x.kind === 'sess' && script(x.id) && saidLine(x.id, d.id)) || (x.pins || []).some(p => p.to === d.id) || (!st.playerView && (x.use || []).some(u => u.to === d.id))));
 }
 
 // ---- small parts
@@ -124,7 +124,7 @@ export function home() {
 const pct = x => Math.max(0, Math.min(100, 100 * (x.hp || 0) / (x.max || 1)));
 
 // ---- world
-const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
+const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['images', 'Images'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
 export function pageList(cur) {
   const q = st.filter.toLowerCase(), l = visible(live('entry')).filter(d => (!st.type || d.type === st.type) && (!q || (titleOf(d) + ' ' + (d.tags || []).map(t => '#' + t).join(' ')).toLowerCase().includes(q))).sort(byTitle);
   const g = Object.keys(TYPES).map(t => [t, l.filter(d => d.type === t)]).filter(x => x[1].length);
@@ -137,6 +137,26 @@ export function timeline() {
   const num = d => { const m = String(d.fields?.Year ?? '').match(/-?\d+(\.\d+)?/); return m ? +m[0] : Infinity; }, l = visible(live('entry')).filter(d => d.type === 'event').sort((a, b) => num(a) - num(b) || byTitle(a, b));
   return `<div class="head"><h1>World</h1>${btn('newEntry', 'New event', 'event', 'go')}</div>${views('timeline')}${l.length ? `<ol class="tl">${l.map(d => `<li><b>${esc(d.fields?.Year || 'Undated')}</b><div><a href="#d-${d.id}">${esc(titleOf(d))}</a> <span class="mut">${esc(d.fields?.Date || '')}</span><p>${esc(plain(d.body, st.playerView).slice(0, 180))}</p></div></li>`).join('')}</ol>` : '<p class="empty">Events appear here in order of their year.</p>'}`;
 }
+// ---- images: pictures that are not maps. One can belong to any number of pages: on = [{ id: page }]
+const pagesOf = m => visible((m.on || []).map(p => S.docs.get(p.id)).filter(d => d && !d.deleted)).sort(byTitle);
+const card = (d, small) => `<a href="#d-${d.id}">${picture(d.img, '', '').replace('<img', '<img loading="lazy"')}<b>${esc(titleOf(d))}${d.gm ? ' <em>GM</em>' : ''}</b>${small ? `<small>${esc(small)}</small>` : ''}</a>`;
+export function imageList() {
+  const q = st.iq.trim().toLowerCase(), has = (d, ...x) => !q || [titleOf(d), ...x].join(' ').toLowerCase().includes(q), on = m => pagesOf(m).map(titleOf).join(', ');
+  const l = visible(live('image')).filter(m => has(m, on(m), plain(m.body, st.playerView))).sort(byTitle), p = visible(live('entry')).filter(d => d.img && has(d)).sort(byTitle), sec = (t, x, f) => x.length ? `<section><h2>${t} <small class="mut">${x.length}</small></h2><div class="mgrid">${x.map(f).join('')}</div></section>` : '';
+  return sec('Images', l, m => card(m, on(m))) + sec('Main pictures of pages', p, d => card(d, (TYPES[d.type] || TYPES.note)[0])) || `<p class="empty">${q ? 'Nothing matches.' : 'Add portraits, handouts, items and scenes here. Pictures you add to pages appear here too. Maps stay under Maps.'}</p>`;
+}
+export const images = () => `<div class="head"><h1>World</h1>${st.playerView ? '' : btn('newImages', 'Add images', '', 'go')}</div>${views('images')}<div class="tools"><input id="iq" data-live="iq" type="search" placeholder="Filter by name, page or description" aria-label="Filter images" value="${esc(st.iq)}"></div><div id="ilist">${imageList()}</div>`;
+export function image(m) {
+  if (m.gm && st.playerView) return '<p class="empty">This image is hidden in player view.</p>';
+  const ed = st.edit === m.id && !st.playerView, on = pagesOf(m), pic = picture(m.img, '', titleOf(m)), free = ed ? live('entry').filter(d => !on.includes(d)).sort(byTitle) : [];
+  if (ed) return `<article class="imgv edit"><div class="head">${inp(m, 'title', null, { ph: 'Image name', aria: 'Image name' })}${btn('doneEdit', 'Done', m.id, 'go')}</div>${pic}
+    <div class="ta">${inp(m, 'body', 'Description', { area: 5, ph: 'What it shows. Type [[ to link to a page.' })}<div id="ac" hidden></div></div>
+    <section><h2>Shown on these pages</h2>${on.length ? `<ul class="rows">${on.map(d => `<li class="cr"><span>${esc(titleOf(d))}</span>${btn('imgOff', 'Remove', `${m.id} ${d.id}`)}</li>`).join('')}</ul>` : ''}<form data-form="imgOn" data-x="${m.id}" class="inline"><input id="ion" name="n" list="ionl" required placeholder="Page name" aria-label="Page to show it on" autocomplete="off"><datalist id="ionl">${free.map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><button>Add page</button></form></section>
+    <div class="acts">${btn('setImg', 'Change picture', m.id)}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('history', 'History', m.id)}${btn('del', 'Delete image', m.id, 'bad')}</div></article>`;
+  return `<article class="imgv"><div class="head"><div><p class="kind"><a href="#images">Image</a>${m.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(m))}</h1></div>${st.playerView ? '' : `<div class="acts">${btn('history', 'History', m.id)}${btn('edit', 'Edit', m.id, 'go')}</div>`}</div>
+    ${conflicts(m)}${pic}<div class="md">${md(m.body)}</div>${on.length ? `<section class="back"><h2>Shown on</h2><ul>${on.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>` : ''}</article>`;
+}
+const pageImages = d => { const l = visible(live('image')).filter(m => (m.on || []).some(p => p.id === d.id)).sort(byTitle); return l.length ? `<section class="back pics"><h2>Images</h2><div class="mgrid">${l.map(m => card(m)).join('')}</div></section>` : ''; };
 export function entry(d) {
   const T = TYPES[d.type] || TYPES.note, ed = st.edit === d.id && !st.playerView, back = visible(backlinks(d));
   const keys = [...new Set([...T[1], ...Object.keys(d.fields || {}).filter(k => d.fields[k])])];
@@ -148,13 +168,13 @@ export function entry(d) {
     <div class="mdt">${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('fmtHelp', 'Formatting guide')}</div>
     <div class="ta">${inp(d, 'body', null, { area: 16, aria: 'Page text', ph: 'Write here. Type [[ to link to another page.' })}<div id="ac" hidden></div></div>
     <div class="grid">${inp(d, 'tagText', 'Tags, separated by commas').replace('value=""', `value="${esc((d.tags || []).join(', '))}"`)}${inp(d, 'alias', 'Other names, separated by commas')}</div>
-    <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('history', 'History', d.id)}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
+    <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${btn('newImages', 'Add images to this page', d.id)}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('history', 'History', d.id)}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
   return `<div class="two">${side}<article class="page">
     <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : `<div class="acts">${shareBtn(d)}${btn('history', 'History', d.id)}${btn('edit', 'Edit', d.id, 'go')}</div>`}</div>
     ${conflicts(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
-    ${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
+    ${pageImages(d)}${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
 }
 // From this page's pin to every other place pinned on the same map, for maps with a scale
 function distances(d) {
@@ -171,9 +191,9 @@ function snippet(b, d) {
 // ---- earlier versions and the trash (kept by js/store.js, on this device only)
 const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const WHY = { edit: 'Before changes made on this device', sync: 'Before a change from another device', deleted: 'Before it was deleted', restore: 'Before an earlier version was put back', backup: 'Before a backup was opened' };
-const PART = { title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
+const PART = { title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', on: 'Pages it is shown on', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
 const SKIP = ['updated', 'conflicts', 'share', 'gm', 'show', 'told', 'audio']; // sharing and recordings are not turned back with a version
-export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
+export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', image: 'Image', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
 export const differs = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)].filter(k => !SKIP.includes(k) && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map(k => PART[k] || 'Other details'))];
 export function histList(d, l) {
   const rows = l.filter(h => differs(h.doc, d).length);
@@ -186,6 +206,7 @@ function snapView(d) { // an earlier version, read only
   if (d.kind === 'enc') return names((d.list || []).map(c => c.n)) + text(d.notes);
   if (d.kind === 'map') return `<p>${(d.pins || []).length} pins${Far.ok(d.scale) ? `, ${esc(Far.say(d.scale[0], d.scale[1]))} across` : ''}.</p>`;
   if (d.kind === 'pc') return `<p>Level ${+d.level || 1} ${esc(d.cls || '')}, ${d.hp ?? '–'} of ${d.max ?? '–'} hit points.</p>${sec('Features', text(d.features))}${sec('Notes', text(d.notes))}`;
+  if (d.kind === 'image') return picture(d.img, '', titleOf(d)) + text(d.body);
   if (d.kind === 'script') return `<p>${Object.values(d.parts || {}).reduce((n, p) => n + p.lines.length, 0).toLocaleString()} lines.</p>`;
   const f = Object.entries(d.fields || {}).filter(x => x[1]); return `${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}${text(d.body) || '<p class="mut">No text.</p>'}${d.tags?.length ? `<p class="mut">${d.tags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}`;
 }
@@ -441,7 +462,7 @@ function transcript(s) {
 export const maps = () => { const l = visible(live('map')).sort(byTitle); return `<div class="head"><h1>Maps</h1>${btn('newMap', 'Add a map', '', 'go')}</div>${l.length ? `<div class="mgrid">${l.map(m => `<a href="#d-${m.id}">${picture(m.img, '', '')}<b>${esc(titleOf(m))}</b><small>${(m.pins || []).length} pins</small></a>`).join('')}</div>` : '<p class="empty">Add a map image, then pin your places, people and even other maps to it.</p>'}`; };
 export function map(m) {
   const z = st.local['z' + m.id] || 100, add = st.local.pin === m.id, g = st.local.gauge?.id === m.id && st.local.gauge, set = Far.ok(m.scale);
-  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go') + shareBtn(m)}${st.playerView && !set ? '' : btn('gauge', 'Measure', m.id, g ? 'on' : '')}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${btn('history', 'History', m.id)}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
+  return `<article class="mapv"><div class="head">${inp(m, 'title', null, { aria: 'Map name', ph: 'Map name' })}<div class="acts">${btn('zoom', '−', m.id + ' -50')}${btn('zoom', '+', m.id + ' 50')}${st.playerView ? '' : btn('pinMode', add ? 'Tap the map' : 'Add a pin', m.id, add ? 'on' : 'go') + shareBtn(m)}${st.playerView && !set ? '' : btn('gauge', 'Measure', m.id, g ? 'on' : '')}${btn('toggleGm', m.gm ? 'Hidden from players' : 'Hide from players', m.id, m.gm ? 'on' : '')}${m.pins?.length || st.playerView ? '' : btn('toImage', 'Move to Images', m.id)}${btn('history', 'History', m.id)}${btn('del', 'Delete map', m.id, 'bad')}</div></div>
   ${g ? `<div class="gbar"><div class="chips" role="group" aria-label="What to measure">${[['line', 'Line'], ['path', 'Path'], ...(st.playerView ? [] : [['scale', set ? 'Change scale' : 'Set scale']])].map(([k, t]) => `<button data-act="gaugeMode" data-x="${k}" class="${g.mode === k ? 'on' : ''}" aria-pressed="${g.mode === k}">${t}</button>`).join('')}</div><p id="gtext"></p><div class="chips">${btn('gaugeEnd', 'Finish path')}${btn('gaugeBack', 'Remove last point')}${btn('gaugeClear', 'Clear')}${btn('gauge', 'Done', m.id)}</div></div>` : ''}
   <div class="mscroll" id="mscroll"><div class="msheet${add ? ' adding' : ''}${g ? ' gauging' : ''}" data-map="${m.id}" style="width:${z}%">${picture(m.img, '', titleOf(m)) }${(m.pins || []).map(p => { const d = S.docs.get(p.to); if (st.playerView && (!d || d.gm)) return ''; return `<button class="pin t-${esc(d?.type || d?.kind || 'x')}" style="left:${+p.x}%;top:${+p.y}%" data-act="pin" data-x="${m.id} ${p.id}"><span>${esc(d && !d.deleted ? titleOf(d) : p.n || 'Pin')}</span></button>`; }).join('')}${g ? '<svg id="gsvg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div id="glab" aria-hidden="true"></div>' : ''}</div></div></article>`;
 }
