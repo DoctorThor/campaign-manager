@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
 import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
+import { months } from '../js/glance.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -169,6 +170,12 @@ test('events land on their days, year after year when they repeat', () => {
 test('seasons run into the next year, and moons keep to their cycle', () => {
   const c = Cal.ready(calOf('harptos')), n = (y, m, d) => Cal.number(c, [y, idOf(c, m), d]), s = Cal.season(c, n(1489, 'Hammer', 1)), moon = c.moons[0]; assert.equal(s.s.n, 'Winter'); assert.equal(s.from, n(1488, 'Nightal', 20)); assert.equal(s.to, n(1489, 'Ches', 19));
   for (const y of [1372, 1488, 1492]) assert.equal(Cal.phase(c, moon, n(y, 'Hammer', 1)).turn, 0, 'full on the first day of a leap year'); let full = 0; for (let i = 0; i < 1461; i++) { const p = Cal.phase(c, moon, n(1488, 'Hammer', 1) + i); if (p.turn === 0) { full++; assert.equal(p.full, 0); } else assert.ok(p.full > 0 && p.full <= 31); } assert.equal(full, 48);
+});
+test('the calendar widget is given whole months, one after the other', () => {
+  for (const k of ['harptos', 'earth', 'plain']) { const c = Cal.ready(calOf(k)), g = months(c, [], []); assert.equal(g.list.length, 37); assert.ok(g.today >= g.list[12].a && g.today < g.list[12].z); g.list.forEach((m, i) => { if (i) assert.equal(m.a, g.list[i - 1].z, 'no day is missing'); assert.equal(m.first.length + m.n + m.last.length, m.z - m.a); assert.equal(m.tone.length, m.z - m.a); assert.ok(m.pad < g.week.length); }); }
+  const c = Cal.ready(calOf('harptos')), n = Cal.number(c, [1489, idOf(c, 'Hammer'), 30]), g = months(c, [{ id: 'e', title: 'Fair', fields: { Date: '30 Hammer', Year: '1489', Lasts: '3 days' } }], [{ id: 's', title: 'Played', n }]), [a, b] = g.list.slice(12);
+  assert.deepEqual([a.t, a.y, a.last], ['Hammer', '1489 DR', ['Midwinter']]); assert.deepEqual(a.ev, [['Fair', 'e', n, 3, 0], ['Played', 's', n, 1, 1]]); assert.deepEqual(b.ev, [['Fair', 'e', n, 3, 0]]); for (const x of [a, b]) assert.equal(x.tone, 'b'.repeat(x.z - x.a)); assert.equal(g.list[14].tone, 'b'.repeat(18) + 'g'.repeat(12)); assert.equal(a.moon[0][2], 0);
+  for (const raw of [{}, { months: [{ id: 'f', fest: true }], now: [2, 'gone', 900] }]) assert.equal(months(Cal.ready(raw), [], []).list.length, 37);
 });
 test('a calendar with damage still opens', () => {
   for (const raw of [{}, { months: [{ id: 'f', fest: true, len: 'x' }], week: 3, moons: [{ id: 'm', cycle: 0, m: 'gone', d: 99 }], seasons: [{ id: 's', m: 'gone', d: -4 }], now: [2, 'gone', 900] }]) { const c = Cal.ready(raw), n = Cal.number(c, c.now); assert.ok(Number.isFinite(n)); Cal.season(c, n); c.moons.forEach(m => Cal.phase(c, m, n)); assert.deepEqual(Cal.date(c, n), c.now); }

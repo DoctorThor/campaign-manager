@@ -53,7 +53,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame(); widget();
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); frame(); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -75,9 +75,9 @@ async function pictures(root = document) { for (const e of root.querySelectorAll
 const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
 S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
-  V.dirtyIndex(); changed = true; if (why !== 'remote') Sync.schedule();
+  V.dirtyIndex(); changed = true; edits++; if (why !== 'remote') Sync.schedule();
   if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
-  clearTimeout(widgetSoon); widgetSoon = setTimeout(widget, 800);
+  clearTimeout(widgetSoon); widgetSoon = setTimeout(() => { widget(); calWidget(); }, 800);
   if (why === 'typing') return;
   const a = document.activeElement; // text being edited here takes in what another device sent
   if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
@@ -458,7 +458,7 @@ const A = {
   async folderLeave(all) { dlg.close(); Folder.useGitHub(all === 'all'); await here(); Sync.schedule(500); toast('New recordings go to GitHub from now on'); draw(); },
   folderOpen: () => desk.shelf('open'), async folderAgain() { await Folder.run(true); await here(); draw(); },
   async folderSend() { toast(`Looking for ${Folder.conf().name}…`); await Folder.run(true); await here(); toast(!st.unsent ? 'Every recording is on your computer now' : Folder.line.missed ? 'Your computer did not answer. Check that Campaign Manager is open there and both are on the same Wi-Fi.' : 'Not every recording could be sent yet. It will be tried again.'); draw(); },
-  appSettings: () => phone.settings(), checkUpdate: () => desk ? deskUpdate() : lookForUpdate(true), pinWidget: () => phone.pinWidget().catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
+  appSettings: () => phone.settings(), checkUpdate: () => desk ? deskUpdate() : lookForUpdate(true), pinWidget: k => phone.pinWidget(k).catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
   async restore() { // reads the backup and shows what it would change; nothing is taken in yet
     const [f] = await files('.zip,application/zip'); if (!f) return; try {
       const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
@@ -691,9 +691,17 @@ let widgetSoon, widgetWas = ''; function widget() {
   if (!phone) return; const s = current(), c = S.docs.get(s?.camp || st.camp);
   const k = JSON.stringify(c && !c.deleted ? { camp: c.name || 'Campaign', ...(s && { id: s.id, name: (s.num ? s.num + '. ' : '') + titleOf(s), date: s.date }) } : {}); if (k !== widgetWas) { widgetWas = k; phone.widget(k).catch(() => { widgetWas = ''; }); }
 }
-function asked() { // a tap on the widget
+let edits = 0, glanced = '', glanceWas = ''; function calWidget() { // the calendar one is worked out again only after something has changed
+  if (!phone) return; const c = S.docs.get(st.camp), key = [st.camp, st.playerView, edits].join(' '); if (key === glanced) return; glanced = key;
+  const k = JSON.stringify(c && !c.deleted ? { camp: c.name || 'Campaign', id: c.id, ...V.glance() } : {}); if (k !== glanceWas) { glanceWas = k; phone.calWidget(k).catch(() => { glanced = glanceWas = ''; }); }
+}
+function asked() { // a tap on a widget
   const k = phone.asked(); if (!k) return; flush(); if (dlg.open) dlg.close();
-  if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); } go(k);
+  if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); }
+  const [w, n] = k.split(' '); if (w === 'cal' || w === 'evt') { // a day on the calendar widget, by its number
+    const c = V.cal(); if (!c) return go('calendar'); st.cal = { camp: st.camp, at: Cal.date(c, +n) }; if (w === 'cal') return go('calendar'); A.calEvt(); return phone.keyboard();
+  }
+  go(k);
 }
 const newer = (v, when, go) => toast(`Version ${v} is ready. ${when}`, 'Update now', () => rec.on ? toast('Stop recording first, then update.') : go());
 const NO_NET = 'GitHub could not be reached. Try again when you are online.';
@@ -716,7 +724,7 @@ const updateSoon = () => S.getKV('looked').then(t => { if (navigator.onLine && !
 function android() {
   self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
   let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
-  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); daily(); } else updateSoon(); });
+  setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); calWidget(); daily(); } else updateSoon(); });
   matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow(); self.asked = asked; asked();
   updateSoon();
 }
