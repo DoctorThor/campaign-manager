@@ -6,7 +6,8 @@ const gh = (...a) => { try { return execFileSync('gh', a, { encoding: 'utf8', st
 for (let i = 0; i < 6; i++) {
   const at = gh('api', `repos/${repo}/commits/${tag}`, '--jq', '.sha');
   if (at && at !== sha) { console.log(`::error::${tag} is already out, from another commit. Raise the version in package.json, or nobody gets this update.`); process.exit(1); }
-  if (at ? gh('release', 'upload', tag, ...files, '--clobber') !== null : gh('release', 'create', tag, ...files, '--target', sha, '--title', `Campaign Manager ${tag.slice(1)}`, '--notes', 'Installed copies update themselves. For a first install on Windows, download Campaign-Manager-Setup and run it. On Android, open the .apk on the device.') !== null) { console.log('added to', tag); process.exit(0); }
+  // GitHub can fail halfway and leave the tag with no release, so a failed upload tries to make the release too
+  if ((at && gh('release', 'upload', tag, ...files, '--clobber') !== null) || gh('release', 'create', tag, ...files, '--target', sha, '--title', `Campaign Manager ${tag.slice(1)}`, '--notes', 'Installed copies update themselves. For a first install on Windows, download Campaign-Manager-Setup and run it. On Android, open the .apk on the device.') !== null) { console.log('added to', tag); process.exit(0); }
   await new Promise(r => setTimeout(r, 5000 + Math.random() * 10000));
 }
 process.exit(1);
