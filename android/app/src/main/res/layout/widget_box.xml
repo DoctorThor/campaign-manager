@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/w_back" android:clipToOutline="true" android:theme="@android:style/Theme.DeviceDefault" android:orientation="vertical" android:padding="12dp">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:gravity="center_vertical" android:paddingStart="4dp" android:paddingEnd="4dp">
+    <TextView android:id="@+id/top" style="@style/WSmall" android:text="Your campaign" />
+    <TextView android:id="@+id/title" style="@style/WTitle" android:text="7. The bell at Saltmere" />
+    <TextView android:id="@+id/date" style="@style/WSmall" android:text="Last session" />
+    <Chronometer android:id="@+id/clock" style="@style/WClock" android:visibility="gone" />
+    <TextView android:id="@+id/held" style="@style/WClock" android:visibility="gone" />
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp">
+    <LinearLayout android:id="@+id/record" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:gravity="center" android:background="@drawable/w_red" android:contentDescription="Record">
+      <ImageView android:id="@+id/record_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_rec" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/record_t" style="@style/WButton" android:text="Record" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/note" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Note">
+      <ImageView android:id="@+id/note_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_note" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/note_t" style="@style/WButton" android:text="Note" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/mark" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:gravity="center" android:background="@drawable/w_blue" android:contentDescription="Mark" android:visibility="gone">
+      <ImageView android:id="@+id/mark_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_mark" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/mark_t" style="@style/WButton" android:text="Mark" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/pause" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Pause" android:visibility="gone">
+      <ImageView android:id="@+id/pause_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_pause" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/pause_t" style="@style/WButton" android:text="Pause" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/stop" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_red" android:contentDescription="Stop" android:visibility="gone">
+      <ImageView android:id="@+id/stop_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_stop" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/stop_t" style="@style/WButton" android:text="Stop" android:visibility="gone" />
+    </LinearLayout>
+  </LinearLayout>
+  <LinearLayout android:id="@+id/more" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:visibility="gone">
+    <LinearLayout android:id="@+id/search" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Search">
+      <ImageView android:id="@+id/search_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_search" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/search_t" style="@style/WButton" android:text="Search" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/party" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Party">
+      <ImageView android:id="@+id/party_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_party" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/party_t" style="@style/WButton" android:text="Party" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/fights" android:layout_width="0dp" android:layout_weight="1" android:layout_height="48dp" android:layout_marginStart="6dp" android:gravity="center" android:background="@drawable/w_plain" android:contentDescription="Fights">
+      <ImageView android:id="@+id/fights_i" android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/w_fights" android:importantForAccessibility="no" />
+      <TextView android:id="@+id/fights_t" style="@style/WButton" android:text="Fights" />
+    </LinearLayout>
+  </LinearLayout>
+</LinearLayout>

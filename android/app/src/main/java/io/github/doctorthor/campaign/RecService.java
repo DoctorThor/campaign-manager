@@ -88,6 +88,7 @@ public class RecService extends Service {
         } catch (RuntimeException e) { tell("denied"); return; }
         live = this;
         on = true;
+        Widget.refresh(this);
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "campaign:recording");
         awake.acquire(24 * 3600_000L);
         long base = i.getLongExtra("base", 0);
@@ -100,6 +101,7 @@ public class RecService extends Service {
             catch (IOException e) { fail("space", "This device is out of storage, so recording stopped. What you had is saved."); }
             catch (RuntimeException e) { fail("failed", "The microphone stopped working, so recording stopped. What you had is saved."); }
             on = false; level = 0; live = null;
+            Widget.refresh(this);
             tell(failed ? "failed" : null);
             if (awake.isHeld()) awake.release();
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -113,6 +115,7 @@ public class RecService extends Service {
 
     void pause(boolean p) { if (!on) return; paused = p; if (p) level = 0; show(); }
     void mark() { if (on) try { Tape.mark(this, sess, ms); seq++; } catch (IOException | JSONException e) { warn = "That moment could not be saved."; } }
+    void end() { stopping = true; }
     void finish() throws InterruptedException { stopping = true; Thread w = worker; if (w != null) w.join(8000); }
 
     // ---- sound in, Opus out
@@ -129,7 +132,7 @@ public class RecService extends Service {
         r.registerAudioRecordingCallback(getMainExecutor(), new AudioManager.AudioRecordingCallback() {
             @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> l) {
                 int me = r.getAudioSessionId();
-                for (AudioRecordingConfiguration c : l) if (c.getClientAudioSessionId() == me) { if (c.isClientSilenced()) warn = MUTED; else if (MUTED.equals(warn)) warn = ""; }
+                for (AudioRecordingConfiguration c : l) if (c.getClientAudioSessionId() == me) { String was = warn; if (c.isClientSilenced()) warn = MUTED; else if (MUTED.equals(warn)) warn = ""; if (!was.equals(warn)) Widget.refresh(RecService.this); }
             }
         });
         return r;
@@ -188,7 +191,7 @@ public class RecService extends Service {
                     continue;
                 }
                 bad = 0;
-                if (taken == 0) tell(null);
+                if (taken == 0) { tell(null); Widget.refresh(this); } // the clock starts with the sound
                 double sum = 0;
                 for (int i = 0; i < n; i++) sum += (double) pcm[i] * pcm[i];
                 level = (float) Math.min(1, Math.sqrt(sum / n) / 8192);
@@ -267,5 +270,5 @@ public class RecService extends Service {
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
-    private void show() { getSystemService(NotificationManager.class).notify(1, notice()); }
+    private void show() { getSystemService(NotificationManager.class).notify(1, notice()); Widget.refresh(this); }
 }

@@ -114,5 +114,16 @@ try {
     await open('all'); const l = await docs(C, 'entry'); assert.equal(l.find(x => x.id === d.id).body, d.body); assert.ok(l.some(x => x.title === 'Made after the backup'), 'what was made later stays');
     assert.equal((await store(C, (S, id) => S.history(id), d.id))[0].why, 'backup', 'the replaced version is in History');
   });
+  await step('the Android widget is told what to show, and its taps work', async () => { // with a stand-in for the Android side
+    const c = await browser.newContext({ viewport: { width: 412, height: 860 } }), p = await c.newPage(); p.on('pageerror', e => errors.push(e.stack)); await c.route('https://**', r => r.abort());
+    await p.addInitScript(() => { let ask = '', on = false, sess = ''; self.said = []; self.keys = 0; self.tapWidget = k => { ask = k; self.asked?.(); }; self.Native = { state: () => JSON.stringify({ on, sess, paused: false, warn: '', ms: 0, level: 0, seq: 0 }), version: () => '9.9.9', asked: () => { const a = ask; ask = ''; return a; }, call(id, op, arg) { if (op === 'widget') said.push(JSON.parse(arg)); if (op === 'keyboard') keys++; if (op === 'recStart') { on = true; sess = JSON.parse(arg).sess; } if (op === 'recStop') on = false; setTimeout(() => nativeReply(id, true, op === 'pending' ? '{"parts":[],"marks":[]}' : op === 'mics' ? '[]' : null)); } }; });
+    await p.goto(URL_); const last = () => p.evaluate(() => said.at(-1)), tap = k => p.evaluate(k => tapWidget(k), k), is = async f => { for (let i = 0; i < 40; i++) { if (f(await last())) return; await wait(100); } assert.fail(JSON.stringify(await last())); };
+    await p.fill('#cname', 'Ashfall'); await p.click('[data-form=newCamp] .go'); await is(w => w?.camp === 'Ashfall' && !w.id);
+    await tap('note'); await p.fill('#qn', 'The ferryman lied'); assert.equal(await p.evaluate(() => keys), 1); await p.click('#dlg .go'); await is(w => w.name === '1. Session 1'); assert.equal((await docs(p, 'sess'))[0].notes, 'The ferryman lied');
+    await p.evaluate(() => { location.hash = 'home'; }); await tap('note'); await p.waitForSelector('#qn'); assert.match(await p.locator('#dlg').innerText(), /live notes of 1\. Session 1/); assert.ok(await wide(p) <= 0); await shot(p, 'widget-note'); await p.fill('#qn', 'He has one boot'); await p.click('#dlg .go'); await p.waitForFunction(() => !document.querySelector('#dlg').open); assert.equal((await docs(p, 'sess'))[0].notes, 'The ferryman lied\n\nHe has one boot');
+    await tap('search'); await p.waitForSelector('#pal'); await tap('pcs'); await p.waitForFunction(() => location.hash === '#pcs' && !document.querySelector('#dlg').open);
+    await tap('record'); await p.waitForSelector('#bar:not([hidden])'); assert.equal((await docs(p, 'sess')).length, 1, 'today\'s session is used'); await tap('record'); await wait(300); assert.equal((await docs(p, 'sess')).length, 1); await act(p, 'recStop').click(); await p.waitForSelector('#bar', { state: 'hidden' });
+    await p.evaluate(async () => (await import('./js/store.js')).put({ kind: 'sess', camp: (await import('./js/store.js')).list('camp')[0].id, title: 'The long bridge', num: 2, date: '2099-01-02' })); await is(w => w.name === '2. The long bridge' && w.date === '2099-01-02'); await c.close();
+  });
   assert.deepEqual(errors, []); console.log('no page errors');
 } finally { await browser.close(); srv.close(); }

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="widget">Your latest session, with quick recording and notes</string>
+  <color name="w_mut">#9DB6C0</color>
+  <color name="w_ink">#E6F1F5</color>
+  <color name="w_red">#FF7A66</color>
+  <color name="w_line">#2B5668</color>
+  <color name="w_wash">#1B4252</color>
+  <dimen name="w_round">20dp</dimen>
+  <style name="WText">
+    <item name="android:layout_width">wrap_content</item>
+    <item name="android:layout_height">wrap_content</item>
+    <item name="android:maxLines">1</item>
+    <item name="android:ellipsize">end</item>
+    <item name="android:textColor">@color/w_ink</item>
+  </style>
+  <style name="WSmall" parent="WText"><item name="android:textSize">13sp</item><item name="android:textColor">@color/w_mut</item></style>
+  <style name="WTitle" parent="WText"><item name="android:textSize">19sp</item><item name="android:fontFamily">sans-serif-medium</item></style>
+  <style name="WClock" parent="WText"><item name="android:textSize">22sp</item><item name="android:fontFamily">sans-serif-medium</item><item name="android:fontFeatureSettings">tnum</item></style>
+  <style name="WButton" parent="WText"><item name="android:layout_marginStart">6dp</item><item name="android:textSize">14sp</item><item name="android:fontFamily">sans-serif-medium</item><item name="android:textColor">#FFFFFF</item></style>
+</resources>
