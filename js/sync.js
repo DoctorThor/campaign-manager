@@ -29,14 +29,15 @@ export async function gitSha(x) {
 export const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = () => no(f.error); f.readAsDataURL(blob); });
 
 export async function init(onFlush) { flush = onFlush; cfg = await S.getKV('sync'); if (host && cfg) { cfg.token = await host.getSecret(); if (!cfg.token) cfg = null; } media = await S.getKV('media') || {}; if (cfg) { set({ state: 'ok', at: cfg.at || 0 }); run(); } }
-export const config = () => cfg;
+let trying = null; // while a new connection is being tried, screens still show the one before it
+export const config = () => trying ? trying.old : cfg;
 export async function connect(repo, token) {
-  const old = cfg; cfg = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: token.trim(), audio: true };
+  const old = cfg; cfg = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: token.trim(), audio: true }; trying = { old };
   try {
     const r = await api('');
     if (!r.private) throw new Error('That repository is public, so anyone could read your campaign. Use a private one.');
     cfg.branch = r.default_branch;
-  } catch (e) { cfg = old; throw new Error(e.status === 401 ? 'GitHub did not accept that token. Check that you copied all of it.' : e.status === 404 || e.status === 403 ? 'That token cannot open that repository. Check the name, and that the token was given access to it.' : e.status === 0 ? 'You need to be online to connect.' : e.message); }
+  } catch (e) { cfg = old; throw new Error(e.status === 401 ? 'GitHub did not accept that token. Check that you copied all of it.' : e.status === 404 || e.status === 403 ? 'That token cannot open that repository. Check the name, and that the token was given access to it.' : e.status === 0 ? 'You need to be online to connect.' : e.message); } finally { trying = null; }
   if (old && old.repo !== cfg.repo) { await S.markAllDirty(); for (const b of await S.idbAll('blobs')) await S.idbPut('blobs', { ...b, synced: false }); }
   await store(); set({ state: 'ok', msg: '' }); return run();
 }
