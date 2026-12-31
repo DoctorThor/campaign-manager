@@ -324,17 +324,33 @@ const conflicts = d => (d.conflicts || []).map(c => `<div class="conf"><p><b>Two
 // ---- the players' website
 const shareBtn = d => btn('share', isShared(d) ? 'Shared with players' : 'Share with players', d.id, isShared(d) ? 'on' : '');
 const quote = l => l.map(n => `<li><b>${esc(n.name)}</b> ${esc(n.why)}</li>`).join('');
-export function shareBox(d) { // exactly what players would get, before they get it
-  const on = isShared(d), p = d.kind === 'map' ? null : preview(d), n = notice(d, [...S.docs.values()].filter(x => x.camp === d.camp)), f = d.kind === 'map' ? [] : fieldsOf(d), bad = broken(d);
+// Pages that players do not have but will read the name of, each once, with a tick to share it too. `notes` is [[page, what notice() found]]
+function unsharedIn(notes) {
+  const m = new Map(); for (const [d, l] of notes) for (const n of l) { if (!n.id) continue; const p = m.get(n.id) || { d: S.docs.get(n.id), as: new Set(), on: new Set() }; if (n.name.toLowerCase() !== titleOf(p.d).toLowerCase()) p.as.add(`“${n.name}”`); p.on.add(titleOf(d)); m.set(n.id, p); }
+  return [...m.values()].sort((a, b) => byTitle(a.d, b.d));
+}
+const few = (l, most = 3) => l.slice(0, most).join(', ') + (l.length > most ? ` and ${l.length - most} more` : '');
+function namesBox(notes, on, many) {
+  if (!notes.length) return ''; const l = unsharedIn(notes), rest = notes.map(([d, n]) => [d, n.filter(x => !x.id)]).filter(x => x[1].length);
+  const row = ({ d, as, on: at }) => { const bad = broken(d), say = [d.kind === 'map' ? 'Map' : (TYPES[d.type] || TYPES.note)[0], as.size && `Written as ${few([...as])}`, many && `On ${few([...at])}`, bad ? 'It has a line with ::: that must be fixed first' : d.gm && 'Hidden from players until you share it'].filter(Boolean).join('. ');
+    return `<li><label class="chk"><input type="checkbox" id="al-${d.id}" data-also="${d.id}"${d.gm ? ' data-gm="1"' : ''}${bad ? ' disabled' : on.has(d.id) ? ' checked' : ''}><span><b>${esc(titleOf(d))}</b> is not shared <small>${esc(say)}</small></span></label><button data-act="peek" data-x="${d.id}" aria-label="Look at ${esc(titleOf(d))}">Look</button></li>`; };
+  return `<div class="conf"><p><b>Names to check.</b> Players will be able to read these${many ? '' : ' here'}.${l.length ? ' Tick a page to share it too, or look at what players would see on it first.' : ''}</p>${l.length ? `<ul class="gaps">${l.map(row).join('')}</ul>${l.filter(p => !p.d.gm && !broken(p.d)).length > 1 ? `<div class="acts">${btn('alsoAll', 'Tick all')}</div>` : ''}` : ''}${rest.map(([d, n]) => `${many ? `<p><b>On <a href="#d-${d.id}">${esc(titleOf(d))}</a></b></p>` : ''}<ul>${quote(n)}</ul>`).join('')}</div>`;
+}
+export function shareActs(id, n, back) { // the buttons under a page, or under the last look before publishing (no id). n is how many other pages are ticked
+  const d = S.docs.get(id), on = isShared(d), more = n ? btn('alsoGo', `Share ${some(n, 'page')}`, '', 'go') : '', leave = back ? btn('shareBack', 'Back', '', on && !n ? 'go' : '') : on ? btn('close', 'Done', '', n ? '' : 'go') : '';
+  return `<div class="acts foot" id="sact" data-x="${id}">${!d ? (more || btn('pubGo', 'Publish now', '', 'go')) + btn('close', 'Not yet') : on ? btn('unshare', 'Stop sharing', d.id, 'bad') + more + leave : (broken(d) ? more : btn('shareYes', `Share this page${n ? ` and ${n} more` : ''}`, d.id, 'go')) + leave}</div>`;
+}
+export function shareBox(d, also = new Set(), back = false) { // exactly what players would get, before they get it
+  const p = d.kind === 'map' ? null : preview(d), n = notice(d, [...S.docs.values()].filter(x => x.camp === d.camp)), f = d.kind === 'map' ? [] : fieldsOf(d), bad = broken(d), names = namesBox(n.length ? [[d, n]] : [], also);
   const pins = (d.pins || []).map(x => S.docs.get(x.to)).filter(isShared), far = apart(d, [...S.docs.values()].filter(x => x.camp === d.camp && x.id !== d.id && isShared(x)).sort(byTitle));
   return `<div class="share">${d.gm ? '<p>This page is hidden from players now. Sharing it also shows it in player view.</p>' : ''}
   ${f.length ? `<fieldset><legend>Details players can see</legend>${f.map(k => `<label class="chk"><input type="checkbox" id="sh-${esc(k.replace(/\W/g, '_'))}" data-show="${d.id}" data-k="${esc(k)}"${shows(d, k) ? ' checked' : ''}> ${esc(k)}</label>`).join('')}</fieldset>` : ''}
   ${d.img ? inp(d, 'alt', 'Describe the picture, for players who cannot see it', { ph: d.kind === 'map' ? 'A harbour town on the north shore' : 'A tall figure in a grey coat' }) : ''}
   <h3>What players will see</h3><div class="seen"><h2>${esc(titleOf(d))}</h2>${picture(d.img, 'pic', titleOf(d))}${p?.fields.length ? `<dl>${p.fields.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>` : ''}${p ? `<div class="md">${p.body || '<p class="mut">No text.</p>'}</div>` : `<p>${pins.length ? 'Pins: ' + pins.map(x => esc(titleOf(x))).join(', ') + '.' : 'No pins. A pin appears once the page it opens is shared.'} Anything drawn on the picture itself will show.${Far.ok(d.scale) ? ` Players can measure on it: the whole map is ${esc(Far.say(d.scale[0], d.scale[1]))} across.` : ''}</p>`}${far.length ? `<p>Distances to other shared places on ${far.map(([m]) => esc(titleOf(m))).join(' and ')}.</p>` : ''}</div>
   ${d.type === 'place' && skyOver(d) ? '<p class="mut">The climate and weather of this place are never shared.</p>' : ''}${calNote(d)}
-  ${n.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these here:</p><ul>${quote(n)}</ul></div>` : ''}
+  ${names}
   ${bad ? '<div class="conf"><p><b>This page cannot be shared yet.</b> It has a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p></div>' : ''}
-  <div class="acts">${on ? btn('unshare', 'Stop sharing', d.id, 'bad') + btn('close', 'Done', '', 'go') : bad ? '' : btn('shareYes', 'Share this page', d.id, 'go')}</div><p class="mut">${on ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
+  ${shareActs(d.id, (names.match(/data-also[^>]* checked/g) || []).length, back)}<p class="mut">${isShared(d) ? 'Shared.' : ''} Changes reach the website the next time you publish.</p></div>`;
 }
 function calNote(d) { // where an event stands on the shared calendar
   const c = cal(d.camp), camp = S.docs.get(d.camp); if (d.type !== 'event' || d.kind !== 'entry' || !c) return ''; const e = onCal(c, d), p = e && Cal.place(c, e);
@@ -368,16 +384,16 @@ export function players() {
   <section><h2>Repository</h2><p>${esc(s.repo)}</p>${btn('siteOff', 'Use a different repository')}<p class="mut" style="margin-top:8px">The website that is there now stays up until you delete that repository on GitHub.</p></section></div>`;
 }
 const inPlan = d => titleOf(d) + (d.kind === 'script' ? ', transcript' : '');
-export function plan(p) { // the last look before anything is sent
+export function plan(p, also = new Set(), lately = []) { // the last look before anything is sent. `lately` names what was shared from here just now
   const names = l => `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, part = (h, l) => l.length ? `<h3>${h} <small class="mut">${l.length}</small></h3>${names(l)}` : '';
-  const { b, notes, missing, at } = p, of = k => p.cal === k ? ['The calendar'] : [], added = [...of('added'), ...p.added.map(inPlan)], changed = [...of('changed'), ...p.changed.map(inPlan)], gone = [...of('gone'), ...p.gone];
+  const { b, notes, missing, at } = p, check = namesBox(notes, also, true), of = k => p.cal === k ? ['The calendar'] : [], added = [...of('added'), ...p.added.map(inPlan)], changed = [...of('changed'), ...p.changed.map(inPlan)], gone = [...of('gone'), ...p.gone];
   if (b.stop.length) return `<div class="conf"><p><b>Nothing can be published yet.</b> These pages have a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p>${names(b.stop.map(titleOf))}</div>`;
-  return `<div class="share">${part('New for players', added)}${part('Updated', changed)}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
+  return `<div class="share">${lately.length ? `<p role="status"><b>Shared ${esc(few(lately))}.</b> Included below. ${btn('alsoUndo', 'Undo', '', 'lk')}</p>` : ''}${part('New for players', added)}${part('Updated', changed)}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
   ${gone.length ? '<p class="mut">Pages taken out leave the website, but someone may already have read or saved them.</p>' : ''}
-  ${notes.length ? `<div class="conf"><p><b>Names to check.</b> Players will be able to read these:</p>${notes.map(([d, n]) => `<p><b>On <a href="#d-${d.id}">${esc(titleOf(d))}</a></b></p><ul>${quote(n)}</ul>`).join('')}</div>` : ''}
+  ${check}
   ${missing.length ? `<div class="conf"><p><b>Pictures not on this device.</b> They will be left out for now:</p>${names(missing.map(titleOf))}</div>` : ''}
   ${at.on ? '' : `<div class="conf"><p><b>One step left on GitHub.</b> ${at.open ? '' : 'GitHub only hosts websites from public repositories on its free plan, and this one is private. '}After publishing, open <a href="https://github.com/${esc(at.repo)}/settings/pages" target="_blank" rel="noopener">its Pages settings</a>, choose <b>Deploy from a branch</b>, pick <b>${esc(at.branch)}</b> and save. You do this once.</p></div>`}
-  <div class="acts">${btn('pubGo', 'Publish now', '', 'go')}${btn('close', 'Not yet')}</div></div>`;
+  ${shareActs('', (check.match(/data-also[^>]* checked/g) || []).length)}</div>`;
 }
 
 // ---- the campaign's calendar

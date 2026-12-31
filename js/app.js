@@ -20,7 +20,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
-import { isShared } from './public.js';
+import { broken, isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
 import { settle, reach, spacing, within } from './web.js';
@@ -135,12 +135,13 @@ document.addEventListener('change', async e => {
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.temp) { const [en, c] = t.dataset.temp.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), temp = Math.max(0, Math.floor(+t.value) || 0); t.value = temp || ''; return y.src ? S.patch(y.pc, { temp }) : comb(en, c, { temp }); } // a party member's are kept on their sheet
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
-  if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id)); pictures(dlg); return document.getElementById(id)?.focus(); }
+  if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id), ticked(), trail.length > 0); pictures(dlg); alsoCount(); return document.getElementById(id)?.focus(); }
   if (t.dataset.tick) { const [s, k, i, by] = t.dataset.tick.split(' '); return S.patch(s, { [k]: S.docs.get(s)[k].map(x => x.id === i ? { ...x, done: t.checked ? by : '' } : x) }); }
   if (t.dataset.sb) { sb.list[t.dataset.sb].on = t.checked; return statCount(); } if (t.dataset.sbh) { sb.list[t.dataset.sbh].how = t.value; return; }
   if (t.dataset.mix) { const m = st.local.mix; t.checked ? m.off.delete(t.dataset.mix) : m.off.add(t.dataset.mix); return mixDraw(); }
   if (t.name === 'mixb') { st.local.mix.both = t.value === '1'; return mixDraw(); }
   if (t.id === 'mixf' || t.id === 'mixi') { const m = st.local.mix; t.id === 'mixf' ? mixTo(t.value, t.value === m.into ? m.from : m.into) : mixTo(t.value === m.from ? m.into : m.from, t.value); return mixDraw(); }
+  if (t.dataset.also) return alsoCount();
   if (t.dataset.gap) { const g = st.local.gap; t.checked ? g.on.add(t.dataset.gap) : g.on.delete(t.dataset.gap); return gapDraw(); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
@@ -275,7 +276,17 @@ function cutTo(id, how, words) {
 }
 // ---- the calendar: st.cal holds the day looked at, S.docs.get(st.camp).cal everything that is kept
 function calTo(at) { st.cal = { camp: st.camp, at }; draw(); }
-let backCal = false; const shareEnd = () => { if (!backCal) return dlg.close(); backCal = false; modal('Share the calendar', V.calBox()); }; // an event opened from the calendar's list leads back to it
+// Sharing. A page opened from the calendar's list, from the names to check on another page or from the last look before publishing leads back there
+let trail = [], lately = []; const shareEnd = () => { const f = trail.pop(); if (f) f(); else dlg.close(); };
+const ticked = () => new Set([...dlg.querySelectorAll('[data-also]:checked')].map(x => x.dataset.also));
+const shareOpen = (id, on) => { const d = S.docs.get(id); modal(titleOf(d), V.shareBox(d, on, trail.length > 0)); };
+function shareAll(ids) { lately = ids.map(i => S.docs.get(i)).filter(d => d && !d.deleted && !broken(d)).map(d => [d.id, { share: d.share ?? false, gm: d.gm ?? false }]); for (const [i] of lately) S.patch(i, { share: true, gm: false }); const n = lately.length; shareEnd(); if (route !== 'players') toast(n > 1 ? `Shared ${n} pages. Players see them once you publish.` : 'Shared. Players see it once you publish.', 'Player website', () => go('players')); }
+function alsoCount() { const l = [...dlg.querySelectorAll('[data-also]:not(:disabled,[data-gm])')], a = $('#sact'), all = $('#dlg [data-act=alsoAll]'); a.outerHTML = V.shareActs(a.dataset.x, ticked().size, trail.length > 0); if (all) all.textContent = l.every(x => x.checked) ? 'Untick all' : 'Tick all'; }
+async function replan(on = new Set()) { // more was shared from the last look, so it is worked out again. Until then nothing can be published
+  const r = ready; if (!r) return dlg.close(); ready = null; dlg.querySelectorAll('button:not(.x)').forEach(b => { b.disabled = true; });
+  try { ready = { id: r.id, plan: await Pub.review(r.id, r.plan.at) }; } catch (e) { V.pub.err = e.message; dlg.close(); return; }
+  if (dlg.open && route === 'players') { modal('Before you publish', V.plan(ready.plan, on, lately.map(([i]) => titleOf(S.docs.get(i))))); alsoCount(); $('#sact .go').focus({ preventScroll: true }); }
+}
 const sitePut = x => { const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, ...x } }); };
 const calRaw = () => structuredClone(S.docs.get(st.camp).cal), calPut = cal => S.patch(st.camp, { cal });
 function calToday(at, words) { const c = V.cal(), was = S.docs.get(st.camp).cal.now, n = Cal.number(c, at), l = Cal.between(c, live('entry').filter(d => d.type === 'event'), n, n + 1).filter(e => e.n === n && !(st.playerView && e.d.gm)).map(e => titleOf(e.d)); calPut({ ...calRaw(), now: at }); calTo(at); toast(`${words} ${Cal.dayText(c, at)}${l.length ? `. ${l.join(', ')}` : ''}`, 'Undo', () => { calPut({ ...calRaw(), now: was }); calTo(was); }); }
@@ -355,9 +366,18 @@ const A = {
   rmImg(id) { const d = S.docs.get(id), old = d.img; S.patch(id, { img: null }); toast('Picture removed', 'Undo', () => S.patch(id, { img: old })); },
   toggleGm: id => { const gm = !S.docs.get(id).gm; S.patch(id, gm ? { gm, share: false } : { gm }); },
   // the players' website
-  shareEvt(id) { A.share(id); backCal = true; },
-  share(id) { flush(); backCal = false; modal(titleOf(S.docs.get(id)), V.shareBox(S.docs.get(id))); },
-  shareYes(id) { flush(); S.patch(id, { share: true, gm: false }); shareEnd(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
+  shareEvt(id) { flush(); trail = [() => modal('Share the calendar', V.calBox())]; shareOpen(id); },
+  share(id) { flush(); trail = []; shareOpen(id); },
+  shareYes(id) { flush(); shareAll([id, ...ticked()]); },
+  peek(id) { // what players would see on a page named in the open box, and back again with the ticks kept
+    flush(); const from = $('#sact').dataset.x, on = ticked(), top = dlg.scrollTop; lately = [];
+    trail.push(async () => { from ? shareOpen(from, on) : await replan(on); if (!dlg.open) return; dlg.scrollTop = top; ($(`#dlg [data-act=peek][data-x="${id}"]`) || $('#sact .go'))?.focus({ preventScroll: true }); if ($('#sact')) alsoCount(); });
+    shareOpen(id); dlg.scrollTop = 0;
+  },
+  shareBack() { flush(); shareEnd(); },
+  alsoAll() { const l = [...dlg.querySelectorAll('[data-also]:not(:disabled,[data-gm])')], on = !l.every(x => x.checked); l.forEach(x => { x.checked = on; }); alsoCount(); },
+  alsoGo() { flush(); if (!$('#sact').dataset.x) trail = [() => replan()]; shareAll([...ticked()]); },
+  alsoUndo() { const on = ticked(); for (const [i, was] of lately) S.patch(i, was); lately = []; replan(on); },
   unshare(id) { flush(); S.patch(id, { share: false }); shareEnd(); toast('No longer shared. Publish to take it off the website.', 'Player website', () => go('players')); },
   tell(id) { flush(); modal('Share this transcript', V.tellBox(S.docs.get(id))); },
   tellYes(id) { const d = Ear.script(id); S.patch(d.id, { share: true, told: Object.fromEntries(Object.keys(d.parts).map(p => [p, 1])) }); dlg.close(); toast('Shared. Players see it once you publish.', 'Player website', () => go('players')); },
@@ -369,7 +389,7 @@ const A = {
   async copySite(u) { await navigator.clipboard.writeText(u); toast('Link copied'); },
   siteOff() { flush(); const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, repo: '', at: 0 } }); },
   async pubCheck() {
-    if (V.pub.busy) return; flush(); const id = st.camp; V.pub.err = ''; V.pub.busy = 'Checking…'; draw(); ready = null;
+    if (V.pub.busy) return; flush(); const id = st.camp; V.pub.err = ''; V.pub.busy = 'Checking…'; draw(); ready = null; trail = []; lately = [];
     try { ready = { id, plan: await Pub.prepare(id) }; } catch (e) { V.pub.err = e.message; } V.pub.busy = ''; draw(); if (ready && route === 'players') modal('Before you publish', V.plan(ready.plan));
   },
   async pubGo() {
