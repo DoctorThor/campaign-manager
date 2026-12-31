@@ -34,7 +34,7 @@ function type({ text, whole }) {
 }
 function obey(what) {
   const t = target(); tail = null; if (!t) return;
-  if (what === 'scratch') { const s = steps.pop(); if (s && s.id === t.id && t.value.slice(s.a, s.a + s.now.length) === s.now) write(t, s.a, s.a + s.now.length, s.was); else steps = []; talk.near = null; return; }
+  if (what === 'scratch') { const s = steps.pop(); if (s && s.id === t.id && t.value.slice(s.a, s.a + s.now.length) === s.now) write(t, s.a, s.a + s.now.length, s.was); else steps = []; if (talk.near && !t.value.includes(talk.near.said)) talk.near = null; return; }
   if (t.tagName === 'INPUT') return; const a = t.selectionStart, start = !a || t.value[a - 1] === '\n';
   step(t, a, t.selectionEnd, { line: '\n', paragraph: '\n\n', bullet: start ? '- ' : '\n- ' }[what]);
 }
