@@ -2,15 +2,16 @@
 import * as S from './store.js';
 import { esc, inline, render, links, plain } from './md.js';
 import { signed } from './dice.js';
-import { AB, ABN, SKILLS, CLASSES, R, TYPES, PLURAL, STATUS, XP, mod, pb, crText, budget } from './rules.js';
+import { AB, ABN, SKILLS, CLASSES, R, TYPES, PLURAL, STATUS, LIFE, XP, mod, pb, crText, budget } from './rules.js';
 import { rec, now, audioEnd, player, position } from './rec.js';
 import { talk } from './speak.js';
 import { job, script, lines, waiting as unheard } from './scribe.js';
 import { lexicon, mentions } from './mentions.js';
+import { question, pagesFor } from './ask.js';
 import { clock, waits } from './lines.js';
 import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
-import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales, calShared, onCal } from './public.js';
+import { address, apart, isShared, preview, notice, fieldsOf, shows, broken, tale, tales, calShared, onCal, rolls } from './public.js';
 import { desk, phone, host } from './host.js';
 import { conf, inFolder, home as keeper, canSend, shelf, line } from './folder.js';
 import * as Far from './measure.js';
@@ -224,29 +225,42 @@ const pageImages = d => { const l = visible(live('image')).filter(m => (m.on || 
 const tools = (cls = '') => `<div class="mdt${cls}">${desk ? `<button data-act="talk" class="${talk.on ? 'on' : ''}" title="Voice typing (Ctrl Shift D)">${icon('sessions')}Speak</button>` : ''}${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('boxMenu', 'Box')}${btn('cardMenu', 'Fight or stat block')}${btn('fmtHelp', 'Formatting guide')}</div>`;
 export const boxMenu = () => `<p>Choose one and fill it in. Lines you had selected go inside.</p><div class="types">${[['infobox', 'Quick facts', 'facts'], ['read', 'Read aloud', 'read'], ['note', 'Note', 't-blue'], ['hint', 'Hint', 't-green'], ['warning', 'Warning', 't-gold'], ['danger', 'Danger', 't-rust'], ['spell', 'Spell card', 't-violet']].map(([k, t, c]) => btn('box', t, k, 'call ' + c)).join('')}</div><h3>Item card</h3><div class="types">${[['common', 'Common', 't-grey'], ['uncommon', 'Uncommon', 't-green'], ['rare', 'Rare', 't-blue'], ['veryrare', 'Very rare', 't-violet'], ['legendary', 'Legendary', 't-gold'], ['artifact', 'Artifact', 't-rust']].map(([k, t, c]) => btn('box', t, 'item-' + k, 'call ' + c)).join('')}</div>`;
 export function entry(d) {
-  const T = TYPES[d.type] || TYPES.note, ed = st.edit === d.id && !st.playerView, back = visible(backlinks(d));
+  const T = TYPES[d.type] || TYPES.note, ed = st.edit === d.id && !st.playerView, back = visible(backlinks(d)), tab = back.length && history.state?.page === 'back' ? 'back' : 'page'; // the tab belongs to the visit: Back returns to it, a new link opens the page itself
   const keys = st.playerView ? fieldsOf(d) : [...new Set([...T[1], ...Object.keys(d.fields || {}).filter(k => d.fields[k])])]; // fieldsOf leaves out the climate
+  const also = st.playerView ? '' : (d.alias || '').split(',').map(x => x.trim()).filter(Boolean).join(', '), lists = ed ? [] : rolls(d, visible(live('entry')), (x, k) => String(x.fields?.[k] ?? ''), find, st.playerView);
+  const roll = ([n, l]) => { const k = 'roll' + n + d.id, all = st.open[k] || l.length <= 6; return `<div><dt>${n}</dt><dd><ul>${(all ? l : l.slice(0, 5)).map(x => `<li><a href="#d-${x.id}">${esc(titleOf(x))}</a></li>`).join('')}</ul>${l.length > 6 ? btn('openC', all ? 'Show fewer' : `Show all ${l.length}`, k, 'lk') : ''}</dd></div>`; };
   const side = `<aside class="side">${listTools()}<div id="plist">${pageList(d.id)}</div></aside>`;
   if (d.gm && st.playerView) return '<p class="empty">This page is hidden in player view.</p>';
   if (ed) return `<div class="two">${side}<article class="page edit">
     <div class="head">${inp(d, 'title', null, { ph: 'Page name', aria: 'Page name' })}${btn('doneEdit', 'Done', d.id, 'go')}</div>
-    <div class="grid">${inp(d, 'type', 'Type', { opts: Object.keys(TYPES).map(t => [t, TYPES[t][0]]) })}${keys.map(k => inp(d, 'fields.' + k, k, k === 'Status' ? { opts: ['', ...STATUS] } : k === 'Climate' && d.type === 'place' ? { opts: climates(d) } : k === 'Repeats' && d.type === 'event' ? { opts: [...new Set(['', 'Every year', d.fields?.Repeats || ''])] } : { ph: k === 'Lasts' && d.type === 'event' ? '1 day' : '' })).join('')}</div>${evtWhen(d, true)}
+    <div class="grid">${inp(d, 'type', 'Type', { opts: Object.keys(TYPES).map(t => [t, TYPES[t][0]]) })}${keys.map(k => inp(d, 'fields.' + k, k, k === 'Status' ? { opts: ['', ...STATUS] } : k === 'Alive or dead' ? { opts: [...new Set(['', ...LIFE, d.fields?.[k] || ''])] } : k === 'Climate' && d.type === 'place' ? { opts: climates(d) } : k === 'Repeats' && d.type === 'event' ? { opts: [...new Set(['', 'Every year', d.fields?.Repeats || ''])] } : { ph: k === 'Lasts' && d.type === 'event' ? '1 day' : '' })).join('')}</div>${evtWhen(d, true)}
     ${tools()}
     <div class="ta">${inp(d, 'body', null, { area: 16, aria: 'Page text', ph: 'Write here. Type [[ to link to another page.' })}<div id="ac" hidden></div></div>
     <div class="grid">${inp(d, 'tagText', 'Tags, separated by commas').replace('value=""', `value="${esc((d.tags || []).join(', '))}"`)}${inp(d, 'alias', 'Other names, separated by commas')}</div>
     <div class="acts">${btn('setImg', d.img ? 'Change picture' : 'Add a picture', d.id)}${d.img ? btn('rmImg', 'Remove picture', d.id) : ''}${btn('newImages', 'Add images to this page', d.id)}${shareBtn(d)}${btn('toggleGm', d.gm ? 'Hidden from players' : 'Hide from players', d.id, d.gm ? 'on' : '')}${btn('history', 'History', d.id)}${btn('del', 'Delete page', d.id, 'bad')}</div></article></div>`;
   return `<div class="two">${side}<article class="page">
     <div class="head"><div><p class="kind">${T[0]}${d.gm ? ', hidden from players' : ''}</p><h1>${esc(titleOf(d))}</h1></div>${st.playerView ? '' : `<div class="acts">${shareBtn(d)}${btn('history', 'History', d.id)}${btn('edit', 'Edit', d.id, 'go')}</div>`}</div>
-    ${conflicts(d)}${evtWhen(d)}${st.playerView ? '' : weatherAt(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}</dl></div>` : ''}
+    ${conflicts(d)}${back.length ? `<div class="tabs" role="tablist" aria-label="Parts of the page">${[['page', 'Page'], ['back', `Mentioned in <small>${back.length}</small>`]].map(([k, t]) => `<button role="tab" id="tab-${k}" class="${tab === k ? 'on' : ''}" aria-selected="${tab === k}" aria-controls="panel" tabindex="${tab === k ? 0 : -1}" data-act="pageTab" data-x="${k}">${t}</button>`).join('')}</div><div id="panel" role="tabpanel" aria-labelledby="tab-${tab}">` : ''}${tab === 'back' ? `<ul class="ment">${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul>` : `${evtWhen(d)}${st.playerView ? '' : weatherAt(d)}<div class="body">${keys.some(k => d.fields?.[k]) || d.img || also || lists.length ? `<div class="info">${picture(d.img, 'pic', titleOf(d))}<dl>${also ? `<div><dt>Other names</dt><dd>${esc(also)}</dd></div>` : ''}${keys.filter(k => d.fields?.[k]).map(k => `<div><dt>${esc(k)}</dt><dd>${il(d.fields[k])}</dd></div>`).join('')}${lists.map(roll).join('')}</dl></div>` : ''}
     <div class="md">${md(d.body) || (st.playerView ? '' : `<p class="mut">Nothing written yet.</p>`)}${gapNote(d)}</div></div>
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
-    ${pageImages(d)}${distances(d)}${back.length ? `<section class="back"><h2>Mentioned in</h2><ul>${back.map(b => `<li><a href="#d-${b.id}">${esc(titleOf(b))}</a> <span class="mut">${snippet(b, d)}</span></li>`).join('')}</ul></section>` : ''}</article></div>`;
+    ${pageImages(d)}${distances(d)}`}${back.length ? '</div>' : ''}</article></div>`;
+}
+// A new page, by hand or by answering questions
+const HOW = [['0', 'Fill it in myself', 'Opens the page with every box to fill in'], ['1', 'Ask me questions', 'One question at a time. Skip any you like']];
+export const newBox = (ask, name) => `<fieldset class="how"><legend>How do you want to make it?</legend>${HOW.map(([v, t, h]) => `<label class="chk"><input type="radio" name="how" id="how${v}" value="${v}"${ask === (v === '1') ? ' checked' : ''}><span>${t} <small class="mut">${h}</small></span></label>`).join('')}</fieldset><h3>What is it?</h3><div class="types">${Object.entries(TYPES).map(([k, [t]]) => btn(name ? 'createAs' : 'newEntry', t, name ? `${k} ${name}` : k)).join('')}</div>`;
+export function askBox(w, d, all) {
+  const k = all[w.i], { q, ph, area, pick, hints } = question(w.type, k, w.name), opts = k === 'Climate' ? climates(d) : pick?.map(o => [o, o || 'Not set']), kinds = pagesFor(k);
+  const names = [...hints, ...live('entry').filter(x => kinds.includes(x.type) && x.id !== w.id).map(titleOf), ...(kinds.includes('pc') ? live('pc').map(titleOf) : [])].sort(hints.length ? () => 0 : (a, b) => a.localeCompare(b));
+  const box = opts ? `<select id="wq" name="v">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === w.val ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : area ? `<textarea id="wq" name="v" rows="7" placeholder="${esc(ph)}">${esc(w.val)}</textarea>` : `<input id="wq" name="v" autocomplete="off" value="${esc(w.val)}" placeholder="${esc(ph)}"${k === '' ? ' maxlength="120"' : ''}${names.length ? ' list="wql"' : ''}>${names.length ? `<datalist id="wql">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}`;
+  return `<form data-form="ask" class="quiz"><div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * (w.i + 1) / all.length)}%"></i></div><p class="mut">Question ${w.i + 1} of ${all.length}</p>
+  <label for="wq">${esc(q)}</label>${box}<p class="mut" id="wqe" role="alert"></p>${kinds.length && !opts ? '<p class="mut">Name a page you already have and it becomes a link. Separate several with commas.</p>' : ''}
+  <div class="acts">${w.i ? btn('askBack', 'Back', '').replace('<button', '<button type="button"') : ''}<button class="go" id="wqn">${w.i === all.length - 1 ? 'Finish' : w.val || !w.i ? 'Next' : 'Skip'}</button>${w.i && w.i < all.length - 1 ? btn('askEnd', 'Finish now', '').replace('<button', '<button type="button"') : ''}</div></form>`;
 }
 // The weather today at a place, for the GM only, by its own climate or by that of the place it lies in
 function skyOver(d) { // { from, c }: the place whose climate counts here. A climate typed in words of its own counts for nothing
   const seen = new Set(); while (d && !seen.has(d) && d.type === 'place') { seen.add(d); const own = String(d.fields?.Climate || '').trim(); if (own) { const c = climateOf(own); return c && { from: d, c }; } const r = String(d.fields?.Region || '').trim(); d = r && find(links(r)[0] || r); } return null;
 }
-function climates(d) {
+export function climates(d) {
   const own = String(d.fields?.Climate || ''), up = skyOver({ ...d, fields: { ...d.fields, Climate: '' } }), l = CLIMATES.map(c => [c.n, `${c.n} (${c.hint})`]);
   return [['', up ? `Same as ${titleOf(up.from)} (${up.c.n})` : 'Not set'], ...(own && !CLIMATES.some(c => c.n === own) ? [[own, own]] : []), ...l];
 }

@@ -24,15 +24,17 @@ export const loadRules = () => Promise.all(Object.keys(R).map(async k => { BOOK[
 export const addOwn = l => { own = l; Object.keys(R).forEach(shelve); }; // homebrew sits among the built-in rules
 
 export const TYPES = {
-  npc: ['Character', ['Role', 'Ancestry', 'Home', 'Faction', 'Wants', 'Voice and manner']],
-  place: ['Place', ['Kind', 'Region', 'Climate', 'Ruler', 'Population', 'Known for']],
-  faction: ['Faction', ['Leader', 'Headquarters', 'Goal', 'Allies', 'Enemies']],
+  npc: ['Character', ['Titles', 'Role', 'Ancestry', 'Age', 'Alive or dead', 'Home', 'Faction', 'Family', 'Deity', 'Languages', 'Wants', 'Voice and manner']],
+  place: ['Place', ['Kind', 'Region', 'Climate', 'Ruler', 'Government', 'Population', 'Peoples', 'Religion', 'Trade', 'Known for']],
+  faction: ['Faction', ['Kind', 'Leader', 'Headquarters', 'Goal', 'Symbol', 'Founded', 'Members', 'Deity', 'Allies', 'Enemies']],
+  deity: ['Deity', ['Titles', 'Symbol', 'Portfolio', 'Alignment', 'Home plane', 'Worshipers']],
   quest: ['Quest', ['Status', 'Given by', 'Where', 'Reward']],
-  item: ['Item', ['Kind', 'Rarity', 'Held by', 'Found at']],
-  creature: ['Creature', ['AC', 'HP', 'Initiative bonus', 'CR', 'Habitat']],
-  event: ['Event', ['Year', 'Date', 'Repeats', 'Lasts', 'Where', 'Who']],
+  item: ['Item', ['Kind', 'Rarity', 'Attunement', 'Value', 'Creator', 'Held by', 'Found at']],
+  creature: ['Creature', ['AC', 'HP', 'Initiative bonus', 'CR', 'Size', 'Creature type', 'Alignment', 'Languages', 'Habitat']],
+  event: ['Event', ['Year', 'Date', 'Repeats', 'Lasts', 'Kind', 'Where', 'Who', 'Part of', 'Cause', 'Outcome']],
   lore: ['Lore', ['Subject']],
   note: ['Note', []]
 };
-export const PLURAL = { npc: 'Characters', place: 'Places', faction: 'Factions', quest: 'Quests', item: 'Items', creature: 'Creatures', event: 'Events', lore: 'Lore', note: 'Notes' };
+export const PLURAL = { npc: 'Characters', place: 'Places', faction: 'Factions', deity: 'Deities', quest: 'Quests', item: 'Items', creature: 'Creatures', event: 'Events', lore: 'Lore', note: 'Notes' };
+export const LIFE = ['Alive', 'Dead', 'Missing', 'Undead', 'Unknown'];
 export const STATUS = ['Not started', 'Active', 'Done', 'Failed'];

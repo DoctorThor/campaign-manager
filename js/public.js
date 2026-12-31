@@ -9,7 +9,9 @@ import { page as almanac } from './almanac.js';
 import { clock, open } from './lines.js';
 
 export const MARK = '.campaign-site'; // names the campaign a website repository belongs to
-const NOTES = { npc: ['Wants', 'Voice and manner'], creature: ['AC', 'HP', 'Initiative bonus', 'CR'] }; // written for the GM, so off until turned on
+const NOTES = { // off until turned on: written for the GM, or added in 1.30, when a page shared before could already hold a fact of that name that players did not see
+  npc: ['Wants', 'Voice and manner', 'Titles', 'Age', 'Alive or dead', 'Family', 'Deity', 'Languages'], place: ['Government', 'Peoples', 'Religion', 'Trade'], faction: ['Kind', 'Symbol', 'Founded', 'Members', 'Deity'],
+  item: ['Attunement', 'Value', 'Creator'], creature: ['AC', 'HP', 'Initiative bonus', 'CR', 'Size', 'Creature type', 'Alignment', 'Languages'], event: ['Kind', 'Part of', 'Cause', 'Outcome'] };
 export function address(repo) { const [o, n] = repo.toLowerCase().split('/'); return `https://${o}.github.io/${n === o + '.github.io' ? '' : repo.split('/')[1] + '/'}`; }
 export const titleOf = d => (d.title || d.name || '').trim() || 'Untitled';
 export const isShared = d => !!d && !d.deleted && !d.gm && d.share === true && ['entry', 'map'].includes(d.kind);
@@ -20,6 +22,14 @@ const seen = d => d.kind === 'map' ? [] : fieldsOf(d).filter(k => shows(d, k)).m
 const textOf = d => ['map', 'script'].includes(d.kind) ? '' : strip(d.body), said = d => plain([titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].join('\n'), true);
 const kindOf = d => d.kind === 'script' ? 'Session' : d.kind === 'map' ? 'Map' : (TYPES[d.type] || TYPES.note)[0], byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
 const pic = (d, up = '../', cls = '') => d.img?.blob ? `<img${cls} src="${up}media/${d.img.blob}.webp" alt="${esc(d.alt || (d.kind === 'map' ? 'Map: ' : 'Picture of ') + titleOf(d))}">` : '';
+
+// Lists in the side bar that come from facts on other pages. `value` gives a page's fact as the reader may see it. With `strict`, a name written
+// without a link counts only when it is the page's title, so a list never tells players whose other name it is
+const ROLLS = { place: [['Lives here', 'npc', 'Home'], ['Places here', 'place', 'Region'], ['Factions here', 'faction', 'Headquarters']], faction: [['Known members', 'npc', 'Faction']] };
+export function rolls(d, pages, value, find, strict) {
+  const names = v => { const l = links(v), t = v.trim(); return l.length ? l.some(x => find(x) === d) : !!t && find(t) === d && (!strict || titleOf(d).toLowerCase() === t.toLowerCase()); };
+  return d.kind !== 'entry' ? [] : (ROLLS[d.type] || []).map(([n, t, k]) => [n, pages.filter(x => x !== d && x.kind === 'entry' && x.type === t && names(value(x, k))).sort(byTitle)]).filter(x => x[1].length);
+}
 
 // A session's transcript as players get it: its title, number, date and the lines left open. Nothing else of the session is read here
 export function tale(d, s, all = false) {
@@ -115,7 +125,8 @@ ${rows.join('\n')}
   for (const d of pages) {
     if (d.img?.blob) media.set(d.img.blob, { ref: d.img, max: d.kind === 'map' ? 3200 : 1400, page: d });
     const back = [...pages, ...talk].filter(x => x !== d && (out.get(x).has(d) || pins(x).some(p => p.d === d))), ps = pins(d), f = seen(d), body = d.kind === 'map' ? '' : outline(render(textOf(d), o));
-    const side = f.length || (d.img && d.kind === 'entry') ? `<aside class="info" aria-label="At a glance">${pic(d)}${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}</aside>` : '';
+    const lists = rolls(d, pages, (x, k) => seen(x).find(y => y[0] === k)?.[1] || '', t => at.get(t.toLowerCase()), true).map(([n, l]) => { const r = l.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`), c = r.length > 6 ? 5 : 6; return `<div><dt>${n}</dt><dd><ul>${r.slice(0, c).join('')}</ul>${r.length > c ? `<details><summary>Show ${r.length - c} more</summary><ul>${r.slice(c).join('')}</ul></details>` : ''}</dd></div>`; }).join('');
+    const side = f.length || lists || (d.img && d.kind === 'entry') ? `<aside class="info" aria-label="At a glance">${pic(d)}${f.length || lists ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}${lists}</dl>` : ''}</aside>` : '';
     const row = x => `<li><a href="${x.to}.html">${esc(titleOf(pages.find(p => p.id === x.to)))}</a> <span>${esc(Far.say(x.n, x.unit, 'en'))}</span></li>`; // always 'en', so that every device writes the same page
     const near = apart(d, pages).map(([m, l]) => { const r = l.map(x => row({ ...x, unit: m.scale[1] })), n = r.length > 9 ? 8 : 9; return `<p class="mut">In a straight line on <a href="${m.id}.html">${esc(titleOf(m))}</a></p><ul class="list">${r.slice(0, n).join('')}</ul>${r.length > n ? `<details><summary>Show ${r.length - n} more</summary><ul class="list">${r.slice(n).join('')}</ul></details>` : ''}`; }).join('');
     const map = d.kind === 'map' && d.img ? `<div class="map"${Far.ok(d.scale) ? ` data-wide="${+d.scale[0]}" data-unit="${esc(d.scale[1])}" data-tall="${+d.scale[2]}"` : ''} tabindex="0" role="region" aria-label="${esc(titleOf(d))}, scrolls"><div class="sheet">${pic(d)}${ps.map(p => `<a class="pin" style="left:${p.x}%;top:${p.y}%" href="${p.d.id}.html">${esc(titleOf(p.d))}</a>`).join('')}</div></div><p><a href="../media/${d.img.blob}.webp">Open the map picture on its own</a></p>` : '';
@@ -123,7 +134,7 @@ ${rows.join('\n')}
     files.set(`p/${d.id}.html`, shell(site, titleOf(d), `<article class="${side ? 'with' : ''}">
 <div class="title"><p class="kind">${kindOf(d)}</p><h1>${esc(titleOf(d))}</h1></div>
 ${side}<div class="text">${when}${map}${body || (d.kind === 'map' || side ? '' : '<p class="mut">Nothing more is known yet.</p>')}${ps.length ? `<h2>On this map</h2><ul class="list">${[...new Set(ps.map(p => p.d))].sort(byTitle).map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a></li>`).join('')}</ul>` : ''}${near ? `<section class="far"><h2>Distances</h2>${near}</section>` : ''}</div>
-${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Mentioned in</h2><ul class="list">${back.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a> <span class="mut">${kindOf(x)}</span></li>`).join('')}</ul></section>` : ''}
+${back.length ? `<details class="back"><summary>Mentioned in <small>${back.length}</small></summary><ul class="list">${back.map(x => `<li><a href="${x.id}.html">${esc(titleOf(x))}</a> <span class="mut">${kindOf(x)}</span></li>`).join('')}</ul></details>` : ''}
 </article>`, '../'));
   }
   const groups = [...Object.keys(TYPES).map(t => [PLURAL[t], pages.filter(d => d.kind === 'entry' && (TYPES[d.type] ? d.type : 'note') === t)]), ['Maps', pages.filter(d => d.kind === 'map')]].filter(g => g[1].length), intro = strip(camp.site?.intro || '');
