@@ -50,5 +50,6 @@ try {
     while (Date.now() - t0 < 38000) { const v = await text(); if (v !== last) { last = v; console.log(((Date.now() - t0) / 1000).toFixed(1), JSON.stringify(v)); if (++n === 3) await shot('voice-writing'); } await wait(150); }
     await shot('voice-done'); await off(); console.log(JSON.stringify(await text())); assert.match(await text(), /harbor/i); assert.doesNotMatch(await text(), /scratch|wrong/i); 
   });
+  await step('the program closes by itself', async () => { const gone = new Promise(r => app.process().once('exit', r)); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close()); await Promise.race([gone, wait(14000).then(() => { throw new Error('did not close'); })]); }); // Windows keeps the files of a killed one locked
   assert.deepEqual(errors, []); console.log('no page errors');
-} catch (e) { console.log(errors.join('\n')); await p.screenshot({ path: path.join(shots || os.tmpdir(), 'voice-failed.png') }).catch(() => {}); throw e; } finally { app.process().kill('SIGKILL'); await wait(800); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
+} catch (e) { console.log(errors.join('\n')); await p.screenshot({ path: path.join(shots || os.tmpdir(), 'voice-failed.png') }).catch(() => {}); app.process().kill('SIGKILL'); await wait(1500); throw e; } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
