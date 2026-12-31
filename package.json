@@ -1,7 +1,7 @@
 {
   "name": "campaign-manager",
   "productName": "Campaign Manager",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "description": "Campaign and worldbuilding manager for D&D",
   "author": "DoctorThor",
   "private": true,

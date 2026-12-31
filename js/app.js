@@ -16,6 +16,7 @@ import { lookOf } from './looks.js';
 import * as Mix from './combine.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
+import { tree } from './tree.js';
 import { same } from './merge.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
@@ -40,11 +41,11 @@ const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeli
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
 
 function draw() {
-  V.fresh(); stale = false; route = location.hash.slice(1) || 'home';
+  V.fresh(); stale = false; route = location.hash.slice(1) || 'home'; if (route !== lastRoute) st.peek = new Set();
   let html, tab = route;
   if (route.startsWith('d-')) {
     const d = S.docs.get(route.slice(2)), k = d && !d.deleted && KIND[d.kind];
-    if (k && d.camp !== st.camp) pick(d.camp);
+    if (k && d.camp !== st.camp) pick(d.camp); if (k && d.kind === 'entry' && route !== lastRoute) st.peek = new Set(V.folders().path(d.folder).map(f => f.id)); // the folders around it stand open
     tab = k ? k[0] : 'home'; html = k ? k[1](d) : '<p class="empty">This page was deleted. <a href="#home">Go home</a></p>';
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
@@ -76,7 +77,7 @@ addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = st.local.dest = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
 function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
@@ -203,7 +204,7 @@ function pick(id) { if (!id) return; st.camp = id; V.dirtyIndex(); S.setKV('camp
 const taken = d => `${titleOf(d)} is already the name of something else (${V.kindName(d).toLowerCase()}). Choose another name.`;
 const firstWords = s => { const l = s.split('\n')[0].replace(/[[\]#*>|]/g, '').trim(), c = l.slice(0, 50); return (l.length > 50 ? c.replace(/\s+\S*$/, '') + '…' : c) || 'Note'; };
 const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
-function newEntry(type, title = '') { const d = make('entry', { type, title, fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
+function newEntry(type, title = '', folder = null) { const d = make('entry', { type, title, ...(folder && { folder }), fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
 const newFight = name => make('enc', { name, list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null });
 const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, conds: [] });
@@ -259,9 +260,9 @@ function statDraw() {
 }
 function statCount() { const b = $('[data-act=statAdd]'), n = sb.list.filter(x => x.on).length; if (b) { b.textContent = n ? `Add ${n} monster${n > 1 ? 's' : ''}` : 'Nothing chosen'; b.disabled = !n; } }
 // ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
-function begin(type, title = '') {
-  const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value === '1'); if (how?.value !== '1') return newEntry(type, title);
-  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '' }; askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
+function begin(type, title = '', folder = null) {
+  const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value === '1'); if (how?.value !== '1') return newEntry(type, title, folder);
+  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '', folder }; askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
 }
 const askSteps = () => steps(TYPES[st.local.ask.type][1]);
 function askDraw() {
@@ -272,13 +273,31 @@ function askKeep() { // false when the page cannot have this name
   const w = st.local.ask, k = askSteps()[w.i], v = w.val.trim(), no = t => { if (dlg.open) { $('#wqe').textContent = t; $('#wq').focus(); } return false; };
   if (k === '') {
     if (!v) return no('It needs a name first.'); const has = V.find(v); if (has && has.id !== w.id) return no(taken(has)); w.name = v;
-    if (w.id) S.patch(w.id, { title: v }); else w.id = make('entry', { type: w.type, title: v, fields: w.type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }).id; return true;
+    if (w.id) S.patch(w.id, { title: v }); else w.id = make('entry', { type: w.type, title: v, ...(w.folder && { folder: w.folder }), fields: w.type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }).id; return true;
   }
   const d = S.docs.get(w.id); if (!d || d.deleted) return true;
   if (k === 'body' || k === 'secret') { w[k === 'body' ? 'text' : k] = w.val; const body = textOf(w.text, w.secret); if (body !== d.body) S.patch(w.id, { body }); return true; }
   const to = v && named(v, t => { const p = V.find(t); return p && p.id !== w.id && pagesFor(k).includes(p.kind === 'pc' ? 'pc' : p.type) ? { title: titleOf(p) } : null; }); if (to !== (d.fields?.[k] || '')) S.patch(w.id, { fields: { ...d.fields, [k]: to } }); return true;
 }
 function askDone() { const w = st.local.ask; if (!w || dlg.open) return; if (w.id) askKeep(); st.local.ask = null; if (w.id) { go('d-' + w.id); Sync.schedule(1000); } }
+// ---- folders
+let moving = null; const keepFolds = () => S.setKV('folds', [...st.folds]);
+const putIn = (l, to) => { for (const d of l) S.put({ ...d, folder: to }, 'local', d.updated); }; // sorting is not an edit, so Recent pages stays as it was
+function moveHere(to) {
+  const m = moving, T = V.folders(); moving = null; if (!m) return dlg.close(); const where = to ? `to ${T.by.get(to)?.n}` : 'out of its folder';
+  if (m.fold) {
+    const f = T.by.get(m.fold), c = S.docs.get(st.camp); if (!f || f.up === to || T.under(f.id).includes(to)) return dlg.close(); if (T.twin(f.n, to, f.id)) { dlg.close(); return toast(`There is already a folder called ${f.n} there. Rename one of them first.`); }
+    const set = up => { const now = S.docs.get(c.id); S.patch(c.id, { folders: (now.folders || []).map(x => x.id === f.id ? { ...x, up } : x) }); }; set(to); if (to) { st.folds.add(to); keepFolds(); } dlg.close(); return toast(`Moved ${f.n} ${to ? where : 'to the top'}`, 'Undo', () => set(f.up));
+  }
+  const l = m.ids.map(i => S.docs.get(i)).filter(d => d && !d.deleted && V.folderOf(d) !== to), was = new Map(l.map(d => [d.id, V.folderOf(d)])); putIn(l, to); st.local.many = st.local.dest = null; if (route.startsWith('d-')) for (const f of V.folders().path(to)) st.peek.add(f.id); if (dlg.open) dlg.close(); draw();
+  if (l.length) toast(`Moved ${l.length === 1 ? titleOf(l[0]) : `${l.length} pages`} ${to || l.length === 1 ? where : 'out of their folders'}`, 'Undo', () => { for (const [i, f] of was) { const d = S.docs.get(i); if (d && !d.deleted && (d.folder || null) === to) putIn([d], f); } });
+}
+// With a mouse, pages and folders can be dragged onto a folder
+let drag = null; const dropAt = e => drag && !st.playerView && e.target.closest?.('#plist [data-fold]'), lit = el => { for (const x of document.querySelectorAll('.drop')) if (x !== el) x.classList.remove('drop'); el?.classList.add('drop'); };
+document.addEventListener('dragstart', e => { const a = e.target.closest?.('#plist .pl a'), b = e.target.closest?.('#plist .fh [data-act=fold]'); drag = a ? { ids: [a.hash.slice(3)] } : b ? { fold: b.dataset.x } : null; if (drag) { e.dataTransfer.effectAllowed = 'move'; if (b) e.dataTransfer.setData('text/plain', b.textContent); } });
+document.addEventListener('dragover', e => { const el = dropAt(e); lit(el || null); if (el) e.preventDefault(); });
+document.addEventListener('drop', e => { const el = dropAt(e); lit(null); if (!el) return; e.preventDefault(); moving = drag; drag = null; moveHere(el.dataset.fold || null); });
+document.addEventListener('dragend', () => { drag = null; lit(null); down = false; tryDraw(); });
 function gapDraw() { const { ids, html } = V.gapBox(), a = document.activeElement?.id, top = $('.gaps')?.scrollTop; st.local.gap.ids = ids; modal('Find missing links', html); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
 
 const noModel = why => modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`);
@@ -358,10 +377,30 @@ const A = {
   pickCamp(id) { pick(id); go('home'); },
   // pages
   async newMenu() { modal('New page', V.newBox(!!await S.getKV('ask'))); }, askBack() { askKeep(); st.local.ask.i--; askDraw(); }, askEnd() { dlg.close(); },
-  newEntry: t => begin(t), async createLinked(t) { modal(`Create “${t}”`, V.newBox(!!await S.getKV('ask'), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
+  newEntry(x) { const [t, f] = x.split(' '); begin(t, '', f || null); }, async createLinked(t) { modal(`Create “${t}”`, V.newBox(!!await S.getKV('ask'), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
   pageTab(k) { flush(); history.replaceState({ page: k }, ''); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
+  // folders
+  fold(id) { if (V.unfolded(id)) { st.folds.delete(id); st.peek.delete(id); } else st.folds.add(id); keepFolds(); drawList(); $('#fo-' + id)?.focus({ preventScroll: true }); },
+  foldMenu(id) { const f = V.folders().by.get(id); if (f) modal(f.n, V.foldMenu(f)); },
+  foldNew(up) { const f = V.folders().by.get(up); modal(f ? `New folder in ${f.n}` : 'New folder', V.foldForm('new', up)); $('#fnm').focus(); },
+  foldName(id) { modal('Rename folder', V.foldForm('name', id, V.folders().by.get(id).n)); $('#fnm').select(); },
+  async foldPage(id) { modal(`New page in ${V.folders().by.get(id).n}`, V.newBox(!!await S.getKV('ask'), '', id)); },
+  foldMove(id) { moving = { fold: id }; modal(`Move ${V.folders().by.get(id).n}`, V.moveBox(moving)); },
+  foldFill(id) { dlg.close(); st.local.many = new Set(); st.local.dest = id; draw(); scrollTo(0, 0); main.scrollTop = 0; },
+  foldDel(id) { // what was in it moves up to where it stood
+    const T = V.folders(), f = T.by.get(id); if (!f) return dlg.close(); const c = S.docs.get(st.camp), l = live('entry').filter(d => d.folder === id), kids = new Set(f.kids.map(k => k.id)), was = c.folders.find(x => x.id === id);
+    S.patch(c.id, { folders: c.folders.filter(x => x.id !== id).map(x => kids.has(x.id) ? { ...x, up: f.up } : x) }); putIn(l, f.up); dlg.close();
+    toast(`Deleted the folder ${f.n}${l.length ? `. Its ${l.length === 1 ? 'page is' : `${l.length} pages are`} ${f.up ? `in ${T.by.get(f.up).n}` : 'under Not in a folder'}` : ''}`, 'Undo', () => {
+      const now = S.docs.get(c.id); if (!now || now.deleted) return; S.patch(c.id, { folders: [...(now.folders || []).filter(x => x.id !== id).map(x => kids.has(x.id) && (x.up || null) === f.up ? { ...x, up: id } : x), was] });
+      putIn(l.map(d => S.docs.get(d.id)).filter(d => !d.deleted && (d.folder || null) === f.up), id); });
+  },
+  putIn(id) { flush(); moving = { ids: [id] }; modal(`Where does ${titleOf(S.docs.get(id))} go?`, V.moveBox(moving)); },
+  moveTo: to => moveHere(to || null),
+  sort() { st.local.many = st.local.many ? null : new Set(); st.local.dest = null; draw(); ($('#plist .sticky button:not(:disabled)') || $('.head [data-act=sort]'))?.focus({ preventScroll: true }); },
+  sortAll() { const on = st.local.many, l = V.inSight(), all = l.every(d => on.has(d.id)); for (const d of l) on[all ? 'delete' : 'add'](d.id); draw(); $('[data-act=sortAll]')?.focus({ preventScroll: true }); },
+  sortGo() { const ids = [...st.local.many].filter(i => !S.docs.get(i)?.deleted); moving = { ids }; if (V.folders().by.has(st.local.dest)) return moveHere(st.local.dest); modal(`Move ${ids.length} page${ids.length > 1 ? 's' : ''}`, V.moveBox(moving)); },
   fmtHelp() { modal('Formatting guide', V.guide()); },
   boxMenu() { if (hold()) modal('Add a box', V.boxMenu()); },
   box(k) { put(s => {
@@ -433,7 +472,7 @@ const A = {
   async histShow(x) { const [id, key] = x.split(' '), h = await S.version(+key), d = S.docs.get(id); if (h && d) modal(`An earlier ${titleOf(d)}`, V.histView(h, d)); },
   async histBack(x) {
     flush(); const [id, key] = x.split(' '), h = await S.version(+key), cur = S.docs.get(id); if (!h || !cur || cur.deleted) return;
-    const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio', 'camp'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
+    const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio', 'camp', 'folder'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
     S.keep(id, 'restore'); S.put({ ...h.doc, ...now }); if (st.edit === id) st.edit = null; dlg.close(); draw(); toast('That version is back', 'Undo', () => { S.keep(id, 'restore'); S.put(cur); });
   },
   async trash() { flush(); const l = await S.trash(), ids = new Set(l.map(h => h.id)), gone = id => ids.has(id), top = l.filter(h => !(h.doc.kind !== 'camp' && h.doc.camp && gone(h.doc.camp)) && !(h.doc.kind === 'script' && gone(h.doc.sess))); modal('Trash', V.trashList(top.map(h => [h, with_(h, l).length]))); },
@@ -674,6 +713,13 @@ const FORM = {
     const t = f.n.value.trim(); if (!t) return; if (!S.docs.get(x) || S.docs.get(x).deleted) { A.newSess(); x = st.edit; }
     S.patch(x, { notes: [S.docs.get(x).notes?.trimEnd(), t].filter(Boolean).join('\n\n') }); toTab(x, 'during'); dlg.close(); toast('Note saved', 'Open', () => go('d-' + x)); Sync.schedule(1000);
   },
+  fold(f, x) {
+    const [how, id] = x.split(' '), n = f.n.value.trim().replace(/\s+/g, ' '), T = V.folders(), up = how === 'new' ? id || null : how === 'name' ? T.by.get(id)?.up || null : null, c = S.docs.get(st.camp); if (!n) return;
+    if (T.twin(n, up, how === 'name' ? id : null)) { $('#fer').textContent = `There is already a folder called ${n} here.`; return f.n.focus(); }
+    if (how === 'name') { S.patch(c.id, { folders: c.folders.map(y => y.id === id ? { ...y, n } : y) }); return dlg.close(); }
+    const nid = sid(); S.patch(c.id, { folders: [...(c.folders || []), { id: nid, n, up }] }); if (up) { st.folds.add(up); keepFolds(); }
+    if (how === 'move') return moveHere(nid); dlg.close(); toast(`Made the folder ${n}`, 'Choose pages for it', () => { if (route !== 'world') { go('world'); setTimeout(() => A.foldFill(nid), 60); } else A.foldFill(nid); });
+  },
   worldNote(f) {
     const n = f.n.value.trim(); if (!n) return; const t = f.t.value.trim() || firstWords(n); let d = V.find(t); if (d && d.kind !== 'entry') { f.t.value = t; f.t.oninput(); return f.t.focus(); }
     if (d) S.patch(d.id, { body: [d.body?.trimEnd(), n].filter(Boolean).join('\n\n') }); else d = make('entry', { type: f.k.value, title: t, fields: f.k.value === 'quest' ? { Status: 'Active' } : {}, body: n, tags: [] });
@@ -866,9 +912,9 @@ async function ddbUpdate(asked) {
 
 // ---- backups
 async function pack(k) {
-    const out = [], used = new Set(), y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
+    const out = [], used = new Set(), trees = new Map(), at = d => { if (!trees.has(d.camp)) trees.set(d.camp, tree(S.docs.get(d.camp)?.folders)); return trees.get(d.camp).path(d.folder).map(f => fileName(f.n)).join('/') || PLURAL[d.type] || 'Notes'; }, y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted && d.kind !== 'conf'), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${PLURAL[d.type] || 'Notes'}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${at(d)}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
@@ -961,7 +1007,7 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = 
 async function boot() {
   if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
   try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
-  await loadRules(); ownRules(); st.camp = await S.getKV('camp'); st.mixed = await S.getKV('mixed') || null; if (st.mixed?.at < Date.now() - S.KEEP * 864e5) { st.mixed = null; S.setKV('mixed', null); } if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
+  await loadRules(); ownRules(); st.camp = await S.getKV('camp'); st.folds = new Set(await S.getKV('folds') || []); st.mixed = await S.getKV('mixed') || null; if (st.mixed?.at < Date.now() - S.KEEP * 864e5) { st.mixed = null; S.setKV('mixed', null); } if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   await Folder.init();
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
   await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3); Folder.run(); setInterval(() => Folder.run(), 5 * 60e3);
