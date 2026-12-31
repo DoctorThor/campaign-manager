@@ -36,8 +36,8 @@ export function scribe({ dir, tell, url = MODEL.url }) {
     await once(c, 'spawn'); try { os.setPriority(c.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* runs at normal priority instead */ }
     await ask('open', { dir: path.join(dir, MODEL.name), vadFile: path.join(import.meta.dirname, 'vad.onnx').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep), threads: Math.max(1, Math.min(8, os.cpus().length >> 1)) });
   }
-  async function hear(arg) { if (!child) opening = start(); await opening; return ask('hear', arg); }
+  const use = op => async arg => { if (!child) opening = start(); await opening; return ask(op, arg); };
   function close() { const c = child; child = opening = null; for (const [, no] of waiting.values()) no(new Error('stopped')); waiting.clear(); c?.kill(); } // gives back about a gigabyte of memory
   const remove = async () => { getting?.abort(); close(); await fs.rm(path.join(dir, MODEL.name), { recursive: true, force: true }); };
-  return { status, get, stop: () => getting?.abort(), hear, close, remove };
+  return { status, get, stop: () => getting?.abort(), hear: use('hear'), say: use('say'), close, remove };
 }

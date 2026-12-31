@@ -5,7 +5,7 @@ import { rec } from './rec.js';
 import { desk } from './host.js';
 import { listed } from './lines.js';
 const RATE = 16000, MINUTE = RATE * 60;
-export const job = { ready: false, total: 0, getting: null, sess: null, done: 0, paused: false }; let cancel = false;
+export const job = { ready: false, total: 0, getting: null, sess: null, done: 0, paused: false, talking: false }; let cancel = false;
 const subs = new Set(); export const onScribe = f => subs.add(f); const emit = soft => subs.forEach(f => f(soft));
 
 export const scriptId = sess => 's' + sess;
@@ -34,18 +34,19 @@ export async function getModel() { // resolves to why it failed, or nothing
 export const stopModel = () => desk.scribe('stop');
 export async function dropModel() { stop(); await desk.scribe('remove'); job.ready = false; emit(); }
 
+export const rest = () => { if (!job.sess && !job.talking) desk.scribe('close'); }; // gives the memory back, unless someone is still listening
 async function samples(blob) { // any recording as 16 kHz mono
   const a = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await blob.arrayBuffer()), out = a.getChannelData(0), n = a.numberOfChannels;
   for (let c = 1; c < n; c++) { const x = a.getChannelData(c); for (let i = 0; i < out.length; i++) out[i] += x[i]; } if (n > 1) for (let i = 0; i < out.length; i++) out[i] /= n; return out;
 }
-export const stop = () => { if (job.sess) { cancel = true; desk.scribe('close'); } };
+export const stop = () => { if (job.sess) { cancel = true; if (!job.talking) desk.scribe('close'); } };
 export async function run(id, here) { // finished parts are kept, so stopping or closing the app loses at most one
   if (job.sess) return; const todo = waiting(S.docs.get(id)).filter(p => here.has(p.blob)), all = todo.reduce((n, p) => n + p.dur, 0) || 1; let past = 0; cancel = false; Object.assign(job, { sess: id, done: 0 }); emit();
   try {
     for (const p of todo) {
       const pcm = await samples((await S.getBlob(p.blob)).blob), out = [];
       for (let i = 0; i < pcm.length || !i; i += MINUTE) {
-        while (rec.on && !cancel) { if (!job.paused) { job.paused = true; emit(); } await new Promise(r => setTimeout(r, 1000)); } if (job.paused) { job.paused = false; emit(); } // recording always comes first
+        while ((rec.on || job.talking) && !cancel) { if (!job.paused) { job.paused = true; emit(); } await new Promise(r => setTimeout(r, 1000)); } if (job.paused) { job.paused = false; emit(); } // recording and voice typing always come first
         if (cancel) return 'stopped';
         out.push(...await desk.scribe('hear', { pcm: pcm.slice(i, i + MINUTE), first: !i, last: i + MINUTE >= pcm.length }));
         job.done = (past + p.dur * Math.min(1, (i + MINUTE) / pcm.length)) / all; emit(true);
@@ -53,5 +54,5 @@ export async function run(id, here) { // finished parts are kept, so stopping or
       const s = S.docs.get(id); if (!s || s.deleted) return 'stopped'; past += p.dur; const camp = S.docs.get(s.camp);
       S.put({ ...(script(id) || { id: scriptId(id), kind: 'script', camp: s.camp, sess: id }), parts: { ...script(id)?.parts, [p.id]: { at: p.at, t0: p.t0, lines: out.map(([t, x]) => [t, fix(x, camp?.fixes)]) } } });
     }
-  } catch (e) { if (cancel) return 'stopped'; throw e; } finally { job.sess = null; job.paused = false; desk.scribe('close'); emit(); }
+  } catch (e) { if (cancel) return 'stopped'; throw e; } finally { job.sess = null; job.paused = false; rest(); emit(); }
 }

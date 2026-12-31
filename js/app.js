@@ -7,6 +7,7 @@ import { roll, d as die } from './dice.js';
 import * as Rec from './rec.js';
 import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
+import * as Talk from './speak.js';
 import { misheard } from './mentions.js';
 import { linked } from './gaps.js';
 import { lookOf } from './looks.js';
@@ -56,7 +57,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); dress(lookOf(S.docs.get(st.camp))); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); dress(lookOf(S.docs.get(st.camp))); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800); if (Talk.lost()) Talk.stop();
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -233,6 +234,8 @@ function put(make) { // make(selected lines) gives { text, from, to }: a block o
 const putCard = (name, kind) => /[[\]|]/.test(name) ? toast('A name with [, ] or | cannot be written as a card. Change the name first.') : put(() => ({ text: `![[${name}${kind ? '|' + kind : ''}]]` }));
 function gapDraw() { const { ids, html } = V.gapBox(), a = document.activeElement?.id, top = $('.gaps')?.scrollTop; st.local.gap.ids = ids; modal('Find missing links', html); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
 
+const noModel = why => modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`);
+const micFailed = e => modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`);
 let near = []; // the misheard names last offered
 function correct(id, a, b) { const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); return Ear.refix(id, [one]); }
 const scriptText = id => Ear.lines(id).map(([t, x]) => `[${V.clock(t)}] ${x}`).join('\n');
@@ -412,7 +415,7 @@ const A = {
   fromLast(id) { flush(); S.patch(id, { recap: lastSummary(S.docs.get(id), live('sess')) }); },
   usePick(id) { flush(); modal('Add pages and fights', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
   useAdd(x) { const [id, to] = x.split(' '), l = S.docs.get(id).use || []; S.patch(id, { use: l.some(u => u.to === to) ? l.filter(u => u.to !== to) : [...l, { id: sid(), to }] }); $('#uses').innerHTML = V.useRows(id, $('#uq').value); $(`[data-act=useAdd][data-x="${x}"]`)?.focus(); },
-  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { modal('The microphone did not start', phone ? e.message === 'denied' ? `<p>Campaign Manager is not allowed to use the microphone. Open its settings, then Permissions, then Microphone, and choose “Allow only while using the app”.</p>${V.btn('appSettings', 'Open settings', '', 'go')}` : '<p>Another app may be using the microphone. Close it and try again.</p>' : `<p>${e.name === 'NotAllowedError' ? desk ? 'Windows is blocking the microphone. Open Settings, Privacy &amp; security, Microphone, and turn on “Let desktop apps access your microphone”.' : 'The browser is blocking the microphone for this app. Allow it in the site or app permissions, then try again.' : e.name === 'NotFoundError' ? 'No microphone was found.' : esc(e.message)}</p>`); } draw(); },
+  async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { micFailed(e); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); Folder.run(); toTab(s, 'during'); go('d-' + s); refresh(); },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = V.sessions().find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
@@ -436,9 +439,18 @@ const A = {
   async attach(id) { const l = await files('audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg', true); for (const f of l) { const dur = await new Promise(ok => { const a = new Audio(URL.createObjectURL(f)); a.onloadedmetadata = () => { if (isFinite(a.duration)) ok(a.duration * 1000); else { a.ondurationchange = () => isFinite(a.duration) && ok(a.duration * 1000); a.currentTime = 1e8; } }; a.onerror = () => ok(0); }); if (!dur) { toast(`${f.name} could not be read as audio.`); continue; } const ref = await S.saveBlob(new Blob([f], { type: f.type || 'audio/mpeg' })), s = S.docs.get(id); S.patch(id, { audio: [...(s.audio || []), { id: ref.blob, ...ref, t0: Rec.audioEnd(s), dur, at: f.lastModified }] }); if (f.size > 70e6 && !Folder.inFolder()) toast(`${f.name} is too large to sync, so it stays on this device.`); } await here(); refresh(); Folder.run(); },
   async hear(id) {
     if (rec.on) return toast('Transcription waits until recording stops.'); let why;
-    if (!Ear.job.ready) { st.local.hearNext = id; why = await Ear.getModel(); st.local.hearNext = null; if (why) { refresh(); return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`); } }
+    if (!Ear.job.ready) { st.local.hearNext = id; why = await Ear.getModel(); st.local.hearNext = null; if (why) { refresh(); return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : noModel(why); } }
     try { why = await Ear.run(id, st.here); if (!why) toast('The transcript is ready', 'Read it', () => { toTab(id, 'during'); go('d-' + id); }); Sync.schedule(1000); } catch (e) { modal('The recording was not transcribed', `<p>${e.name === 'EncodingError' ? 'The app could not read this audio file.' : e.name === 'RangeError' || /memory|allocat/i.test(e.message) ? 'This audio file is too long to read in one go. Split it into files of about two hours and add those.' : esc(e.message)}</p><p>Anything already transcribed has been kept.</p>`); } refresh();
   },
+  async talk() { // voice typing, on or off
+    if (Talk.talk.on) return Talk.stop(); if (!desk) return; if (dlg.open) return toast('Close this window first, then start voice typing.');
+    const a = document.activeElement, t = a?.matches('#main input[type=text][data-f], #main [data-form=addLine] input') ? a : box(); if (!t) return toast('Click in the text you want to add to, then start voice typing.');
+    if (Ear.job.getting) return toast('The speech model is still downloading.'); if (!Ear.job.ready) return modal('Voice typing', `<p>Speak, and the app types your words where the cursor is. It needs an English speech model, which downloads once (${V.bytes(Ear.job.total)}) and also makes transcripts. After that it works offline, and what you say never leaves this computer.</p>${V.btn('talkGet', 'Download the speech model', '', 'go')}`);
+    if (document.activeElement !== t) { const n = t.id === area ? null : t.value.length; t.focus(); if (n !== null) t.setSelectionRange(n, n); } player.el.pause();
+    try { await Talk.start(t.id, (await S.getKV('mic'))?.mic); } catch (e) { micFailed(e); }
+  },
+  async talkGet() { dlg.close(); const why = await Ear.getModel(); talkDraw(); if (why) return why === 'stopped' ? toast('Download stopped. It carries on from here next time.') : noModel(why); toast('Voice typing is ready', box() ? 'Start' : '', () => A.talk()); },
+  talkHelp() { modal('What you can say', V.talkHelp()); }, talkNo() { Talk.refuse(); talkDraw(); }, talkName() { const x = Talk.correct(), c = S.docs.get(st.camp); if (x && c) S.patch(c.id, { fixes: [...(c.fixes || []).filter(y => y.a.toLowerCase() !== x.said.toLowerCase()), { id: sid(), a: x.said, b: x.name }] }); talkDraw(); },
   hearStop() { Ear.job.getting ? Ear.stopModel() : Ear.stop(); },
   hearAt(x) { const [s, t] = x.split(' '); if (rec.on) return toast('Playback waits until recording stops.'); playAt(s, Math.max(0, +t - 300)); },
   fixName(id) { const l = S.docs.get(S.docs.get(id).camp)?.fixes || [], pick = getSelection().toString().trim().slice(0, 60); modal('Correct a name', `<form data-form="fixName" data-x="${id}"><div><div class="grid"><label class="fld"><span>The transcript says</span><input id="fxa" name="a" required maxlength="60" autocomplete="off" value="${esc(pick)}"></label><label class="fld"><span>It should say</span><input id="fxb" name="b" required maxlength="60" autocomplete="off" list="fxl"></label></div><datalist id="fxl">${['entry', 'pc'].flatMap(live).map(d => `<option value="${esc(titleOf(d))}">`).join('')}</datalist><p class="mut">Changes it everywhere in this transcript, and in every later one in this campaign.</p><button class="go">Correct</button></div></form>${l.length ? `<h3>Corrected from now on</h3><ul class="rows">${l.map(f => `<li class="cr"><span>${esc(f.a)} → <b>${esc(f.b)}</b></span><button class="x" data-act="rmFix" data-x="${id} ${f.id}" aria-label="Stop correcting ${esc(f.a)}">×</button></li>`).join('')}</ul>` : ''}`); $(pick ? '#fxb' : '#fxa').focus(); },
@@ -450,7 +462,7 @@ const A = {
   async copyScript(id) { await navigator.clipboard.writeText(scriptText(id)); toast('Transcript copied'); },
   saveScript(id) { save(`${fileName(titleOf(S.docs.get(id)))} transcript.txt`, new Blob([scriptText(id)], { type: 'text/plain' })); },
   delScript(id) { const d = Ear.script(id); S.remove(d.id); toast('Transcript deleted', 'Undo', () => S.put(d)); },
-  async dropModel() { await Ear.dropModel(); toast('Speech model removed'); },
+  async dropModel() { await Talk.stop(); await Ear.dropModel(); toast('Speech model removed'); },
   async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
   async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.getBlob(p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
   async delAudio(id) { if (Folder.home() && !Folder.shelf.ok) return toast('Connect the drive with your recordings folder first.'); if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true, true); await here(); toast(Folder.canSend() ? `Recording deleted. Any copy in the folder on ${Folder.conf().name} stays` : 'Recording deleted'); refresh(); },
@@ -689,7 +701,22 @@ player.el.addEventListener('timeupdate', () => { // the line being heard
   const c = $('#script'); if (!c || route !== 'd-' + player.sess) return; const t = Rec.position() + 50; let on = null; for (const e of c.children) if (e.dataset.t) { if (+e.dataset.t > t) break; on = e; }
   const was = c.querySelector('.now'); if (was === on) return; was?.classList.remove('now'); on?.classList.add('now'); if (on && !player.el.paused && !c.matches(':hover,:focus-within')) c.scrollTop = on.offsetTop - c.clientHeight / 3;
 });
-Ear.onScribe(soft => { const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; });
+// ---- voice typing: the strip at the bottom, and what happens around it
+const getting = () => Ear.job.getting && !st.local.hearNext; let talkKey = '';
+function talkDraw() {
+  const b = $('#talk'), t = Talk.talk, load = getting(), k = t.on ? V.talkBar() : load ? 'load' : ''; b.hidden = !k; document.body.classList.toggle('talking', !!k); if (t.on && k === talkKey) return; talkKey = k;
+  b.innerHTML = t.on ? k : load ? `<p>${V.heard()}</p><div class="meter"><i style="width:${V.heardBar()}%"></i></div>${V.btn('hearStop', 'Stop')}` : ''; for (const e of document.querySelectorAll('.ic[data-act=talk], .mdt [data-act=talk]')) e.classList.toggle('on', t.on);
+}
+Talk.setup({
+  tell(what, x) {
+    if (what === 'level') { const l = $('#tlv'); if (l) l.style.transform = `scale(${.35 + .65 * Talk.talk.level})`; return; } talkDraw();
+    if (what === 'failed') modal('Voice typing stopped', `<p>${esc(x.message)}</p><p>What was typed so far is kept.</p>`); if (what === 'off' && x) toast(x === 'quiet' ? 'Voice typing stopped, because nothing was said for two minutes' : 'The microphone was disconnected, so voice typing stopped');
+  },
+  names: () => V.names(), fixes: () => S.docs.get(st.camp)?.fixes,
+  field(doc, f, change) { flush(); const d = S.docs.get(doc), v = f.split('.').reduce((o, k) => Array.isArray(o) ? o.find(x => x.id === k) || o[k] : o?.[k], d); if (d && !d.deleted && (v === undefined || typeof v === 'string')) setField({ value: change(v || ''), dataset: { doc, f } }); }
+});
+document.addEventListener('mousedown', e => { if (e.target.closest('#talk, [data-act=talk]')) e.preventDefault(); }); // the cursor stays in the text
+Ear.onScribe(soft => { if (getting() || talkKey === 'load') talkDraw(); const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; });
 for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
 addEventListener('beforeunload', e => { flush(); if (rec.on && !host) e.preventDefault(); });
 
@@ -738,7 +765,7 @@ function desktop() {
     if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return deskReady(x);
-    if (c === 'closing') { flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
+    if (c === 'closing') { await Promise.race([Talk.stop(), new Promise(r => setTimeout(r, 2500))]); flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
 

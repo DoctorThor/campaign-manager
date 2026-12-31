@@ -226,3 +226,11 @@ test('every color scheme is complete and readable, light and dark', async () => 
   }
   assert.equal(new Set(names).size, 1); assert.equal(names[0].split(',').length, 10); assert.equal(lookOf({ look: 'made up' }), 'blueprint'); assert.equal(lookOf(), 'blueprint');
 });
+
+test('voice typing: words fit into what is written, and orders are told apart from words', async () => {
+  const { order } = await import('../desktop/orders.mjs'), { fit } = await import('../js/fit.js');
+  assert.deepEqual(['New paragraph.', 'Newline', 'new bullet point', 'Scratch that.', 'We cross a new line.', 'The new paragraph', ''].map(order), ['paragraph', 'line', 'bullet', 'scratch', undefined, undefined, undefined]);
+  assert.equal(fit('The door opens.', '', ''), 'The door opens.'); assert.equal(fit('The door opens.', 'It is late.', ''), ' The door opens.'); assert.equal(fit('The door opens.', 'It is late.\n- ', ''), 'The door opens.');
+  assert.equal(fit('And the door opens.', 'They knock', ''), ' and the door opens.'); assert.equal(fit('Oda opens it.', 'They knock,', ''), ' Oda opens it.'); assert.equal(fit("It's late.", 'They knock,', ''), " It's late.");
+  assert.equal(fit('Old.', 'the ', ' harbor'), 'Old'); assert.equal(fit('Old.', 'the ', 'harbor'), 'Old '); assert.equal(fit('Saltmere.', '', '', true), 'Saltmere'); assert.equal(fit('It rains. Oda waits.', '', '', true), 'It rains. Oda waits.');
+});

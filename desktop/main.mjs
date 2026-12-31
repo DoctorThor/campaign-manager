@@ -69,7 +69,7 @@ handle('ddb', async id => { // one shared D&D Beyond character; reads only, and 
 });
 let ear; const busy = new Set(), ears = () => ear ??= scribe({ dir: data('models'), url: TEST && process.env.CM_MODEL || undefined, tell: p => send('scribe', p) });
 handle('scribe', async (op, arg) => { // transcription; the computer stays awake until it is done
-  if (!['status', 'get', 'stop', 'hear', 'close', 'remove'].includes(op)) throw new Error('refused');
+  if (!['status', 'get', 'stop', 'hear', 'say', 'close', 'remove'].includes(op)) throw new Error('refused');
   if (op === 'get' || op === 'hear') busy.add(op); if (op === 'close') busy.delete('hear'); if (busy.size && dozing === null) dozing = powerSaveBlocker.start('prevent-app-suspension');
   try { return await ears()[op](arg); } finally { if (op === 'get') busy.delete('get'); if (!busy.size && dozing !== null) { powerSaveBlocker.stop(dozing); dozing = null; } }
 });
@@ -93,7 +93,7 @@ function menu() {
   const go = (label, x, accelerator) => ({ label, accelerator, click: () => send('go', x) }), act = (label, x, accelerator) => ({ label, accelerator, click: () => send('act', x) });
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'File', submenu: [act('New page', 'newMenu', 'Ctrl+N'), act('Start a session', 'newSess', 'Ctrl+Shift+N'), { type: 'separator' }, act('Save a backup…', 'backup'), act('Open a backup…', 'restore'), act('Import Markdown notes…', 'importMd'), { type: 'separator' }, go('Sync, backup and campaigns', 'options', 'Ctrl+,'), { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
-    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Search everything', 'search', 'Ctrl+K')] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Voice typing', 'talk', 'Ctrl+Shift+D'), act('Search everything', 'search', 'Ctrl+K')] },
     { label: 'Go', submenu: [act('Back', 'back', 'Alt+Left'), act('Forward', 'forward', 'Alt+Right'), { type: 'separator' }, ...['home', 'world', 'sessions', 'pcs', 'encs', 'maps', 'rules', 'calendar'].map((x, i) => go(['Home', 'World', 'Sessions', 'Party', 'Encounters', 'Maps', 'Rules', 'Calendar'][i], x, 'Ctrl+' + (i + 1)))] },
     { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
     { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Theme', submenu: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Same as Windows']].map(([k, label]) => ({ label, type: 'radio', checked: nativeTheme.themeSource === k, click: () => { nativeTheme.themeSource = k; fs.writeFile(data('theme.json'), JSON.stringify(k)).catch(() => {}); } })) }, { type: 'separator' }, { role: 'togglefullscreen' }] }
