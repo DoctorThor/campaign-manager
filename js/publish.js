@@ -30,7 +30,10 @@ export async function look(repo, campId) {
 // Works out exactly what would change, without sending anything
 export async function prepare(campId) {
   await Sync.run(); await Sync.run(); if (Sync.sync.state !== 'ok') throw new Error(Sync.sync.state === 'offline' ? 'You need to be online to publish.' : 'Your devices need to be in step before publishing. ' + (Sync.sync.msg || 'Try again in a moment.'));
-  const camp = S.docs.get(campId), docs = [...S.docs.values()].filter(d => d.camp === campId), at = await look(camp.site.repo, campId), b = build(docs, camp), missing = [];
+  return review(campId, await look(S.docs.get(campId).site.repo, campId));
+}
+export async function review(campId, at) { // `at` is what look() found on GitHub, so this can run again when more pages are shared
+  const camp = S.docs.get(campId), docs = [...S.docs.values()].filter(d => d.camp === campId), b = build(docs, camp), missing = [];
   for (const [id, m] of b.media) if (!at.tree.has(`media/${id}.webp`)) { if (!await S.idbGet('blobs', id)) await Sync.fetchMedia(m.ref).catch(() => {}); if (!await S.idbGet('blobs', id)) missing.push(m.page); }
   const was = new Set([...at.tree.keys()].filter(p => p.startsWith('p/')).map(p => p.slice(2, -5))), now = new Set(b.pages.map(d => d.id)), changed = [];
   for (const d of b.pages) if (was.has(d.id) && await Sync.gitSha(b.files.get(`p/${d.id}.html`)) !== at.tree.get(`p/${d.id}.html`)) changed.push(d);

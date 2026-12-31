@@ -49,13 +49,13 @@ export function apart(d, pages) {
   return pages.filter(m => m.kind === 'map' && m.img).map(m => [m, Far.from(d.id, m, place)]).filter(x => x[1].length);
 }
 
-// Things worth a second look: [{ name, why }]. `docs` is everything in the campaign
+// Things worth a second look: [{ name, why, id }], with an id where the name belongs to a page players do not have. `docs` is everything in the campaign
 export function notice(d, docs) {
   const on = docs.filter(x => isShared(x) || x.id === d.id), have = new Set(on.map(x => titleOf(x).toLowerCase()));
   const off = docs.filter(x => ['entry', 'map'].includes(x.kind) && !x.deleted && !on.includes(x) && !have.has(titleOf(x).toLowerCase())), out = new Map();
   const look = [...off.map(x => ({ id: x.id, title: x.title || x.name || '', alias: x.alias || '', person: x.type === 'npc', common: ['creature', 'item'].includes(x.type), hid: true })), ...on.flatMap(x => (x.alias || '').split(',').map(a => a.trim()).filter(Boolean).map((a, i) => ({ id: x.id + ' ' + i, title: a, alias: '', of: titleOf(x) })))].filter(x => x.title.trim());
   const by = new Map(look.map(x => [x.id, x])), text = said(d);
-  for (const [a, b, id] of mentions(text, lexicon(look))) { const p = by.get(id), name = text.slice(a, b); if (!out.has(name.toLowerCase())) out.set(name.toLowerCase(), { name, why: p.hid ? (p.title.trim().toLowerCase() === name.toLowerCase() ? 'is not shared' : `is “${p.title.trim()}”, which is not shared`) : `is another name for “${p.of}”` }); }
+  for (const [a, b, id] of mentions(text, lexicon(look))) { const p = by.get(id), name = text.slice(a, b); if (!out.has(name.toLowerCase())) out.set(name.toLowerCase(), { name, ...(p.hid && { id }), why: p.hid ? (p.title.trim().toLowerCase() === name.toLowerCase() ? 'is not shared' : `is “${p.title.trim()}”, which is not shared`) : `is another name for “${p.of}”` }); }
   return [...out.values()];
 }
 export const broken = d => [titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].some(s => s.includes(':::')); // a GM only marker that was not understood
