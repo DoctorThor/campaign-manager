@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
 import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
-import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js';
+import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { settle, within } from '../js/web.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -305,4 +305,11 @@ test('combining can be taken apart, and keeps what was written since', () => {
 test('combining: what another device sends late follows', () => {
   const { by } = mixIt(mixed()); by.set('late', { id: 'late', kind: 'map', camp: 'bb', pins: [{ id: 'z', to: 'btri' }] }); by.set('btri', { ...mixed().find(d => d.id === 'btri'), body: 'EDITED' });
   const { list, home } = Mix.strays([...by.values()]); assert.equal(home('bb'), 'aa'); assert.deepEqual(list.map(d => [d.id, d.camp]).sort(), [['btri', 'aa'], ['late', 'aa']]); by.set('bb', mixed()[1]); assert.equal(Mix.strays([...by.values()]).list.length, 0);
+});
+test('the link map stays together however many links there are', () => {
+  for (const [count, hubs] of [[60, 2], [500, 6], [500, 60]]) {
+    const N = Array.from({ length: count }, () => ({ n: 0 })), E = []; for (let h = 0; h < hubs; h++) for (let i = h + 1; i < count; i++) if (i < hubs || (i + h) % 3) { E.push([N[h], N[i]]); N[h].n++; N[i].n++; }
+    settle(N, E); assert.ok(N.every(n => Math.hypot(n.x, n.y) < 1500), `${count} pages, ${E.length} links: ${Math.max(...N.map(n => Math.hypot(n.x, n.y)))}`); assert.ok(new Set(N.map(n => Math.round(n.x / 4) + ',' + Math.round(n.y / 4))).size > count * .8, 'pages stand apart');
+  }
+  assert.equal(within(9999, 1, -100, 100, 400), 300); assert.equal(within(-9999, 1, -100, 100, 400), 100); assert.equal(within(180, 1, -100, 100, 400), 180);
 });
