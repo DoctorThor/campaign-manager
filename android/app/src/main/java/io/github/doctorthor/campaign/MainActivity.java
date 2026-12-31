@@ -177,7 +177,8 @@ public class MainActivity extends Activity {
         web.postDelayed(() -> { if (!keyboardUp()) keyboard(tries - (asked ? 4 : 1)); }, asked ? 700 : 150); // Android can say yes and still drop it while the window settles
     }
     private boolean keyboardUp() {
-        WindowInsets w = web == null || Build.VERSION.SDK_INT < 30 ? null : web.getRootWindowInsets();
+        if (Build.VERSION.SDK_INT < 30 || web == null) return false;
+        WindowInsets w = web.getRootWindowInsets();
         return w != null && w.isVisible(WindowInsets.Type.ime());
     }
 
