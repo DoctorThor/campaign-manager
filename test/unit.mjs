@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
 import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
-import { months } from '../js/glance.js';
+import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
@@ -259,4 +259,50 @@ test('voice typing: words fit into what is written, and orders are told apart fr
   assert.equal(fit('The door opens.', '', ''), 'The door opens.'); assert.equal(fit('The door opens.', 'It is late.', ''), ' The door opens.'); assert.equal(fit('The door opens.', 'It is late.\n- ', ''), 'The door opens.');
   assert.equal(fit('And the door opens.', 'They knock', ''), ' and the door opens.'); assert.equal(fit('Oda opens it.', 'They knock,', ''), ' Oda opens it.'); assert.equal(fit("It's late.", 'They knock,', ''), " It's late.");
   assert.equal(fit('Old.', 'the ', ' harbor'), 'Old'); assert.equal(fit('Old.', 'the ', 'harbor'), 'Old '); assert.equal(fit('Saltmere.', '', '', true), 'Saltmere'); assert.equal(fit('It rains. Oda waits.', '', '', true), 'It rains. Oda waits.');
+});
+
+// ---- two campaigns into one
+const mixed = () => {
+  const e = (id, camp, title, x) => ({ id, kind: 'entry', type: 'place', camp, title, fields: {}, tags: [], alias: '', body: '', created: 1, updated: 5, ...x }), pic = b => ({ blob: b, type: 'image/png' });
+  return [{ id: 'aa', kind: 'camp', name: 'Mine', updated: 5, fixes: [{ id: 'f1', a: 'Zolto', b: 'Zalto' }] }, { id: 'bb', kind: 'camp', name: 'Vault', updated: 5, fixes: [{ id: 'f2', a: 'zolto', b: 'X' }, { id: 'f3', a: 'Try', b: 'Triboar' }], unlinked: [{ id: 'btri' }], cal: { months: [] } },
+    e('atri', 'aa', 'Triboar', { body: 'Short.', fields: { Region: 'Valley' }, share: true }), e('btri', 'bb', 'triboar', { gm: true, body: 'LONGTEXT\n:::secret\nDEEP\n:::\nTAIL', fields: { region: 'North', Ruler: 'RULED', Climate: 'Polar' }, tags: ['ch2'], img: pic('bpic') }),
+    e('aord', 'aa', 'Ordning', { type: 'faction', body: 'One.' }), e('bord', 'bb', 'The Ordning', { type: 'faction', body: 'Two.', fields: { Kind: 'Rank' }, img: pic('opic') }), e('axan', 'aa', "Xantharl's Keep"), e('bxan', 'bb', 'Xantharl’s Keep', { body: 'Inn.' }),
+    e('ared', 'aa', 'Red Larch', { type: 'npc' }), e('bred', 'bb', 'Red Larch'), e('bnew', 'bb', 'New Place', { body: 'See [[triboar]], [[Red Larch]] and [[Red Larch|the town]].\n\n![[Ambush]]\n\n| [[Red Larch]] | x |' }),
+    { id: 'amap', kind: 'map', camp: 'aa', title: 'Faerun', img: pic('big'), pins: [{ id: 'p1', to: 'atri', x: 1 }], share: true, updated: 5 }, { id: 'bmap', kind: 'map', camp: 'bb', title: 'Sword Coast', img: pic('big'), pins: [{ id: 'p2', to: 'btri', x: 1 }, { id: 'p3', to: 'bnew', x: 2 }], updated: 5 },
+    { id: 'apc', kind: 'pc', camp: 'aa', name: 'Jasmina', level: 12, hp: 113, player: '', updated: 5 }, { id: 'bpc', kind: 'pc', camp: 'bb', name: 'Jasmina', level: 6, hp: 10, player: 'Aubrey', notes: 'N', updated: 5 },
+    { id: 'aenc', kind: 'enc', camp: 'aa', name: 'Ambush', list: [], updated: 5 }, { id: 'benc', kind: 'enc', camp: 'bb', name: 'Ambush', list: [{ id: 'x', pc: 'bpc', n: 'Jasmina' }], updated: 5 }, { id: 'bses', kind: 'sess', camp: 'bb', title: 'One', use: [{ id: 'u', to: 'btri' }], audio: [{ id: 'q', blob: 'snd' }], updated: 5 }, { id: 'sbses', kind: 'script', camp: 'bb', sess: 'bses', parts: {}, updated: 5 }];
+};
+const mixIt = (docs, o = {}) => { let n = 0; const p = Mix.plan(docs, 'bb', 'aa'), r = Mix.combine(docs, 'bb', 'aa', { on: new Set(p.pairs.filter(x => x.sure).map(x => x.b.id)), uid: () => 'new' + n++, now: 9, ...o }), by = new Map(docs.map(d => [d.id, d])); for (const [d, at] of r.put) by.set(d.id, { ...d, updated: at }); return { p, r, by }; };
+test('combining: what is in both is found by name, other name or picture', () => {
+  assert.deepEqual(Mix.plan(mixed(), 'bb', 'aa').pairs.map(p => [p.a.id, p.b.id, p.sure]).sort(), [['amap', 'bmap', true], ['aord', 'bord', true], ['apc', 'bpc', true], ['ared', 'bred', false], ['atri', 'btri', true], ['axan', 'bxan', true]]);
+});
+test('combining: everything moves, and every reference follows', () => {
+  const docs = mixed(), was = JSON.stringify(docs), { by } = mixIt(docs), g = id => by.get(id); assert.equal(JSON.stringify(docs), was, 'nothing given is changed');
+  for (const d of by.values()) assert.ok(d.deleted || d.kind === 'camp' || d.camp === 'aa', d.id); assert.equal(g('bb').into, 'aa'); assert.equal(g('btri').into, 'atri');
+  assert.deepEqual(g('amap').pins.map(p => p.to), ['atri', 'bnew']); assert.equal(g('amap').alias, 'Sword Coast'); assert.equal(g('benc').list[0].pc, 'apc'); assert.equal(g('bses').use[0].to, 'atri'); assert.equal(g('bses').updated, 5); assert.equal(g('sbses').sess, 'bses');
+  assert.deepEqual([g('apc').level, g('apc').hp, g('apc').player, g('apc').notes], [12, 113, 'Aubrey', 'N']); assert.deepEqual(g('aa').fixes.map(f => f.id), ['f1', 'f3']); assert.deepEqual(g('aa').unlinked, [{ id: 'atri' }]); assert.ok(g('aa').cal); assert.equal(g('aa').name, 'Mine');
+  assert.equal(g('aord').body, 'One.\n\n## From Vault\n\nTwo.\n'); assert.deepEqual([g('aord').alias, g('aord').fields.Kind, g('aord').img.blob], ['The Ordning', 'Rank', 'opic']); assert.match(g('axan').body, /Inn/); assert.equal(g('axan').alias || '', '');
+});
+test('combining: a name taken by something else gets a number, and links follow it', () => {
+  const { by } = mixIt(mixed()), b = by.get('bnew').body; assert.equal(by.get('bred').title, 'Red Larch 2'); assert.equal(by.get('benc').name, 'Ambush 2');
+  assert.equal(b, 'See [[triboar]], [[Red Larch 2|Red Larch]] and [[Red Larch 2|the town]].\n\n![[Ambush 2]]\n\n| [[Red Larch 2]] | x |');
+});
+test('combining: nothing hidden reaches players through the page it joins', () => {
+  for (const both of [true, false]) {
+    const docs = mixed(), { by, r } = mixIt(docs, { both }), all = [...by.values()], a = by.get('atri'), site = JSON.stringify([...build(all.filter(d => d.camp === 'aa'), by.get('aa')).files]);
+    assert.ok(a.share && site.includes('Short.')); assert.ok(!/LONGTEXT|DEEP|TAIL|RULED|North|Polar|bpic|Sword Coast/.test(site)); assert.equal(a.img, undefined); assert.equal(a.fields.Climate, 'Polar'); assert.equal(a.fields.Region, 'Valley'); assert.deepEqual([by.get(r.made[0]).gm, by.get(r.made[0]).on[0].id], [true, 'atri']);
+    if (both) { for (const t of ['LONGTEXT', 'DEEP', 'TAIL', 'RULED', 'North']) assert.ok(a.body.includes(t)); assert.ok(!strip(a.body + 'after').includes('TAIL')); } else assert.equal(a.body, 'Short.');
+  }
+});
+test('combining again adds nothing twice', () => {
+  const { by } = mixIt(mixed()), once = by.get('aord').body, docs = [...by.values()].filter(d => d.id !== 'bb' && d.id !== 'bord'), again = mixIt([...docs, ...mixed().filter(d => ['bb', 'bord'].includes(d.id))]); assert.equal(again.by.get('aord').body, once);
+});
+test('combining can be taken apart, and keeps what was written since', () => {
+  const docs = mixed(), { by, r } = mixIt(docs), was = r.put.filter(([d]) => !r.made.includes(d.id)).map(([d, at]) => [docs.find(x => x.id === d.id), at]), undo = () => { const m = new Map(by), o = Mix.apart([...by.values()], { from: 'bb', into: 'aa', was, made: r.made.map(id => [id, 9]) }); for (const [d] of o.put) m.set(d.id, d); for (const id of o.gone) m.delete(id); return m; };
+  assert.deepEqual([...undo().values()], docs); by.set('bnew', { ...by.get('bnew'), body: 'LATER', updated: 20 }); by.set('atri', { ...by.get('atri'), body: 'LATER TOO', updated: 20 });
+  const m = undo(); assert.deepEqual([m.get('bnew').camp, m.get('bnew').body, m.get('atri').body, m.get('btri').deleted], ['bb', 'LATER', 'LATER TOO', undefined]);
+});
+test('combining: what another device sends late follows', () => {
+  const { by } = mixIt(mixed()); by.set('late', { id: 'late', kind: 'map', camp: 'bb', pins: [{ id: 'z', to: 'btri' }] }); by.set('btri', { ...mixed().find(d => d.id === 'btri'), body: 'EDITED' });
+  const { list, home } = Mix.strays([...by.values()]); assert.equal(home('bb'), 'aa'); assert.deepEqual(list.map(d => [d.id, d.camp]).sort(), [['btri', 'aa'], ['late', 'aa']]); by.set('bb', mixed()[1]); assert.equal(Mix.strays([...by.values()]).list.length, 0);
 });

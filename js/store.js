@@ -77,8 +77,8 @@ export async function prune(days = KEEP) { // versions past their time go, oldes
 }
 const touch = id => { const m = meta.get(id) || { rev: 0 }; meta.set(id, { ...m, dirty: true, rev: m.rev + 1 }); };
 
-export function put(doc, why = 'local') {
-  const now = Date.now(), d = { created: now, ...doc, id: doc.id || uid(), updated: now };
+export function put(doc, why = 'local', at = Date.now()) { // `at` is when it changed, for a move that is not an edit
+  const d = { created: at, ...doc, id: doc.id || uid(), updated: at };
   if (docs.has(d.id)) snap(d.id, d.deleted ? 'deleted' : 'edit', !!d.deleted);
   docs.set(d.id, d); touch(d.id); persist(d.id).catch(() => {}); emit(d.id, why); return d;
 }
