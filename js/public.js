@@ -58,6 +58,7 @@ export function notice(d, docs) {
   for (const [a, b, id] of mentions(text, lexicon(look))) { const p = by.get(id), name = text.slice(a, b); if (!out.has(name.toLowerCase())) out.set(name.toLowerCase(), { name, why: p.hid ? (p.title.trim().toLowerCase() === name.toLowerCase() ? 'is not shared' : `is “${p.title.trim()}”, which is not shared`) : `is another name for “${p.of}”` }); }
   return [...out.values()];
 }
+const holdUrl = docs => { const g = docs.find(d => d.kind === 'game' && !d.deleted && d.site === true); return g && /^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(g.helper || '') ? g.helper : ''; };
 export const broken = d => [titleOf(d), ...seen(d).map(x => x[1]), textOf(d), d.alt || ''].some(s => s.includes(':::')); // a GM only marker that was not understood
 
 // Headings follow the page title in order, whatever size was chosen, so screen readers can use them as an outline
@@ -66,9 +67,9 @@ function outline(html) {
   return html.replace(/<h([2-6])>(.*?)<\/h\1>/g, (_, n, t) => { was = Math.min(used.indexOf(n) + 2, was + 1); return `<h${was}>${t}</h${was}>`; });
 }
 
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'";
-function shell(site, title, body, up, here = '') {
-  const nav = [['index.html', 'Encyclopedia'], ...(site.time ? [['timeline.html', 'Timeline']] : []), ...(site.cal ? [['calendar.html', 'Calendar']] : [])].map(([u, t]) => `<a href="${up}${u}"${here === u ? ' aria-current="page"' : ''}>${t}</a>`).join('');
+const CSP = helper => `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'${helper}; form-action 'self'; base-uri 'none'`;
+function shell(site, title, body, up, here = '', helper = '') { // helper: the one other address the stronghold page may talk to
+  const nav = [['index.html', 'Encyclopedia'], ...(site.time ? [['timeline.html', 'Timeline']] : []), ...(site.cal ? [['calendar.html', 'Calendar']] : []), ...(site.hold ? [['stronghold.html', 'Stronghold']] : [])].map(([u, t]) => `<a href="${up}${u}"${here === u ? ' aria-current="page"' : ''}>${t}</a>`).join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -77,9 +78,9 @@ function shell(site, title, body, up, here = '') {
 <title>${esc(title === site.title ? title : `${title} – ${site.title}`)}</title>
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="${CSP}">
+<meta http-equiv="Content-Security-Policy" content="${CSP(helper && ' ' + helper)}">
 <link rel="icon" href="${up}icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="${up}site.css">
+<link rel="stylesheet" href="${up}site.css">${helper ? `\n<link rel="stylesheet" href="${up}keep.css">` : ''}
 <script src="${up}site.js"></script>
 </head>
 <body>
@@ -98,7 +99,7 @@ export function build(docs, camp) {
   const pages = docs.filter(isShared).sort(byTitle), talk = tales(docs), stop = pages.filter(broken), at = new Map(), files = new Map(), media = new Map();
   for (const d of [...pages].reverse()) for (const a of (d.alias || '').split(',')) if (a.trim()) at.set(a.trim().toLowerCase(), d); for (const d of [...pages].reverse()) at.set(titleOf(d).toLowerCase(), d);
   const link = (t, a) => { const d = at.get(t.toLowerCase()); return d ? `<a href="${d.id}.html">${esc(a || t)}</a>` : esc(a || t); }, o = { player: true, dice: false, link };
-  const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0, cal: calShared(camp) };
+  const events = pages.filter(d => d.type === 'event' && d.kind === 'entry'), site = { title: (camp.site?.title || camp.name || '').trim() || 'Encyclopedia', time: events.length > 0, cal: calShared(camp), hold: holdUrl(docs) };
   const cal = ready(camp.cal), dated = site.cal ? events.map(d => onCal(cal, d)).filter(Boolean) : [];
   const out = new Map(pages.map(d => [d, new Set([textOf(d), ...seen(d).map(x => x[1])].flatMap(links).map(t => at.get(t.toLowerCase())).filter(Boolean))]));
   const pins = d => (d.kind === 'map' ? d.pins || [] : []).map(p => ({ x: +p.x || 0, y: +p.y || 0, d: pages.find(x => x.id === p.to) })).filter(p => p.d);
@@ -136,6 +137,8 @@ ${back.length ? `<section class="back" aria-labelledby="back"><h2 id="back">Ment
   const nth = d => shows(d, 'Date') ? rank(cal, d) : 1e9; // the calendar only puts dates within a year in order
   if (events.length) files.set('timeline.html', shell(site, 'Timeline', `<h1>Timeline</h1><ol class="time">${events.sort((a, b) => (year(a) === year(b) ? nth(a) - nth(b) : year(a) - year(b)) || byTitle(a, b)).map(d => { const t = plain(textOf(d), true).trim(); return `<li><b>${esc(val(d, 'Year') || 'Undated')}</b><div><a href="p/${d.id}.html">${esc(titleOf(d))}</a>${val(d, 'Date') ? ` <span class="mut">${esc(val(d, 'Date'))}</span>` : ''}${t ? `<p>${esc(t.length > 200 ? t.slice(0, 200).replace(/\s+\S*$/, '') + '…' : t)}</p>` : ''}</div></li>`; }).join('')}</ol>`, '', 'timeline.html'));
   if (site.cal) files.set('calendar.html', shell(site, 'Calendar', `<div id="almanac" data-cal="${esc(JSON.stringify({ cal: bare(cal), events: dated }))}">${almanac(cal, dated, cal.now, false)}</div>`, '', 'calendar.html'));
+  // Only the helper's address goes on the website. What is in a stronghold reaches a player through their own link and nowhere else
+  if (site.hold) files.set('stronghold.html', shell(site, 'Stronghold', `<div id="keep" data-helper="${esc(site.hold)}"><h1>Stronghold</h1><p>Open the personal link your GM sent you. This page needs scripts turned on.</p></div>`, '', 'stronghold.html', site.hold));
   files.set('404.html', `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Page not found</title><style>body{background:#0b2029;color:#e6f1f5;font:20px/1.5 system-ui,sans-serif;padding:12vh 24px;max-width:36em;margin:auto}</style></head><body><h1>Page not found</h1><p>This page is not in the encyclopedia, or it has been taken out.</p></body></html>\n`);
   files.set('search.json', JSON.stringify([...pages.map(d => ({ u: `p/${d.id}.html`, t: titleOf(d), k: kindOf(d), x: plain([...seen(d).map(x => x[1] + '.'), textOf(d)].join('\n'), true).replace(/\s+/g, ' ').trim() })), ...talk.map(t => ({ u: `p/${t.id}.html`, t: t.title, k: 'Session', x: t.when }))]));
   files.set('.nojekyll', ''); files.set(MARK, camp.id + '\n');

@@ -17,6 +17,7 @@ import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
 import { isShared } from './public.js';
 import * as Folder from './folder.js';
+import * as Keeper from './keeper.js';
 import * as Far from './measure.js';
 import * as Cal from './calendar.js';
 import { turn } from './almanac.js';
@@ -29,7 +30,7 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, strongholds: Keeper.strongholds, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
 
 function draw() {
@@ -42,7 +43,7 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline', 'images', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
+  if (['graph', 'timeline', 'images', 'players', 'strongholds'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
@@ -530,6 +531,7 @@ const FORM = {
   },
   async connect(f) { const b = f.querySelector('.go'); b.disabled = true; b.textContent = 'Connecting…'; $('#cerr').textContent = ''; try { await Sync.connect(f.repo.value, f.token.value); if (f.device.value) await Sync.setOpt({ device: f.device.value.trim() }); if (!S.docs.get(st.camp)) pick(S.list('camp')[0]?.id); toast('Connected'); draw(); } catch (e) { $('#cerr').textContent = e.message; b.disabled = false; b.textContent = 'Connect'; } }
 };
+{ const k = Keeper.acts({ modal, toast, draw, flush, dlg }); Object.assign(A, k.A); Object.assign(FORM, k.F); }
 document.addEventListener('submit', e => { const f = e.target; if (!f.dataset.form) return; e.preventDefault(); FORM[f.dataset.form](f, f.dataset.x, e.submitter?.value); });
 document.addEventListener('mousedown', e => { if (e.target.closest('.mdt,#ac') || (e.button === 1 && e.target.closest('#mscroll'))) e.preventDefault(); });
 document.addEventListener('click', e => {

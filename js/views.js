@@ -135,7 +135,7 @@ function calRoom(room) { // today in the world, and what is next
 const pct = x => Math.max(0, Math.min(100, 100 * (x.hp || 0) / (x.max || 1)));
 
 // ---- world
-const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['images', 'Images'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
+export const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['images', 'Images'], ['strongholds', 'Strongholds'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
 export function pageList(cur) {
   const q = st.filter.toLowerCase(), l = visible(live('entry')).filter(d => (!st.type || d.type === st.type) && (!q || (titleOf(d) + ' ' + (d.tags || []).map(t => '#' + t).join(' ')).toLowerCase().includes(q))).sort(byTitle);
   const g = Object.keys(TYPES).map(t => [t, l.filter(d => d.type === t)]).filter(x => x[1].length);
@@ -221,7 +221,7 @@ const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', t
 const WHY = { edit: 'Before changes made on this device', sync: 'Before a change from another device', deleted: 'Before it was deleted', restore: 'Before an earlier version was put back', backup: 'Before a backup was opened' };
 const PART = { wx: 'Weather rolled again', title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', on: 'Pages it is shown on', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', day: 'In-world date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
 const SKIP = ['updated', 'conflicts', 'share', 'gm', 'show', 'told', 'audio']; // sharing and recordings are not turned back with a version
-export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', image: 'Image', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
+export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', image: 'Image', script: 'Transcript', game: 'Stronghold game', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
 export const differs = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)].filter(k => !SKIP.includes(k) && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map(k => PART[k] || 'Other details'))];
 export function histList(d, l) {
   const rows = l.filter(h => differs(h.doc, d).length);
@@ -235,6 +235,7 @@ function snapView(d) { // an earlier version, read only
   if (d.kind === 'map') return `<p>${(d.pins || []).length} pins${Far.ok(d.scale) ? `, ${esc(Far.say(d.scale[0], d.scale[1]))} across` : ''}.</p>`;
   if (d.kind === 'pc') return `<p>Level ${+d.level || 1} ${esc(d.cls || '')}, ${d.hp ?? '–'} of ${d.max ?? '–'} hit points.</p>${sec('Features', text(d.features))}${sec('Notes', text(d.notes))}`;
   if (d.kind === 'image') return picture(d.img, '', titleOf(d)) + text(d.body);
+  if (d.kind === 'game') return `<p>Turn ${+d.turn || 1}.</p>${names((d.holds || []).map(h => `${h.n}: ${(+h.gold || 0).toLocaleString()} gp, ${+h.supplies || 0} supplies, walls ${h.walls ?? 10}`))}`;
   if (d.kind === 'script') return `<p>${Object.values(d.parts || {}).reduce((n, p) => n + p.lines.length, 0).toLocaleString()} lines.</p>`;
   const f = Object.entries(d.fields || {}).filter(x => x[1]); return `${f.length ? `<dl>${f.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${inline(v, o)}</dd></div>`).join('')}</dl>` : ''}${text(d.body) || '<p class="mut">No text.</p>'}${d.tags?.length ? `<p class="mut">${d.tags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}`;
 }
@@ -301,7 +302,7 @@ export function players() {
 const inPlan = d => titleOf(d) + (d.kind === 'script' ? ', transcript' : '');
 export function plan(p) { // the last look before anything is sent
   const names = l => `<ul>${l.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`, part = (h, l) => l.length ? `<h3>${h} <small class="mut">${l.length}</small></h3>${names(l)}` : '';
-  const { b, notes, missing, at } = p, of = k => p.cal === k ? ['The calendar'] : [], added = [...of('added'), ...p.added.map(inPlan)], changed = [...of('changed'), ...p.changed.map(inPlan)], gone = [...of('gone'), ...p.gone];
+  const { b, notes, missing, at } = p, of = k => p.cal === k ? ['The calendar'] : [], added = [...of('added'), ...p.added.map(inPlan)], changed = [...of('changed'), ...p.changed.map(inPlan)], gone = [...of('gone'), ...p.gone]; ({ added, changed, gone })[p.hold]?.unshift('The stronghold page, which is empty without a player’s own link');
   if (b.stop.length) return `<div class="conf"><p><b>Nothing can be published yet.</b> These pages have a line with ::: that does not open or close a GM only block. Remove it, or write it as :::secret.</p>${names(b.stop.map(titleOf))}</div>`;
   return `<div class="share">${part('New for players', added)}${part('Updated', changed)}${part('Taken out', gone)}${added.length + changed.length + gone.length ? '' : `<p>No page has changed since you last published. The website will have ${b.pages.length} ${b.pages.length === 1 ? 'page' : 'pages'}.</p>`}
   ${gone.length ? '<p class="mut">Pages taken out leave the website, but someone may already have read or saved them.</p>' : ''}

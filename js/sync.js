@@ -10,7 +10,7 @@ const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
 // the Windows and Android apps keep the token in the system's own encrypted storage
 const store = async () => { if (host && cfg) { await host.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (host) await host.setSecret(null); return S.setKV('sync', cfg); };
-const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'image', 'script', 'brew', 'conf'];
+const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'image', 'script', 'brew', 'conf', 'game'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 export const gh = async (repo, path, o = {}) => {

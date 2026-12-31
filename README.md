@@ -7,6 +7,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **Weather**: a place with a climate shows today's weather and temperatures, worked out from its climate, the season and the calendar's current day, with the rules for extreme cold, heat, wind and rain. Places inside another one follow it
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, difficulty, initiative, hit points and temporary hit points
 - **Sessions**: a recap, opening scene, prep, and secrets and clues for before; live notes for during; a summary and loose ends for after, with open loose ends carried into later sessions. Also audio recording with marked moments, and transcripts made on the computer itself. Lines that are not about the game can be deleted, and a transcript can be shared with players, whole or with lines held back
+- **Strongholds**: a game for players between sessions. Each one gives an order a season at the stronghold they own, on their phone, through a personal link. The GM fetches the orders, looks over what comes of them, changes what they like and sends the story back
 - **Android widgets**: the latest session on the home screen, with buttons to record it, to add to its notes and to add to the world. A second one shows the campaign's calendar month by month, and adds events to it
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel or two fingers zoom, further the larger the picture is, and dragging with the middle button moves the map. Large pictures keep their detail up to 12,000 pixels across
 - **Images**: a gallery inside World for pictures that are not maps, each with a description and the pages it is shown on, next to the main pictures of pages
@@ -28,6 +29,7 @@ The same files also run as a web version on GitHub Pages, served from the root o
     npm run test:desktop  # drives the desktop program
     npm run test:web      # drives the web version
     npm run test:site     # publishes the players' website and opens it
+    npm run test:keep     # plays a turn of the stronghold game, from the app to a player's phone and back
     npm run test:android  # drives the test build of the Android app on a running emulator
 
 ## Android
@@ -51,6 +53,12 @@ When it is turned on, `desktop/post.mjs` listens on the home network (port 47615
 ## The players' website
 
 World > Player website publishes the pages marked with "Share with players" as a small website in a public GitHub repository of its own, served by GitHub Pages. `js/public.js` builds it, starting from nothing and adding only shared pages, allowed fields and text outside GM only blocks. `js/publish.js` sends it, as one commit with no history, and refuses a repository that holds anything else. `js/site.css` and `js/site.js` are the website's own style and script. It also gets `js/measure.js`, for measuring on maps that have a scale. Zoom, measuring and the full-screen map are made for fingers first, since most players read it on phones and tablets. The calendar is shared as a whole from the Calendar screen (`site.cal` on the campaign): months, festivals, seasons, moons and today, on a page of its own drawn by `js/almanac.js`, which the app's calendar uses too. An event is on it only if its own page is shared and players can see its date. A place's climate and weather are never published, and player view leaves them out. A session's transcript can be shared too: its title, number, date and open lines, never its notes, marked moments or audio. A part transcribed after sharing waits for another yes. Distances are written into the pages when they are built, and only between shared places on shared maps. These files sit directly in `js/` because the installed apps only serve files one folder deep. Anyone with the link can read it. `npm run test:site` publishes to a stand-in GitHub and opens the result.
+
+## The stronghold game
+
+World > Strongholds. `js/hold.js` has the rules (orders, events, how a turn comes out), `js/keeper.js` the GM's screen and `js/keep.js` the players' page. The game is one document per campaign, kind `game`, in the private data repository. Its prices are placeholders of our own, to be replaced in the app by the ones a table uses. Nothing from a published rulebook belongs in this repository.
+
+The website cannot keep a secret, so orders travel through a small helper, `js/helper.js`, which each GM runs in their own free Cloudflare account. It holds a GitHub token for one more private repository, used only for this. `js/moves.js` writes `game.json` there, with what each player may see under a SHA-256 fingerprint of the key in their link. The helper answers a link with that player's part, accepts only orders that part offers, and saves them as `moves/<turn>/<player>.json`. The app checks them again when it fetches them. `stronghold.html` on the website holds only the helper's address, and is the one page allowed to talk to it.
 
 ## Characters from D&D Beyond
 

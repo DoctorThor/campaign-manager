@@ -193,3 +193,12 @@ test('a season says which weather it has', () => {
   assert.equal(like({ n: 'Deepwinter' }), 'winter'); assert.equal(like({ n: 'The Fogs', tone: 'rust' }), 'autumn'); assert.equal(like({ n: 'Winter', like: 'dry' }), 'dry'); assert.equal(like({ n: 'Odd', tone: 'violet', like: 'x' }), 'spring');
   for (const seasons of [[], [raw.seasons[0]]]) assert.ok(Number.isFinite(weather(Cal.ready({ ...raw, seasons }), CLIMATES[3], 'p', 5).hi));
 });
+
+test('a stronghold turn comes out the same way each time, whatever is thrown at it', async () => {
+  const H = await import('../js/hold.js'), g = { turn: 3, when: { label: 'Winter', like: 'winter' }, holds: [{ id: 'h', n: 'H', gold: 300, supplies: 0, walls: 9, parts: [{ id: 'k', t: 'keep', lv: 1 }], units: [{ id: 'u', n: 'Infantry', xp: 0 }] }], players: ['a', 'b', 'c'].map(id => ({ id, n: id, key: id, at: { h: id === 'c' ? 'guest' : 'owner' } })), orders: { a: { turn: 3, hold: 'h', order: 'mend' }, b: { turn: 3, hold: 'h', order: 'raise', pick: 'foot' }, c: { turn: 2, hold: 'h', order: 'watch' } }, draft: { turn: 3, rolls: { a: 20, b: 10 }, events: { h: 'snow' }, words: {} } };
+  const [o] = H.play(g); assert.deepEqual(H.play(g), [o]); assert.equal(g.holds[0].gold, 300, 'the game itself is not touched'); assert.equal(o.h.walls, 10); assert.match(o.text, /the treasury could not cover it/); assert.match(o.text, /not enough food/); assert.equal(o.h.units.length, 0); assert.ok(!/kept watch/.test(o.text), 'an order from an earlier turn does not count');
+  const f = H.finish(g, { label: 'Spring' }); assert.equal(f.turn, 4); assert.equal(f.draft, null); assert.equal(H.view({ ...g, ...f }, 'a').holds[0].story[0].label, 'Winter'); assert.equal(H.view(g, 'nobody'), null);
+  assert.ok(!H.view(g, 'c').holds[0].orders.some(x => x.id === 'raise')); assert.ok(H.fits(g, 'b', { hold: 'h', order: 'raise', pick: 'foot' }) === false, 'too dear'); assert.ok(H.fits(g, 'a', { hold: 'h', order: 'land', pick: 'gold' }));
+  for (const odd of [{}, { holds: [{ id: 'x' }], players: [{ id: 'p', at: { x: 'owner' } }], orders: { p: { turn: 1, hold: 'x', order: 'constructor' } } }, { holds: 'no', players: null, costs: { raise: 'x' } }]) { H.play({ ...odd, draft: H.begin(odd) }); H.view(odd, 'p'); }
+  for (const e of H.eventsFor({})) for (let i = 0; i < 3; i++) { const [r] = H.play({ ...g, draft: { turn: 3, rolls: { a: [1, 10, 20][i] }, events: { h: e.id } } }); assert.ok(r.h.gold >= 0 && r.h.supplies >= 0 && r.h.walls >= 0 && r.h.walls <= 10, e.id); }
+});

@@ -193,3 +193,11 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 .pub{color:var(--blue);font-weight:600}.share fieldset{border:2px solid var(--line);border-radius:3px;margin:0 0 14px;padding:6px 14px;display:flex;flex-wrap:wrap;gap:0 20px}.share legend{font-weight:600;color:var(--mut);padding:0 6px}.share h3{margin:16px 0 8px}
 .seen{border:2px solid var(--line);padding:16px 18px;margin-bottom:16px;max-height:44vh;overflow:auto}.seen h2{margin-bottom:10px}.seen .pic{max-height:220px;margin-bottom:12px}.seen dl{background:var(--wash);padding:12px 14px 4px;margin:0 0 14px}.seen dl div{margin-bottom:8px}.share .conf ul{margin:0 0 6px;padding-left:1.3em}
 .calevs li{align-items:center}.calevs a{flex:1 1 0}.calevs small{flex:1 0 100%}
+
+/* the stronghold game */
+.hd{max-width:860px;display:grid;gap:38px}.hd section>h2{margin-bottom:6px}.hd h3{margin:18px 0 6px}.hd-turn{border:2px solid var(--blue);padding:18px 20px 8px}.hd .rows .cr{padding:8px 0;gap:14px}.hd .rows .cr>span{flex:1;color:var(--ink)}.hd-in .cr>div{flex:1}.hd .rows .hd-w{display:block;font-size:15px;font-weight:600}.hd-in b{font:600 17px "Source Sans 3",sans-serif}.hd-in small{margin-left:8px;color:var(--mut)}.hd-q{margin:2px 0 0;font-style:italic}
+.hd-out{border-top:2px solid var(--line);margin-top:18px}.hd-out .fld{margin-bottom:12px}.hd-d{display:flex;flex-wrap:wrap;gap:4px 22px}.hd-d small{color:var(--mut);font-weight:600}
+.hd-hold{display:grid;gap:18px}.hd-hold .kp-draw{background:var(--rock);margin:0;padding:8px 12px 0;height:auto;width:100%}.hd-hold p{margin-bottom:.4em}.hd-ln{display:flex;gap:8px;margin-bottom:8px}.hd-ln .x{flex:none}.hd-ed,.hd-pl{background:var(--wash);padding:16px 18px}.hd-pl{margin-bottom:12px;padding-block:4px}
+.hd summary{cursor:pointer}.hd summary h2{display:inline}.hd-ok{font:600 15px "Source Sans 3",sans-serif;color:var(--blue);margin-left:6px}.hd details>p{margin-top:12px}.hd-set{padding-left:1.4em}.hd-set>li{margin-bottom:22px}.hd-set h3{margin:0 0 4px}.hd-set ol{padding-left:1.4em}.hd-set ol li{margin-bottom:8px}
+#dlg form.kp{display:block}#dlg .kp-send{position:static}
+@media(min-width:700px){.hd-hold{grid-template-columns:300px 1fr;align-items:start}}
