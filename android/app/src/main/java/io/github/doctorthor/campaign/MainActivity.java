@@ -171,9 +171,14 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); ask(i); if (web != null) web.evaluateJavascript("self.asked && asked()", null); }
 
     private void keyboard(int tries) { // a page may not raise it itself without a touch, and the window may still be opening
-        if (web == null) return;
-        if (web.hasWindowFocus() && web.requestFocus() && getSystemService(InputMethodManager.class).showSoftInput(web, 0) || tries == 0) return;
-        web.postDelayed(() -> keyboard(tries - 1), 150);
+        if (web == null || tries <= 0) return;
+        boolean asked = web.hasWindowFocus() && web.requestFocus() && getSystemService(InputMethodManager.class).showSoftInput(web, 0);
+        if (asked && Build.VERSION.SDK_INT < 30) return;
+        web.postDelayed(() -> { if (!keyboardUp()) keyboard(tries - (asked ? 4 : 1)); }, asked ? 700 : 150); // Android can say yes and still drop it while the window settles
+    }
+    private boolean keyboardUp() {
+        WindowInsets w = web == null || Build.VERSION.SDK_INT < 30 ? null : web.getRootWindowInsets();
+        return w != null && w.isVisible(WindowInsets.Type.ime());
     }
 
     // ---- going back: close a dialog, then the previous page, then leave
