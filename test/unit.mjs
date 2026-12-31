@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'; import test from 'node:test';
 import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
 import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { settle, within } from '../js/web.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
+import { steps, question, linked, textOf } from '../js/ask.js';
+import { TYPES } from '../js/rules.js';
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
   assert.equal(r.title, 'M'); assert.equal(r.body, 'theirs'); assert.deepEqual(r.o, { p: 2, q: 3 });
@@ -38,6 +40,12 @@ test('the website holds only what is shared', () => {
   const on = structuredClone(docs); on[2].show = { Wants: true, Role: false }; const c = build(on, camp).files.get('p/oda.html'); assert.ok(c.includes('WANTSIT') && !c.includes('Harbourmaster'));
   assert.equal(build([camp, e('x', 'note', 'X', { share: true, body: ':::gm\nhm\n:::' })], camp).stop.length, 1); assert.ok(!build([camp, e('x', 'note', '<img src=x>', { share: true, body: '<script>1</script>' })], camp).files.get('p/x.html').match(/<img|<script>1/));
   assert.equal(address('DoctorThor/Our-Game'), 'https://doctorthor.github.io/Our-Game/'); assert.equal(address('Me/me.github.io'), 'https://me.github.io/');
+});
+test('the new page questions cover every fact, link names and keep the hidden part hidden', () => {
+  for (const [t, [, f]] of Object.entries(TYPES)) for (const k of steps(f)) { const x = question(t, k, 'A $& B'); assert.ok(x.q && !/undefined|\{n\}/.test(x.q), t + k); if (k && k !== 'body' && k !== 'secret') assert.notEqual(x.q, k + '?', `${t}: ${k} has no question`); }
+  const by = { oda: 'Oda', 'old port': 'Saltmere', 'a|b': 'A|B', 'salt, sand': 'Salt, Sand' }, find = t => by[t.toLowerCase()] && { title: by[t.toLowerCase()] };
+  for (const [a, b] of [['oda', '[[Oda]]'], ['Oda, a stranger, Old Port', '[[Oda]], a stranger, [[Saltmere|Old Port]]'], ['Salt, Sand', '[[Salt, Sand]]'], ['nobody', 'nobody'], ['a|b', 'a|b'], ['near [[Oda]]', 'near [[Oda]]']]) assert.equal(linked(a, find), b);
+  assert.equal(textOf('', ''), ''); const b = textOf('Open', 'HID1\n:::\nHID2\n:::secret'); assert.match(strip(b), /^Open/); assert.ok(!/HID/.test(strip(b)));
 });
 test('side bar lists on the website come only from facts players can see', () => {
   const camp = { id: 'camp', kind: 'camp', name: 'The Bell' }, e = (id, type, title, fields, x) => ({ id, kind: 'entry', type, title, camp: 'camp', fields, body: '', share: true, ...x }), docs = [camp,

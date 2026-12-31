@@ -10,6 +10,7 @@ import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
 import * as Talk from './speak.js';
 import { misheard } from './mentions.js';
+import { steps, pagesFor, linked as named, textOf } from './ask.js';
 import { linked } from './gaps.js';
 import { lookOf } from './looks.js';
 import * as Mix from './combine.js';
@@ -177,7 +178,7 @@ addEventListener('keydown', e => {
 // ---- messages and dialogs
 let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; refresh(); });
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; askDone(); refresh(); });
 function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
 const readable = async file => await createImageBitmap(file).catch(() => null) || (toast('That file is not a picture this device can read.'), null);
 function redraw(b, max, q) { const k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); if (!g) return null; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); }
@@ -257,6 +258,27 @@ function statDraw() {
   box.innerHTML = V.statList(sb.list, lost); statCount();
 }
 function statCount() { const b = $('[data-act=statAdd]'), n = sb.list.filter(x => x.on).length; if (b) { b.textContent = n ? `Add ${n} monster${n > 1 ? 's' : ''}` : 'Nothing chosen'; b.disabled = !n; } }
+// ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
+function begin(type, title = '') {
+  const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value === '1'); if (how?.value !== '1') return newEntry(type, title);
+  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '' }; askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
+}
+const askSteps = () => steps(TYPES[st.local.ask.type][1]);
+function askDraw() {
+  const w = st.local.ask, all = askSteps(), k = all[w.i], d = S.docs.get(w.id); w.val = k === '' ? w.name : k === 'body' ? w.text : k === 'secret' ? w.secret : d.fields?.[k] || '';
+  modal(`New ${TYPES[w.type][0].toLowerCase()}`, V.askBox(w, d, all)); const e = $('#wq'); e.focus(); e.oninput = () => { w.val = e.value; if (w.i && w.i < all.length - 1) $('#wqn').textContent = w.val.trim() ? 'Next' : 'Skip'; };
+}
+function askKeep() { // false when the page cannot have this name
+  const w = st.local.ask, k = askSteps()[w.i], v = w.val.trim(), no = t => { if (dlg.open) { $('#wqe').textContent = t; $('#wq').focus(); } return false; };
+  if (k === '') {
+    if (!v) return no('It needs a name first.'); const has = V.find(v); if (has && has.id !== w.id) return no(taken(has)); w.name = v;
+    if (w.id) S.patch(w.id, { title: v }); else w.id = make('entry', { type: w.type, title: v, fields: w.type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }).id; return true;
+  }
+  const d = S.docs.get(w.id); if (!d || d.deleted) return true;
+  if (k === 'body' || k === 'secret') { w[k === 'body' ? 'text' : k] = w.val; const body = textOf(w.text, w.secret); if (body !== d.body) S.patch(w.id, { body }); return true; }
+  const to = v && named(v, t => { const p = V.find(t); return p && p.id !== w.id && pagesFor(k).includes(p.kind === 'pc' ? 'pc' : p.type) ? { title: titleOf(p) } : null; }); if (to !== (d.fields?.[k] || '')) S.patch(w.id, { fields: { ...d.fields, [k]: to } }); return true;
+}
+function askDone() { const w = st.local.ask; if (!w || dlg.open) return; if (w.id) askKeep(); st.local.ask = null; if (w.id) { go('d-' + w.id); Sync.schedule(1000); } }
 function gapDraw() { const { ids, html } = V.gapBox(), a = document.activeElement?.id, top = $('.gaps')?.scrollTop; st.local.gap.ids = ids; modal('Find missing links', html); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
 
 const noModel = why => modal('The speech model did not download', `<p>${{ space: 'This computer is out of storage. Free about 1 GB and try again.', damaged: 'The file arrived damaged and was thrown away. Try again.', server: 'The download site did not answer properly. Try again later.' }[why] || 'The connection dropped. Try again and it carries on from where it stopped.'}</p>`);
@@ -335,8 +357,8 @@ const A = {
   look(k) { const c = S.docs.get(st.camp); if (c && lookOf(c) !== k) { S.put({ ...c, look: k }); draw(); } },
   pickCamp(id) { pick(id); go('home'); },
   // pages
-  newMenu() { modal('New page', `<div class="types">${Object.entries(TYPES).map(([k, [t]]) => `<button data-act="newEntry" data-x="${k}">${t}</button>`).join('')}</div>`); },
-  newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
+  async newMenu() { modal('New page', V.newBox(!!await S.getKV('ask'))); }, askBack() { askKeep(); st.local.ask.i--; askDraw(); }, askEnd() { dlg.close(); },
+  newEntry: t => begin(t), async createLinked(t) { modal(`Create “${t}”`, V.newBox(!!await S.getKV('ask'), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
   pageTab(k) { flush(); history.replaceState({ page: k }, ''); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
@@ -642,6 +664,7 @@ const FORM = {
     if (n) toast(`${n} character${n > 1 ? 's' : ''} added from D&D Beyond`); if (!left.length) return dlg.open && f.isConnected && dlg.close();
     if (!f.isConnected) return; f.l.value = left.join('\n'); $('#derr').innerText = errs.join('\n'); b.disabled = false; b.textContent = label;
   },
+  ask() { const w = st.local.ask; if (!askKeep()) return; if (w.i === askSteps().length - 1) return dlg.close(); w.i++; askDraw(); },
   imgOn(f, id) {
     const t = f.n.value.trim(), d = live('entry').find(e => titleOf(e).toLowerCase() === t.toLowerCase()) || V.find(t); if (d?.kind !== 'entry') { toast(`There is no page called ${t}.`); return f.n.focus(); }
     const on = S.docs.get(id).on || []; f.n.value = ''; if (!on.some(p => p.id === d.id)) S.patch(id, { on: [...on, { id: d.id }] });

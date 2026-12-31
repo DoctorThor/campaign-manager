@@ -7,6 +7,7 @@ import { rec, now, audioEnd, player, position } from './rec.js';
 import { talk } from './speak.js';
 import { job, script, lines, waiting as unheard } from './scribe.js';
 import { lexicon, mentions } from './mentions.js';
+import { question, pagesFor } from './ask.js';
 import { clock, waits } from './lines.js';
 import { sync, config, available } from './sync.js';
 import { shared } from './publish.js';
@@ -244,11 +245,22 @@ export function entry(d) {
     ${d.tags?.length ? `<p class="tags">${d.tags.map(t => `<button data-act="tag" data-x="${esc(t)}">#${esc(t)}</button>`).join('')}</p>` : ''}
     ${pageImages(d)}${distances(d)}`}${back.length ? '</div>' : ''}</article></div>`;
 }
+// A new page, by hand or by answering questions
+const HOW = [['0', 'Fill it in myself', 'Opens the page with every box to fill in'], ['1', 'Ask me questions', 'One question at a time. Skip any you like']];
+export const newBox = (ask, name) => `<fieldset class="how"><legend>How do you want to make it?</legend>${HOW.map(([v, t, h]) => `<label class="chk"><input type="radio" name="how" id="how${v}" value="${v}"${ask === (v === '1') ? ' checked' : ''}><span>${t} <small class="mut">${h}</small></span></label>`).join('')}</fieldset><h3>What is it?</h3><div class="types">${Object.entries(TYPES).map(([k, [t]]) => btn(name ? 'createAs' : 'newEntry', t, name ? `${k} ${name}` : k)).join('')}</div>`;
+export function askBox(w, d, all) {
+  const k = all[w.i], { q, ph, area, pick, hints } = question(w.type, k, w.name), opts = k === 'Climate' ? climates(d) : pick?.map(o => [o, o || 'Not set']), kinds = pagesFor(k);
+  const names = [...hints, ...live('entry').filter(x => kinds.includes(x.type) && x.id !== w.id).map(titleOf), ...(kinds.includes('pc') ? live('pc').map(titleOf) : [])].sort(hints.length ? () => 0 : (a, b) => a.localeCompare(b));
+  const box = opts ? `<select id="wq" name="v">${opts.map(([v, t]) => `<option value="${esc(v)}"${v === w.val ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>` : area ? `<textarea id="wq" name="v" rows="7" placeholder="${esc(ph)}">${esc(w.val)}</textarea>` : `<input id="wq" name="v" autocomplete="off" value="${esc(w.val)}" placeholder="${esc(ph)}"${k === '' ? ' maxlength="120"' : ''}${names.length ? ' list="wql"' : ''}>${names.length ? `<datalist id="wql">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist>` : ''}`;
+  return `<form data-form="ask" class="quiz"><div class="meter" aria-hidden="true"><i style="width:${Math.round(100 * (w.i + 1) / all.length)}%"></i></div><p class="mut">Question ${w.i + 1} of ${all.length}</p>
+  <label for="wq">${esc(q)}</label>${box}<p class="mut" id="wqe" role="alert"></p>${kinds.length && !opts ? '<p class="mut">Name a page you already have and it becomes a link. Separate several with commas.</p>' : ''}
+  <div class="acts">${w.i ? btn('askBack', 'Back', '').replace('<button', '<button type="button"') : ''}<button class="go" id="wqn">${w.i === all.length - 1 ? 'Finish' : w.val || !w.i ? 'Next' : 'Skip'}</button>${w.i && w.i < all.length - 1 ? btn('askEnd', 'Finish now', '').replace('<button', '<button type="button"') : ''}</div></form>`;
+}
 // The weather today at a place, for the GM only, by its own climate or by that of the place it lies in
 function skyOver(d) { // { from, c }: the place whose climate counts here. A climate typed in words of its own counts for nothing
   const seen = new Set(); while (d && !seen.has(d) && d.type === 'place') { seen.add(d); const own = String(d.fields?.Climate || '').trim(); if (own) { const c = climateOf(own); return c && { from: d, c }; } const r = String(d.fields?.Region || '').trim(); d = r && find(links(r)[0] || r); } return null;
 }
-function climates(d) {
+export function climates(d) {
   const own = String(d.fields?.Climate || ''), up = skyOver({ ...d, fields: { ...d.fields, Climate: '' } }), l = CLIMATES.map(c => [c.n, `${c.n} (${c.hint})`]);
   return [['', up ? `Same as ${titleOf(up.from)} (${up.c.n})` : 'Not set'], ...(own && !CLIMATES.some(c => c.n === own) ? [[own, own]] : []), ...l];
 }
