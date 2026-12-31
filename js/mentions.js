@@ -1,7 +1,7 @@
 // Finds the campaign's own names in what was said, so a transcript can link to its pages.
 const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/’/g, "'");
 const WORD = /[\p{L}\p{N}\p{M}]+(?:['’]\p{L}+)?/gu, words = s => [...s.matchAll(WORD)].map(m => ({ w: norm(m[0]), at: m.index, end: m.index + m[0].length, up: /^[\p{Lu}\p{N}]/u.test(m[0]) }));
-const TITLE = new Set('the a an of old young big little lord lady sir dame captain king queen prince princess duke baron count brother sister father mother uncle aunt master mistress doctor dr saint st mr mrs miss'.split(' ')), bare = w => w.replace(/'s?$/, ''), one = w => w.replace(/s$/, '');
+const TITLE = new Set('the a an of old young big little lord lady sir dame captain king queen prince princess duke baron count brother sister father mother uncle aunt master mistress doctor dr chief chieftain countess baroness jarl elder general commander marshal sergeant professor archmage saint st mr mrs miss'.split(' ')), bare = w => w.replace(/'s?$/, ''), one = w => w.replace(/s$/, '');
 
 // pages: [{ id, title, alias, person, common }]. Earlier kinds of name win: titles, other names, "Eel" without its "The", then first names nobody shares.
 export function lexicon(pages) {

@@ -8,6 +8,7 @@ import * as Rec from './rec.js';
 import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
 import { misheard } from './mentions.js';
+import { linked } from './gaps.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
 import { same } from './merge.js';
@@ -33,7 +34,7 @@ const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeli
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
 
 function draw() {
-  stale = false; route = location.hash.slice(1) || 'home';
+  V.fresh(); stale = false; route = location.hash.slice(1) || 'home';
   let html, tab = route;
   if (route.startsWith('d-')) {
     const d = S.docs.get(route.slice(2)), k = d && !d.deleted && KIND[d.kind];
@@ -47,7 +48,8 @@ function draw() {
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
-  main.innerHTML = html;
+  const folds = () => { const n = {}; return [...main.querySelectorAll('details')].map(e => { const k = e.querySelector('summary')?.textContent || ''; n[k] = (n[k] || 0) + 1; return [k + n[k], e]; }); }, was = same ? new Map(folds().map(([k, e]) => [k, e.open])) : null; // boxes and cards stay as they were folded
+  main.innerHTML = html; if (was?.size) for (const [k, e] of folds()) if (was.has(k)) e.open = was.get(k);
   typed.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; });
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
@@ -93,15 +95,18 @@ function setField(el, why) {
   let v = el.value; if (t === 'n') v = v === '' ? null : +v;
   if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
   if (f === 'active') v = v === 'true';
-  if (f === 'title' && ['entry', 'brew'].includes(d.kind)) return rename(d, v, why);
+  if (f === 'title' && ['entry', 'brew'].includes(d.kind) || f === 'name' && d.kind === 'enc') return rename(d, v, why, f);
   const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(), own = Array.isArray(o) && o.find(x => x.id === k); if (Array.isArray(o) && !own && !o[k]) return; o = own || (o[k] ??= {}); } o[ks[0]] = v;
   S.patch(doc, { [f.split('.')[0]]: copy[f.split('.')[0]] }, why);
 }
 let oldTitle = {};
-function rename(d, v, why) { oldTitle[d.id] ??= d.title || ''; S.patch(d.id, { title: v }, why); }
+function rename(d, v, why, f = 'title') { oldTitle[d.id] ??= d[f] || ''; S.patch(d.id, { [f]: v }, why); }
 function relink(id) { // once a page has a new name, links to the old one follow it
-  const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; if (!was || !d || d.deleted || was === d.title || !d.title.trim() || V.find(was)) return; let n = 0;
-  const re = new RegExp('\\[\\[\\s*' + was.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (_, a) => `[[${d.title}${a || ''}]]`) : s;
+  const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; const to = d?.kind === 'enc' ? d.name : d?.title, enc = d?.kind === 'enc'; if (!was || !d || d.deleted || was === to || !to?.trim() || (enc ? V.fights(was).length : V.find(was))) return; let n = 0;
+  // A fight and a page can share a name. Then a card belongs to the fight and a link to the page
+  const card = enc || !V.fights(was).length, plain = !enc || !V.find(was);
+  const re = new RegExp('(!?)\\[\\[\\s*' + was.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (m, p, a) => (p ? card : plain) ? `${p}[[${to}${a || ''}]]` : m) : s;
+  if (enc && !/[[\]|]/.test(to) && V.fights(to).length > 1 && ['entry', 'sess', 'image', 'pc'].flatMap(live).some(x => JSON.stringify(x) !== JSON.stringify(x, (_, y) => fix(y)))) { const name = V.freeName(to, id); S.patch(id, { name }); oldTitle[id] = was; toast(`Another fight is called ${to}, so this one is now ${name}`); return relink(id); }
   for (const x of ['entry', 'pc', 'sess', 'map', 'image'].flatMap(live)) { const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
   if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
 }
@@ -111,6 +116,7 @@ document.addEventListener('input', e => {
   if (L === 'filter') { st.filter = t.value; return drawList(); } if (L === 'rq') { st.rules.q = t.value; return drawList(); }
   if (L === 'iq') { st.iq = t.value; return drawList(); }
   if (L === 'tq') { st.tq = t.value; return drawList(); }
+  if (L === 'card') { $('#cards').innerHTML = V.cardRows(t.value); return; }
   if (L === 'pal') return palette(t.value); if (L === 'pk') return pickRows(); if (L === 'use') { $('#uses').innerHTML = V.useRows(t.dataset.x, t.value); return; }
   if (t.dataset.f && t.tagName !== 'SELECT') { if (pend && pend !== t) flush(); pend = t; t.dataset.dirty = 1; clearTimeout(ptimer); ptimer = setTimeout(flush, 500); } if (t.closest('.ta')) autolink(t);
 });
@@ -119,12 +125,13 @@ document.addEventListener('change', async e => {
   if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); }
   if (L === 'calm') return calTo([V.calSpot().y, t.value, 1]); if (L === 'caly') { const v = V.calSpot(); return calTo([t.value === '' ? v.y : Cal.year(t.value), v.m.id, 1]); }
   if (t.dataset.cal) return calField(t);
-  if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title') relink(t.dataset.doc); return refresh(); }
+  if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title' || t.dataset.f === 'name') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
   if (t.dataset.temp) { const [en, c] = t.dataset.temp.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), temp = Math.max(0, Math.floor(+t.value) || 0); t.value = temp || ''; return y.src ? S.patch(y.pc, { temp }) : comb(en, c, { temp }); } // a party member's are kept on their sheet
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
   if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id)); pictures(dlg); return document.getElementById(id)?.focus(); }
   if (t.dataset.tick) { const [s, k, i, by] = t.dataset.tick.split(' '); return S.patch(s, { [k]: S.docs.get(s)[k].map(x => x.id === i ? { ...x, done: t.checked ? by : '' } : x) }); }
+  if (t.dataset.gap) { const g = st.local.gap; t.checked ? g.on.add(t.dataset.gap) : g.on.delete(t.dataset.gap); return gapDraw(); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
@@ -136,13 +143,13 @@ addEventListener('pagehide', flush);
 document.addEventListener('focusout', () => setTimeout(tryDraw, 60));
 
 // ---- [[ autocomplete
-let acList = [], acI = 0;
+let acList = [], acI = 0, acCard = false;
 function autolink(t) {
-  const box = $('#ac'); if (!box) return; const at = t.closest('.ta'); if (box.parentNode !== at) at.append(box); const m = t.value.slice(0, t.selectionStart).match(/\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
-  const q = m[1].toLowerCase(); acList = [...new Set([...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf))].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
-  if (m[1].trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[1].trim()); acI = 0; box.hidden = !acList.length; acShow();
+  const box = $('#ac'); if (!box) return; const at = t.closest('.ta'); if (box.parentNode !== at) at.append(box); const m = t.value.slice(0, t.selectionStart).match(/(!?)\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
+  const q = m[2].toLowerCase(), own = [...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf); acCard = !!m[1]; if (acCard && !q.trim()) { box.hidden = true; return; } acList = [...new Set(acCard ? V.cardNames() : [...own, ...live('enc').map(titleOf)])].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
+  if (!acCard && q.trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[2].trim()); acI = 0; box.hidden = !acList.length; acShow();
 }
-const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${V.find(x) ? '' : ' <small>new page</small>'}</button>`).join(''); };
+const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${acCard || V.find(x) ? '' : V.fights(x).length ? ' <small>fight</small>' : ' <small>new page</small>'}</button>`).join(''); };
 function acPick(i) { const t = $('#ac').closest('.ta').querySelector('textarea,input'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
 addEventListener('keydown', e => {
   const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
@@ -185,6 +192,7 @@ const firstWords = s => { const l = s.split('\n')[0].replace(/[[\]#*>|]/g, '').t
 const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
 function newEntry(type, title = '') { const d = make('entry', { type, title, fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
+const newFight = name => make('enc', { name, list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null });
 const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, conds: [] });
 function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) c.init = die(20) + (c.im || 0); l.push(c); } S.patch(en, { list: l }); }
 function hurt(cur, max, temp, k, n) { if (k === 'temp') return { temp: Math.max(temp || 0, n) }; if (k === 'heal') return { hp: Math.min(max, Math.max(0, cur) + n) }; const t = Math.min(temp || 0, n); return { hp: Math.max(0, cur - n + t), temp: (temp || 0) - t }; }
@@ -209,6 +217,20 @@ function pickRows() {
   const q = $('#pq').value, f = $('#dlg #rf')?.value || '', own = pk.tab === 'monsters' ? live('entry').filter(d => d.type === 'creature' && titleOf(d).toLowerCase().includes(q.toLowerCase()) && !f) : [];
   $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x);
 }
+
+// ---- putting something into the text being written
+let area = '', slot = null; // the box last written in, and where the cursor was when a menu opened
+document.addEventListener('focusin', e => { if (e.target.matches?.('.ta textarea')) area = e.target.id; });
+const box = () => { const t = area && document.getElementById(area); return t && main.contains(t) ? t : $('#main .ta textarea'); };
+function hold() { const t = box(); if (!t) return false; flush(); const end = t.id === area ? null : t.value.length; slot = { id: t.id, a: end ?? t.selectionStart, b: end ?? t.selectionEnd }; return true; }
+function put(make) { // make(selected lines) gives { text, from, to }: a block of its own, and what to select in it
+  if (dlg.open) dlg.close(); const t = document.getElementById(slot?.id); if (!t) return; const v = t.value; let a = Math.min(slot.a, v.length), b = Math.min(slot.b, v.length);
+  if (a !== b) a = v.lastIndexOf('\n', a - 1) + 1; const nl = v.indexOf('\n', b), end = nl < 0 ? v.length : nl; if (a !== b) b = end; else if (a && v[a - 1] !== '\n') a = b = end + (/^>/.test(v.slice(v.lastIndexOf('\n', a - 1) + 1)) ? v.slice(end).match(/^(?:\n>.*)*/)[0].length : 0); // whole lines, or after the line with the cursor, or before it from its start. A box is never split
+  const o = make(v.slice(a, b)), head = v.slice(0, a).replace(/\n+$/, ''), tail = v.slice(b).replace(/^\n+/, ''), at = head ? head.length + 2 : 0;
+  t.value = (head ? head + '\n\n' : '') + o.text + '\n\n' + tail; const last = o.text.length + (tail ? 0 : 2); t.focus(); t.setSelectionRange(at + (o.from ?? last), at + (o.to ?? last)); t.dispatchEvent(new Event('input', { bubbles: true })); flush();
+}
+const putCard = (name, kind) => /[[\]|]/.test(name) ? toast('A name with [, ] or | cannot be written as a card. Change the name first.') : put(() => ({ text: `![[${name}${kind ? '|' + kind : ''}]]` }));
+function gapDraw() { const { ids, html } = V.gapBox(), a = document.activeElement?.id, top = $('.gaps')?.scrollTop; st.local.gap.ids = ids; modal('Find missing links', html); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
 
 let near = []; // the misheard names last offered
 function correct(id, a, b) { const c = S.docs.get(S.docs.get(id).camp), one = { id: sid(), a, b }; S.patch(c.id, { fixes: [...(c.fixes || []).filter(x => x.a.toLowerCase() !== a.toLowerCase()), one] }); return Ear.refix(id, [one]); }
@@ -267,7 +289,25 @@ const A = {
   edit(x) { const [id, k] = x.split(' '); flush(); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
   fmtHelp() { modal('Formatting guide', V.guide()); },
-  fmt(k) { const t = $('.ta textarea'), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
+  boxMenu() { if (hold()) modal('Add a box', V.boxMenu()); },
+  box(k) { put(s => {
+    const [, r] = k.split(/-(.*)/), rare = { veryrare: 'very rare' }[r] || r, [name, body] = r ? ['Item name', `*Wondrous item, ${rare}*\n\nWhat it does.`] : { infobox: ['', '- **Ruler:** \n- **Known for:** '], read: ['', 'What the players see, hear and smell.'], spell: ['Spell name', '*Level 1 evocation*\n\n**Casting time:** Action\n**Range:** 60 feet\n**Duration:** Instantaneous\n\nWhat it does.'] }[k] || ['Title', 'Text'];
+    const first = `> [!${k}]${name ? ' ' + name : ''}`, text = first + '\n' + (s.trim() ? s.trim() : body).split('\n').map(l => l ? '> ' + l : '>').join('\n'); return name ? { text, from: first.length - name.length, to: first.length } : { text, from: first.length + 3, to: text.length }; }); },
+  cardMenu() { if (!hold()) return; modal('Add a fight or stat block', `<input id="cq" data-live="card" type="search" placeholder="Fight, monster, spell, magic item" aria-label="Search" autocomplete="off"><ul class="pick" id="cards">${V.cardRows('')}</ul>`); $('#cq').focus(); },
+  cardPut(x) {
+    const [k, i] = x.split(' '); if (k === 'page') return putCard(titleOf(S.docs.get(i))); if (k !== 'fight') { const r = R[k].find(y => y.i === i), c = V.cardOf(r.n); return putCard(r.n, c.r === r ? '' : V.KIND[k]); }
+    let name = titleOf(S.docs.get(i)); if (V.fights(name)[0]?.id !== i) { const was = name; name = V.freeName(name, i); S.patch(i, { name }); toast(`Another fight is called ${was}, so this one is now ${name}`); } putCard(name);
+  },
+  cardNew(q) { const name = V.freeName(q.replace(/[[\]|]/g, '').trim() || 'New fight'); newFight(name); putCard(name); },
+  gaps(id) { flush(); st.local.gap = { id, on: new Set() }; if (id) V.gapBox().ids.forEach(x => st.local.gap.on.add(x)); gapDraw(); },
+  gapAll() { const g = st.local.gap; g.on = new Set(g.on.size < g.ids.length ? g.ids : []); gapDraw(); $('[data-act=gapAll]')?.focus(); },
+  gapOff(p) { const c = S.docs.get(st.camp); S.patch(c.id, { unlinked: [...(c.unlinked || []).filter(y => y.id !== p), { id: p }] }); st.local.gap.on.delete(p); gapDraw(); },
+  gapOn(p) { const c = S.docs.get(st.camp); S.patch(c.id, { unlinked: c.unlinked.filter(y => y.id !== p) }); gapDraw(); },
+  gapGo() {
+    const { id, on } = st.local.gap, old = []; let n = 0; for (const d of id ? [S.docs.get(id)] : ['entry', 'sess', 'pc', 'image'].flatMap(live)) { const l = V.unlinked(d).filter(g => on.has(g.id)); if (!l.length) continue; const o = linked(d, l); old.push([d.id, Object.fromEntries(Object.keys(o).map(k => [k, d[k]])), o]); n += l.length; }
+    for (const [i, , o] of old) S.patch(i, o); dlg.close(); toast(`Added ${n} link${n > 1 ? 's' : ''}${old.length > 1 ? ` on ${old.length} pages` : ''}`, 'Undo', () => { for (const [i, was, o] of old) { const d = S.docs.get(i); if (d && !d.deleted) S.patch(i, Object.fromEntries(Object.keys(o).filter(k => same(d[k], o[k])).map(k => [k, was[k]]))); } }); // what was changed since stays
+  },
+  fmt(k) { const t = box(), a = t.selectionStart, b = t.selectionEnd, s = t.value.slice(a, b), ls = t.value.lastIndexOf('\n', a - 1) + 1; let v, c;
     if (['head', 'list', 'task'].includes(k)) { const p = { head: '## ', list: '- ', task: '- [ ] ' }[k], block = t.value.slice(ls, b).split('\n').map(l => p + l).join('\n'); v = t.value.slice(0, ls) + block + t.value.slice(b); c = ls + block.length; }
     else { const [p, q] = { bold: ['**', '**'], italic: ['*', '*'], link: ['[[', s ? ']]' : ''], secret: ['\n:::secret\n', '\n:::\n'] }[k]; v = t.value.slice(0, a) + p + s + q + t.value.slice(b); c = a + p.length + s.length; }
     t.value = v; t.focus(); t.setSelectionRange(c, c); t.dispatchEvent(new Event('input', { bubbles: true })); },
@@ -339,7 +379,7 @@ const A = {
   pickSpell: id => picker('Add a spell', 'spells', 'addSpell', id),
   addSpell(x) { const [id, i] = x.split(' '), s = R.spells.find(y => y.i === i), d = S.docs.get(id); if ((d.spells || []).some(y => y.i === i)) return toast(`${s.n} is already on the sheet`); S.patch(id, { spells: [...(d.spells || []), { id: sid(), i, n: s.n, lv: s.lv }] }); toast('Added ' + s.n); },
   // encounters
-  newEnc() { const d = make('enc', { name: 'New encounter', list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null }); go('d-' + d.id); },
+  newEnc() { go('d-' + newFight('New encounter').id); },
   pickMon: id => picker('Add a monster', 'monsters', 'addMon', id), addMon(x) { const [en, i] = x.split(' '), m = R.monsters.find(y => y.i === i); addFoes(en, [foe(m)]); toast('Added ' + m.n); },
   addOwn(x) { const [en, id] = x.split(' '), d = S.docs.get(id), n = k => parseInt(d.fields?.[k]) || 0, cr = String(d.fields?.CR || '').split('/'), c = cr[1] ? cr[0] / cr[1] : +cr[0] || 0, hp = n('HP') || 1; addFoes(en, [{ id: sid(), from: id, n: titleOf(d), ac: n('AC') || 10, hp, max: hp, im: n('Initiative bonus'), xp: XP[c] || 0, conds: [] }]); toast('Added ' + titleOf(d)); },
   addParty(en) { const have = new Set((S.docs.get(en).list || []).map(c => c.pc)), l = live('pc').filter(p => p.active !== false && !have.has(p.id)); if (!l.length) return toast(live('pc').length ? 'The party is already here.' : 'Add characters to your party first.'); S.patch(en, { list: [...(S.docs.get(en).list || []), ...l.map(p => ({ id: sid(), pc: p.id, n: p.name }))] }); },
