@@ -214,3 +214,30 @@ test('names that are not links yet', async () => {
   assert.deepEqual(run({ id: 'x', kind: 'entry', body: '## Saltmere\n`Saltmere` https://a.b/Saltmere [Saltmere](https://a.b)\nWe asked Oda. Venn was out.\nLantern\nEel\n| Bram | x |' })[0], '', 'headings, code, addresses, two sentences and table cells');
   assert.deepEqual(run({ id: 'x', kind: 'sess', notes: 'The Counter waits', clues: [{ id: '1', t: 'Bram did it', done: '' }] }), ['ob', { notes: '[[The Counter]] waits', clues: [{ id: '1', t: '[[Bram Tolley|Bram]] did it', done: '' }] }]);
 });
+
+test('stat blocks: every built-in monster survives being written out and read back', async () => {
+  const { read, toText } = await import('../js/stat.js'), { toRule, fromStat } = await import('../js/brew.js'), fs = await import('node:fs'), book = JSON.parse(fs.readFileSync(new URL('../data/monsters.json', import.meta.url)));
+  for (const write of [toText, m => toText(m).replace(/\*\*(.+?)\.\*\*/g, '$1.')]) { // names in bold, and names typed plainly
+    const l = read(book.map(write).join('\n')); assert.equal(l.length, book.length);
+    l.forEach((d, i) => { const r = book[i], c = toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') }); assert.deepEqual(d.notes, [], r.n); for (const k of Object.keys(r)) if (!['i', 'xp'].includes(k)) assert.deepEqual(c[k], r[k], `${r.n} ${k}`); });
+  }
+});
+test('stat blocks: pages copied from books and Markdown', async () => {
+  const { read, EXAMPLE } = await import('../js/stat.js'), { OLD, BREW } = await import('./stat-samples.mjs');
+  const [a, b] = read(OLD); assert.equal(read(OLD).length, 2); assert.deepEqual([a.title, a.ac, a.an, a.hp, a.hd, a.cr, a.la], ['Mire Drake', 15, 'natural armor', 60, '8d10 + 16', '0.5', undefined]);
+  assert.deepEqual(a.ab, { str: 18, dex: 14, con: 15, int: 6, wis: 12, cha: 8 }); assert.deepEqual(a.sv, { con: 5, wis: -1 }); assert.match(a.dr, /slashing from nonmagical attacks$/); assert.deepEqual(a.tr.map(x => x[0]), ['Amphibious', 'Speed Burst']); assert.equal(a.tr[0][1], 'The drake can breathe air and water.');
+  assert.match(a.a[1][1], /Hit: 15 \(2d10 \+ 4\) piercing damage\.$/); assert.deepEqual(a.l.map(x => x[0]), ['Legendary action uses', 'Tail (Costs 2 Actions)']); assert.deepEqual([a.notes, b.notes], [[], []]);
+  assert.deepEqual([b.title, b.hp, b.di, b.ci, b.cr], ['Bog Witch', 22, 'Cold, Poison', 'Charmed, Poisoned', '1']); assert.deepEqual(b.ab, { str: 8, dex: 13, con: 12, int: 10, wis: 14, cha: 15 }); assert.deepEqual(b.sv, { dex: 3, wis: 4 }); assert.match(b.tr[1][1], /\nAt Will: Mage Hand, Minor Illusion\n1\/Day Each: Fog Cloud$/); assert.match(b.a[1][1], /\nFailure: /);
+  const [g] = read(BREW); assert.deepEqual([g.title, g.sz, g.al, g.ac, g.hp, g.di, g.cr], ['Rust Golem', 'Large', 'unaligned', 17, 93, 'poison, psychic', '5']); assert.equal(g.ab.str, 19); assert.match(g.a[0][1], /\n\nThe target rusts:\n- its armor\n- its weapon$/); assert.deepEqual(g.notes, []);
+  const [e] = read(EXAMPLE); assert.deepEqual([e.di, e.ci, e.notes.length, e.a.length], ['fire', 'Poisoned', 0, 3]);
+  const [s] = read('Ooze Pal\nAC 9\nHP 2d8\n\nActions\nPlop. It plops.\n\n## Habitat notes\nCaves.'); assert.deepEqual([s.title, s.hp, s.a[0]], ['Ooze Pal', 9, ['Plop', 'It plops.']]); assert.match(s.notes.join(' '), /ability scores.*No CR.*Not read: “Habitat notes”, “Caves.”/);
+  for (const t of ['', 'Just some words.\n\nThe Medium creature falls.', '# A page\n\nHello.', null]) assert.deepEqual(read(t), []);
+});
+test('stat blocks: Fantasy Statblocks notes', async () => {
+  const { read } = await import('../js/stat.js'), { NOTE } = await import('./stat-samples.mjs'), ogre = { i: 'ogre', n: 'Ogre', sz: 'Large', t: 'giant', al: 'chaotic evil', ac: 11, hp: 68, ab: [19, 8, 16, 5, 7, 7], cr: 2, a: [['Club', 'Thump.']] }, find = n => n === 'Ogre' && ogre;
+  const [c, o, ...rest] = read(NOTE.replace(/\n/g, '\r\n'), find); assert.equal(rest.length, 0); assert.deepEqual([c.title, c.t, c.al, c.ac, c.an, c.hp, c.hd, c.sp, c.cr], ['Sun Cat', 'Celestial', 'Lawful Good', 17, 'Bright Hide', 155, '15d10 + 75', '60 ft', '0.5']);
+  assert.deepEqual(c.sv, { str: 9, con: 7 }); assert.deepEqual(c.tr, [['Spellcasting', '**At Will:** light'], ['Sun Powered', 'It heals 10 "or so" in sunlight.']]); assert.deepEqual(c.a, [['Bite', '_Melee Weapon Attack:_ +10 to hit. Hit: 15 (3d8 + 6) piercing damage.']]); assert.deepEqual([c.lr, c.vl], [[['Solstice', 'The floor glows.']], [['Round 1: Pounce', 'It moves.']]]); assert.deepEqual(c.notes, ['Stealth +66 looks like a slip.']);
+  assert.equal(o.only, 'here'); assert.equal(read('```statblock\ncreature: Stolvor\n```', find)[0].only, 'gone');
+  const [x] = read('```statblock\nmonster: Ogre\nname: Ogre King\nhp: 120\n```', find); assert.deepEqual([x.title, x.hp, x.ab.str, x.a[0][0], x.notes.length], ['Ogre King', 120, 19, 'Club', 0]);
+  assert.deepEqual(read('```statblock\nname: \nstats: \nactions:\n  - name: \n    desc: \n```'), []); // an empty template
+});
