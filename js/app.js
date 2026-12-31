@@ -337,7 +337,8 @@ const A = {
   // pages
   newMenu() { modal('New page', `<div class="types">${Object.entries(TYPES).map(([k, [t]]) => `<button data-act="newEntry" data-x="${k}">${t}</button>`).join('')}</div>`); },
   newEntry: t => newEntry(t), createLinked(t) { modal(`Create “${t}”`, `<p>What is it?</p><div class="types">${Object.entries(TYPES).map(([k, [n]]) => `<button data-act="createAs" data-x="${k} ${esc(t)}">${n}</button>`).join('')}</div>`); }, createAs(x) { const i = x.indexOf(' '); newEntry(x.slice(0, i), x.slice(i + 1)); },
-  edit(x) { const [id, k] = x.split(' '); flush(); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
+  pageTab(k) { flush(); history.replaceState({ page: k }, ''); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
+  edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
   fmtHelp() { modal('Formatting guide', V.guide()); },
   boxMenu() { if (hold()) modal('Add a box', V.boxMenu()); },
