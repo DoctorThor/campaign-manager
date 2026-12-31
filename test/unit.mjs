@@ -193,3 +193,24 @@ test('a season says which weather it has', () => {
   assert.equal(like({ n: 'Deepwinter' }), 'winter'); assert.equal(like({ n: 'The Fogs', tone: 'rust' }), 'autumn'); assert.equal(like({ n: 'Winter', like: 'dry' }), 'dry'); assert.equal(like({ n: 'Odd', tone: 'violet', like: 'x' }), 'spring');
   for (const seasons of [[], [raw.seasons[0]]]) assert.ok(Number.isFinite(weather(Cal.ready({ ...raw, seasons }), CLIMATES[3], 'p', 5).hi));
 });
+
+test('boxes and cards in notes', async () => {
+  const { render, strip, plain } = await import('../js/md.js'), o = { link: (t, a) => `<u>${a || t}</u>`, embed: (n, k) => n === 'Nobody' ? null : `<i>${n}/${k || ''}</i>` };
+  assert.equal(render('> [!item-rare] Gull [[feather]]\n> *Rare*', o), '<aside class="call t-blue"><p class="ct">Gull <u>feather</u></p><p><i>Rare</i></p></aside>');
+  assert.match(render('> [!hint]- Key\n> Under the mat', o), /^<details class="call t-green"><summary>Key<\/summary>/); assert.match(render('> [!hint]+ Key\n> x', o), /^<details[^>]* open>/); assert.match(render('> [!infobox]\n> ### Facts', o), /^<aside class="call facts"><h4>/);
+  assert.match(render('> [!made-up" onclick=x]\n> a', o), /^<blockquote>/); assert.match(render('> [!madeup]\n> a', o), /class="call t-blue"><p class="ct">Madeup/); assert.match(render('> said aloud', o), /^<blockquote>/);
+  assert.equal(render('```ad-warning\ntitle: Deep\ncolor: 1, 2, 3\n- a\n```', o), '<aside class="call t-gold"><p class="ct">Deep</p><ul><li>a</li></ul></aside>');
+  assert.equal(render('a\n![[Ogre]]\nb\n- ![[Shield|spell]]\n\n![[Nobody]]\n\nwow![[Ogre]]', o), '<p>a</p><i>Ogre/</i><p>b</p><ul><li><i>Shield/spell</i></li></ul><p><u>Nobody</u></p><p>wow!<u>Ogre</u></p>');
+  for (const s of ['![[Ambush]]', '> ![[Ambush]]', '> [!hint] a\n> - ![[Ambush|fight]]', '- [ ] ![[Ambush]]']) for (const f of [strip(s), plain(s, true), render(s, { ...o, player: true }), render(s, { player: true })]) assert.ok(!/Ambush/.test(f), 'players never see a card: ' + s);
+  assert.equal(plain('> [!hint] Key\n> x').trim().split('\n')[0].trim(), 'Key');
+});
+
+test('names that are not links yet', async () => {
+  const { gaps, linked } = await import('../js/gaps.js'), { lexicon } = await import('../js/mentions.js');
+  const pages = [{ id: 'o', title: 'Oda Venn', alias: 'The Counter', person: true }, { id: 's', title: 'Saltmere' }, { id: 'e', title: 'The Lantern Eel' }, { id: 'g', title: 'Goblin', common: true }, { id: 'b', title: 'Bram Tolley', person: true }];
+  const find = t => pages.find(p => [p.title, p.alias].some(x => x?.toLowerCase() === t.toLowerCase())), name = id => { const p = pages.find(x => x.id === id); return { title: p.title, all: [p.title, p.alias || ''] }; }, lex = lexicon(pages), run = d => { const l = gaps(d, lex, find, name); return [l.map(g => g.id).join(''), linked(d, l)]; };
+  assert.deepEqual(run({ id: 'x', kind: 'entry', body: 'Oda Venn left Saltmere. Oda Venn met two goblins at the Lantern Eel.', fields: { Home: 'saltmere, near Bram', Year: 'Saltmere' } }), ['osgeb', { body: '[[Oda Venn]] left [[Saltmere]]. Oda Venn met two [[Goblin|goblins]] at [[The Lantern Eel|the Lantern Eel]].'.replace('at [[The Lantern Eel|the Lantern Eel]]', 'at [[the Lantern Eel]]'), fields: { Home: 'saltmere, near [[Bram Tolley|Bram]]', Year: 'Saltmere' } }]);
+  assert.deepEqual(run({ id: 's', kind: 'entry', body: 'Saltmere. See [[Oda Venn|her]] and Oda.' }), ['', {}], 'not itself, nor what is linked already');
+  assert.deepEqual(run({ id: 'x', kind: 'entry', body: '## Saltmere\n`Saltmere` https://a.b/Saltmere [Saltmere](https://a.b)\nWe asked Oda. Venn was out.\nLantern\nEel\n| Bram | x |' })[0], '', 'headings, code, addresses, two sentences and table cells');
+  assert.deepEqual(run({ id: 'x', kind: 'sess', notes: 'The Counter waits', clues: [{ id: '1', t: 'Bram did it', done: '' }] }), ['ob', { notes: '[[The Counter]] waits', clues: [{ id: '1', t: '[[Bram Tolley|Bram]] did it', done: '' }] }]);
+});
