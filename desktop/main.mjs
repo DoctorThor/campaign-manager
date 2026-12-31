@@ -15,8 +15,9 @@ const mine = e => { if (e.senderFrame?.origin !== 'app://campaign') throw new Er
 const handle = (name, f) => ipcMain.handle(name, (e, ...a) => { mine(e); return f(...a); });
 const outside = u => { if (/^https:\/\//.test(u)) shell.openExternal(u); };
 
-const overlay = () => ({ color: nativeTheme.shouldUseDarkColors ? '#07151c' : '#0e6a94', symbolColor: '#ffffff', height: 43 }); // matches --frame in style.css
-nativeTheme.on('updated', () => { if (process.platform === 'win32') win?.setTitleBarOverlay(overlay()); });
+let tint; const overlay = () => ({ color: tint || (nativeTheme.shouldUseDarkColors ? '#07151c' : '#0e6a94'), symbolColor: '#ffffff', height: 43 }); // matches --frame in style.css
+const paint = () => { if (process.platform === 'win32') win?.setTitleBarOverlay(overlay()); };
+nativeTheme.on('updated', () => { tint = null; paint(); }); // the page then sends its own
 async function open() {
   const w = await readJson('window.json') || {};
   win = new BrowserWindow({ width: w.width || 1320, height: w.height || 860, x: w.x, y: w.y, minWidth: 720, minHeight: 520, show: false, title: 'Campaign Manager', backgroundColor: '#0b2029', icon: path.join(ROOT, 'icons/icon-512.png'),
@@ -86,6 +87,7 @@ const look = async () => { // new versions come from the repository's latest rel
   if (!app.isPackaged) return {}; try { const r = await updater.autoUpdater.checkForUpdates(); return ready ? { ready } : r?.isUpdateAvailable ? { getting: r.updateInfo.version } : {}; } catch { return { why: 'offline' }; }
 };
 handle('look', look);
+handle('tint', c => { if (/^#[0-9a-f]{6}$/.test(c) && c !== tint) { tint = c; paint(); } }); // the open campaign's color, behind the window buttons
 
 function menu() {
   const go = (label, x, accelerator) => ({ label, accelerator, click: () => send('go', x) }), act = (label, x, accelerator) => ({ label, accelerator, click: () => send('act', x) });
