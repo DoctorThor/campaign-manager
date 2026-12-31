@@ -10,6 +10,7 @@ import * as Sync from './sync.js';
 import * as Ear from './scribe.js';
 import { misheard } from './mentions.js';
 import { linked } from './gaps.js';
+import { lookOf } from './looks.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
 import { same } from './merge.js';
@@ -56,7 +57,7 @@ function draw() {
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
   document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); frame(); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); dress(lookOf(S.docs.get(st.camp))); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800);
 }
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
@@ -300,6 +301,7 @@ const A = {
   diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form><ul id="dlog" class="dlog">${rollLog()}</ul>`); },
   dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
   sample() { const l = sample(sid, Rec.localDate()), c = l[0].id; for (const d of l) { if (d.want) { d.list = d.want.flatMap(([i, n]) => { const m = R.monsters.find(x => x.i === i); return m ? Array.from({ length: n }, (_, k) => ({ ...foe(m), ...(n > 1 ? { base: m.n, n: `${m.n} ${k + 1}` } : {}) })) : []; }); d.list.push(...l.filter(x => x.kind === 'pc').map(p => ({ id: sid(), pc: p.id, n: p.name }))); delete d.want; } S.put(d); } pick(c); go('home'); },
+  look(k) { const c = S.docs.get(st.camp); if (c && lookOf(c) !== k) { S.put({ ...c, look: k }); draw(); } },
   pickCamp(id) { pick(id); go('home'); },
   // pages
   newMenu() { modal('New page', `<div class="types">${Object.entries(TYPES).map(([k, [t]]) => `<button data-act="newEntry" data-x="${k}">${t}</button>`).join('')}</div>`); },
@@ -770,7 +772,11 @@ function desktop() {
 
 // ---- the Android app's theme, back button and updates
 function theme(k) { st.theme = k; document.documentElement.style.colorScheme = k === 'system' ? 'light dark' : k; frame(); }
+function dress(k) { document.documentElement.dataset.look = k; safe(() => localStorage.setItem('look', k)); frame(); } // the open campaign's colors, remembered here so the next start opens in them
+safe(() => { const k = localStorage.getItem('look'); if (k) document.documentElement.dataset.look = lookOf({ look: k }); });
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => frame()); // also when the desktop app's theme is switched
 let framed = ''; function frame() { // the system bars take the colours beside them
+  const tint = $('meta[name=theme-color]'); tint.style.color = 'var(--frame)'; const g = document.createElement('canvas').getContext('2d'); g.fillStyle = getComputedStyle(tint).color; tint.content = g.fillStyle; desk?.tint?.(g.fillStyle);
   if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && $('#nav').offsetHeight ? '#nav' : 'body')].join(' ');
   if (k !== framed && !/rgba/.test(k)) { framed = k; phone.bars(...k.split(' ')); }
 }
@@ -814,7 +820,7 @@ function android() {
   self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
   let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
   setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); calWidget(); daily(); } else updateSoon(); });
-  matchMedia('(prefers-color-scheme:dark)').addEventListener('change', frame); addEventListener('resize', frame); follow(); self.asked = asked; asked();
+  addEventListener('resize', frame); follow(); self.asked = asked; asked();
   updateSoon();
 }
 
