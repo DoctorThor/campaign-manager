@@ -214,3 +214,15 @@ test('names that are not links yet', async () => {
   assert.deepEqual(run({ id: 'x', kind: 'entry', body: '## Saltmere\n`Saltmere` https://a.b/Saltmere [Saltmere](https://a.b)\nWe asked Oda. Venn was out.\nLantern\nEel\n| Bram | x |' })[0], '', 'headings, code, addresses, two sentences and table cells');
   assert.deepEqual(run({ id: 'x', kind: 'sess', notes: 'The Counter waits', clues: [{ id: '1', t: 'Bram did it', done: '' }] }), ['ob', { notes: '[[The Counter]] waits', clues: [{ id: '1', t: '[[Bram Tolley|Bram]] did it', done: '' }] }]);
 });
+
+test('every color scheme is complete and readable, light and dark', async () => {
+  const { LOOKS, lookOf } = await import('../js/looks.js'), css = (await import('node:fs')).readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const lum = h => { const [r, g, b] = (h.length === 4 ? h.slice(1).replace(/./g, '$&$&') : h.slice(1)).match(/../g).map(x => parseInt(x, 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); }, read = t => Object.fromEntries([...t.matchAll(/--(\w+):light-dark\((#\w+),(#\w+)\)/g)].map(m => [m[1], [m[2], m[3]]]));
+  const base = read(css.match(/:root\{([^}]*)/)[1]), names = [];
+  for (const [k] of LOOKS) {
+    const c = read(css.match(new RegExp(`\\[data-look=${k}\\]\\{([^}]*)`))[1]); names.push(Object.keys(c).join());
+    for (const i of [0, 1]) { for (const f of ['ink', 'mut', 'blue']) for (const b of ['bg', 'wash']) assert.ok(ratio(c[f][i], c[b][i]) >= 4.5, `${k} ${f} on ${b}`); for (const b of ['rock', 'deep', 'frame']) assert.ok(ratio('#ffffff', c[b][i]) >= 4.5, `${k} white on ${b}`); assert.ok(ratio(base.red[i], c.bg[i]) >= 4.5, k + ' red'); }
+  }
+  assert.equal(new Set(names).size, 1); assert.equal(names[0].split(',').length, 10); assert.equal(lookOf({ look: 'made up' }), 'blueprint'); assert.equal(lookOf(), 'blueprint');
+});
