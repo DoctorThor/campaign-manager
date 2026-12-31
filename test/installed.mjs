@@ -7,4 +7,5 @@ console.log('installed program opens');
 // The packaged speech engine and the real model download
 const got = await p.evaluate(() => desktop.scribe('get')); assert.deepEqual(got, { ready: true }); const wav = fs.readFileSync(path.join(import.meta.dirname, 'speech.wav')), pcm = Array.from({ length: (wav.length - 44) >> 1 }, (_, i) => wav.readInt16LE(44 + i * 2) / 32768), t = Date.now();
 const heard = await p.evaluate(x => desktop.scribe('hear', { pcm: new Float32Array(x), first: true, last: true }), pcm); console.log(heard, Date.now() - t, 'ms, model loading included'); assert.match(heard.map(l => l[1]).join(' '), /old portrait/);
+const typed = await p.evaluate(async x => { const l = []; for (let i = 0; i < x.length; i += 8000) l.push(...await desktop.scribe('say', { pcm: new Float32Array(x.slice(i, i + 8000)), first: !i, last: i + 8000 >= x.length })); return l; }, pcm); console.log(typed); assert.match(typed.map(o => o.whole || o.text).join(' '), /old portrait/); // voice typing
 assert.deepEqual(errors, []); app.process().kill(); process.exit(0);
