@@ -12,6 +12,7 @@ import * as Talk from './speak.js';
 import { misheard } from './mentions.js';
 import { linked } from './gaps.js';
 import { lookOf } from './looks.js';
+import * as Mix from './combine.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
 import { same } from './merge.js';
@@ -136,6 +137,9 @@ document.addEventListener('change', async e => {
   if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id)); pictures(dlg); return document.getElementById(id)?.focus(); }
   if (t.dataset.tick) { const [s, k, i, by] = t.dataset.tick.split(' '); return S.patch(s, { [k]: S.docs.get(s)[k].map(x => x.id === i ? { ...x, done: t.checked ? by : '' } : x) }); }
   if (t.dataset.sb) { sb.list[t.dataset.sb].on = t.checked; return statCount(); } if (t.dataset.sbh) { sb.list[t.dataset.sbh].how = t.value; return; }
+  if (t.dataset.mix) { const m = st.local.mix; t.checked ? m.off.delete(t.dataset.mix) : m.off.add(t.dataset.mix); return mixDraw(); }
+  if (t.name === 'mixb') { st.local.mix.both = t.value === '1'; return mixDraw(); }
+  if (t.id === 'mixf' || t.id === 'mixi') { const m = st.local.mix; t.id === 'mixf' ? mixTo(t.value, t.value === m.into ? m.from : m.into) : mixTo(t.value === m.from ? m.into : m.from, t.value); return mixDraw(); }
   if (t.dataset.gap) { const g = st.local.gap; t.checked ? g.on.add(t.dataset.gap) : g.on.delete(t.dataset.gap); return gapDraw(); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
@@ -297,6 +301,17 @@ let opened = null; // a backup that was read and is waiting for a yes
 // What comes back together: a campaign with everything deleted with it, a session with its transcript, and the campaign a lone item belonged to
 const with_ = (h, l) => { const d = h.doc, out = [h]; if (d.kind === 'camp') out.push(...l.filter(x => x.doc.camp === d.id)); if (d.kind === 'sess') out.push(...l.filter(x => x.doc.kind === 'script' && x.doc.sess === d.id)); if (d.kind !== 'camp' && d.camp && S.docs.get(d.camp)?.deleted) out.unshift(...l.filter(x => x.doc.id === d.camp)); return out; };
 const sameDoc = (a, b) => { const o = ({ updated, ...x }) => x; return same(o(a), o(b)); };
+// ---- two campaigns into one. st.local.mix is { from, into, off: Set of what stays apart, both }
+function mixDraw() { const top = $('.gaps')?.scrollTop, a = document.activeElement?.id; modal('Combine two campaigns', V.mixBox()); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
+function mixTo(from, into) { const l = Mix.plan([...S.docs.values()], from, into).pairs; st.local.mix = { from, into, both: st.local.mix?.both ?? true, off: new Set(l.filter(p => !p.sure).map(p => p.b.id)) }; }
+function takeApart() {
+  const m = st.mixed; if (!m) return; flush(); const { put, gone } = Mix.apart([...S.docs.values()], m); st.edit = null; for (const [d, at] of put) S.put(d, 'local', at); for (const id of gone) S.remove(id);
+  st.mixed = null; S.setKV('mixed', null); pick(m.open); toast(`${m.names[0]} and ${m.names[1]} are separate again`); go('options');
+}
+function strays() { // what another device sent for a campaign that has been combined
+  const { list, home } = Mix.strays([...S.docs.values()]); for (const d of list) S.put(d, 'local', d.updated);
+  if (S.docs.get(st.camp)?.deleted) { pick(home(st.camp) || S.list('camp')[0]?.id); refresh(); }
+}
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
@@ -373,7 +388,7 @@ const A = {
   async histShow(x) { const [id, key] = x.split(' '), h = await S.version(+key), d = S.docs.get(id); if (h && d) modal(`An earlier ${titleOf(d)}`, V.histView(h, d)); },
   async histBack(x) {
     flush(); const [id, key] = x.split(' '), h = await S.version(+key), cur = S.docs.get(id); if (!h || !cur || cur.deleted) return;
-    const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
+    const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio', 'camp'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
     S.keep(id, 'restore'); S.put({ ...h.doc, ...now }); if (st.edit === id) st.edit = null; dlg.close(); draw(); toast('That version is back', 'Undo', () => { S.keep(id, 'restore'); S.put(cur); });
   },
   async trash() { flush(); const l = await S.trash(), ids = new Set(l.map(h => h.id)), gone = id => ids.has(id), top = l.filter(h => !(h.doc.kind !== 'camp' && h.doc.camp && gone(h.doc.camp)) && !(h.doc.kind === 'script' && gone(h.doc.sess))); modal('Trash', V.trashList(top.map(h => [h, with_(h, l).length]))); },
@@ -381,6 +396,22 @@ const A = {
     const l = await S.trash(), h = l.find(x => x.key === +key); if (!h) return A.trash(); const all = with_(h, l);
     for (const x of all) S.put(x.doc); if (h.doc.kind === 'camp') pick(h.doc.id); await here(); toast(all.length > 1 ? `${titleOf(h.doc)} is back, with ${all.length - 1} more` : `${titleOf(h.doc)} is back`, 'Open', () => go(KIND[h.doc.kind] ? 'd-' + h.doc.id : 'home')); A.trash();
   },
+  // two campaigns into one
+  mix(from) {
+    flush(); const l = S.list('camp'); if (l.length < 2) return; const into = l.some(c => c.id === st.camp) && st.camp !== from ? st.camp : l.find(c => c.id !== from).id, all = [...S.docs.values()], n = c => Mix.plan(all, c.id, into).pairs.length;
+    st.local.mix = null; mixTo(from || l.filter(c => c.id !== into).map(c => [n(c), c]).sort((a, b) => b[0] - a[0])[0][1].id, into); mixDraw(); // the most alike one is the likeliest
+  },
+  mixFlip() { const m = st.local.mix; mixTo(m.into, m.from); mixDraw(); $('[data-act=mixFlip]')?.focus(); },
+  mixAll() { const m = st.local.mix, l = Mix.plan([...S.docs.values()], m.from, m.into).pairs; m.off = new Set(m.off.size ? [] : l.map(p => p.b.id)); mixDraw(); $('[data-act=mixAll]')?.focus(); },
+  async mixGo() {
+    const m = st.local.mix, all = [...S.docs.values()], a = S.docs.get(m?.into), b = S.docs.get(m?.from); if (!a || !b || a.deleted || b.deleted) return dlg.close(); if (rec.on) return toast('Stop recording first.');
+    flush(); if (Ear.job.sess && S.docs.get(Ear.job.sess)?.camp === b.id) Ear.stop(); const on = new Set(Mix.plan(all, b.id, a.id).pairs.map(p => p.b.id).filter(id => !m.off.has(id))), { put, made } = Mix.combine(all, b.id, a.id, { on, both: m.both, uid: S.uid }), n = Mix.plan(all, b.id, a.id).all;
+    const keep = { at: Date.now(), from: b.id, into: a.id, open: st.camp, names: [b.name, a.name], was: put.filter(([d]) => !made.includes(d.id)).map(([d, at]) => [S.docs.get(d.id), at]), made: put.filter(([d]) => made.includes(d.id)).map(([d, at]) => [d.id, at]) };
+    try { await S.setKV('mixed', keep); } catch { return toast('This device is out of storage, so nothing was combined.'); } // the way back is kept first
+    st.mixed = keep; st.edit = null; for (const [d, at] of put) { if (on.size && S.docs.get(d.id)?.camp === a.id && !d.deleted) S.keep(d.id, 'combine'); S.put(d, 'local', at); }
+    pick(a.id); dlg.close(); go('home'); toast(`${b.name} is now part of ${a.name}, with ${n.toLocaleString()} item${n === 1 ? '' : 's'}`, 'Undo', takeApart);
+  },
+  mixUndo: takeApart,
   // party
   newPc() { const d = make('pc', { name: '', level: 1, ab: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, hp: 10, max: 10, temp: 0, ac: 10, speed: 30, active: true, conds: [] }); st.open[d.id + 'ed'] = 1; go('d-' + d.id); setTimeout(() => $(`#f-${d.id}-name`)?.focus(), 50); },
   ddbAdd(id) { modal(id ? 'Follow a D&D Beyond character' : 'Add from D&D Beyond', `<form data-form="ddb" data-x="${id || ''}"><label class="fld"><span>${id ? 'Character link' : 'Character links, one on each line'}</span><textarea id="dl" name="l" rows="${id ? 2 : 5}" required placeholder="https://www.dndbeyond.com/characters/12345678"></textarea></label><p class="mut">Each player sets Character Privacy to Public on D&amp;D Beyond and sends you the link to their sheet. You paste it once. ${id ? 'What D&amp;D Beyond holds replaces what is on this sheet. Your notes and conditions stay.' : 'The app then updates the character each time it opens with a connection.'}</p><p class="err" id="derr"></p><button class="go">${id ? 'Follow' : 'Add'}</button></form>`); $('#dl').focus(); },
@@ -560,7 +591,8 @@ const A = {
       const take = [...o.p.missing, ...o.p.newer, ...(how === 'all' ? o.p.older : [])], type = new Map(o.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.blobKeys());
       for (const [name, get] of o.z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
       for (const d of take) { S.keep(d.id, 'backup'); S.put(d); }
-      if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); st.edit = null; await here(); toast(take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here'); go('home');
+      if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); st.edit = null; await here(); go('home');
+      const come = o.p.missing.find(d => d.kind === 'camp' && d.id !== st.camp), said = take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here'; if (come) toast(`${said}. ${come.name} is a campaign of its own.`, 'Combine…', () => A.mix(come.id)); else toast(said);
     } catch (e) { toast(e.message || 'That backup could not be read.'); }
   },
   async importMd() {
@@ -860,12 +892,12 @@ async function tidy() { // only when this device has just agreed with the others
 // ---- recordings kept in a folder on one computer
 let foldWas = ''; Folder.onFolder(async () => { await here(); const k = JSON.stringify([Folder.shelf, Folder.line, st.unsent]); if (k === foldWas) return; foldWas = k; if (route === 'options' || route.startsWith('d-')) refresh(); });
 // ---- start
-let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await Folder.run(); await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') { tidy(); Folder.run(); } await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
+let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await Folder.run(); await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') { strays(); tidy(); Folder.run(); } await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
   if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
   try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
-  await loadRules(); ownRules(); st.camp = await S.getKV('camp'); if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
+  await loadRules(); ownRules(); st.camp = await S.getKV('camp'); st.mixed = await S.getKV('mixed') || null; if (st.mixed?.at < Date.now() - S.KEEP * 864e5) { st.mixed = null; S.setKV('mixed', null); } if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   await Folder.init();
   const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
   await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3); Folder.run(); setInterval(() => Folder.run(), 5 * 60e3);
