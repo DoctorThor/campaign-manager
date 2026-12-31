@@ -1,0 +1,133 @@
+// Made-up monsters, laid out the ways stat blocks get copied: a wrapped 2014 page, a 2024 page, and Homebrewery Markdown
+export const OLD = `Mire Drake
+Large dragon, neutral evil
+Armor Class 15 (natural armor)
+Hit Points 60 (8d10 + 16)
+Speed 30 ft., swim 40 ft.
+STR
+18 (+4)
+DEX
+14 (+2)
+CON
+15 (+2)
+INT
+6 (−2)
+WIS
+12 (+1)
+CHA
+8 (−1)
+Saving Throws Con +5, Wis −1
+Skills Perception +3
+Damage Resistances cold; bludgeoning, piercing, and slashing from
+nonmagical attacks
+Condition Immunities poisoned
+Senses darkvision 60 ft., passive Perception 13
+Languages —
+Challenge 1/2 (100 XP)
+Proficiency Bonus +2
+Amphibious. The drake can breathe air
+and water.
+Speed Burst. The drake doubles its speed until the end of the turn.
+Actions
+Multiattack. The drake makes two attacks: one with its bite and one
+with its tail.
+Bite. Melee Weapon Attack: +6 to hit, reach 10 ft., one target. Hit: 15
+(2d10 + 4) piercing damage.
+Legendary Actions
+The drake can take 2 legendary actions, choosing from the options below.
+Tail (Costs 2 Actions). The drake makes a tail attack.
+Bog Witch
+Medium or Small Fey (Hag), Typically Chaotic Evil
+AC 12\t\tInitiative +1 (11)
+HP 22 (4d8 + 4)
+Speed 30 ft.
+\t\tMod\tSave
+STR\t8\t−1\t−1
+DEX\t13\t+1\t+3
+CON\t12\t+1\t+1
+\t\tMod\tSave
+INT\t10\t+0\t+0
+WIS\t14\t+2\t+4
+CHA\t15\t+2\t+2
+Gear Dagger
+Immunities Cold, Poison; Charmed, Poisoned
+Senses Darkvision 60 ft.; Passive Perception 12
+Languages Common, Sylvan
+CR 1 (XP 200; PB +2)
+Traits
+Spellcasting. The witch casts one of the following spells (spell save DC 12):
+At Will: Mage Hand, Minor Illusion
+1/Day Each: Fog Cloud
+Actions
+Claw. Melee Attack Roll: +3, reach 5 ft. Hit: 5 (1d6 + 2) Slashing damage.
+Hex Gaze. Wisdom Saving Throw: DC 12, one creature within 30 feet.
+Failure: The target has the Frightened condition.`;
+export const BREW = `> ## Rust Golem
+> *Large construct, unaligned*
+> ___
+> - **Armor Class** 17
+> - **Hit Points** 93 (11d10 + 33)
+> - **Speed** 25 ft.
+> ___
+>| STR | DEX | CON | INT | WIS | CHA |
+>|:---:|:---:|:---:|:---:|:---:|:---:|
+>|19 (+4)|9 (-1)|17 (+3)|3 (-4)|11 (+0)|1 (-5)|
+> ___
+> - **Damage Immunities** poison, psychic
+> - **Senses** darkvision 60 ft., passive Perception 10
+> - **Challenge** 5 (1,800 XP)
+> ___
+> ***Immutable Form.*** The golem is immune to any effect that would alter its form.
+>
+> ### Actions
+> ***Slam.*** *Melee Weapon Attack:* +7 to hit, reach 5 ft., one target. *Hit:* 13 (2d8 + 4) bludgeoning damage.
+>
+> The target rusts:
+> - its armor
+> - its weapon`;
+// A Fantasy Statblocks note, with the slips such notes tend to have
+export const NOTE = `---
+tags: [monster]
+---
+Some words about it.
+\`\`\`statblock
+layout: Basic 5e Layout
+image: 
+name: Sun Cat
+size: Large
+type: Celestial
+subtype: 
+alignment: Lawful Good
+ac: 17 (Bright Hide)
+hp: 155 (15d10 + 75)
+hit_dice: (15d10+75)
+speed: 60 ft,
+stats: [22,17,18,11,14,17]
+saves:
+  - STR: 9
+  - Con: 7
+skillsaves:
+  - Stealth: 66
+cr: 1/2
+spells:
+  - At Will: light
+  - 
+traits:
+  - name: Sun Powered.
+    desc: "It heals 10 \\"or so\\" in sunlight."
+actions:
+  - name: _**Bite.**_
+    desc: _Melee Weapon Attack:_ +10 to hit. Hit&colon; 15 (3d8 + 6) piercing damage.
+lair_actions:
+  - name: Solstice
+    desc: >-
+      The floor
+      glows.
+oriented_actions:
+  - name: Round 1&colon; Pounce
+    desc: It moves.
+\`\`\`
+\`\`\`statblock
+monster: Ogre
+\`\`\`
+`;

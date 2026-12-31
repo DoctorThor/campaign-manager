@@ -6,8 +6,8 @@ export const SIZES = ['Tiny', 'Small', 'Medium', 'Large', 'Huge', 'Gargantuan'];
 export const SCHOOLS = ['Abjuration', 'Conjuration', 'Divination', 'Enchantment', 'Evocation', 'Illusion', 'Necromancy', 'Transmutation'];
 export const CASTERS = ['Bard', 'Cleric', 'Druid', 'Paladin', 'Ranger', 'Sorcerer', 'Warlock', 'Wizard'];
 export const RARITIES = ['Common', 'Uncommon', 'Rare', 'Very Rare', 'Legendary', 'Artifact', 'Rarity Varies'];
-export const BLOCKS = [['tr', 'Traits', 'trait'], ['a', 'Actions', 'action'], ['b', 'Bonus actions', 'bonus action'], ['r', 'Reactions', 'reaction'], ['l', 'Legendary actions', 'legendary action']];
-const TEXT = ['sz', 't', 'al', 'hd', 'sp', 'sk', 'dv', 'dr', 'di', 'ci', 'se', 'la'];
+export const BLOCKS = [['tr', 'Traits', 'trait'], ['a', 'Actions', 'action'], ['b', 'Bonus actions', 'bonus action'], ['r', 'Reactions', 'reaction'], ['l', 'Legendary actions', 'legendary action'], ['lr', 'Lair actions', 'lair action'], ['vl', 'Villain actions', 'villain action']];
+const TEXT = ['sz', 't', 'al', 'an', 'hd', 'sp', 'sk', 'dv', 'dr', 'di', 'ci', 'se', 'la'];
 const num = (v, d = 0) => v === '' || v == null || !isFinite(v) ? d : +v, str = v => v == null ? '' : String(v);
 
 export const blank = tab => ({ monsters: { sz: 'Medium', cr: '1', ac: 12, sp: '30 ft.', ab: Object.fromEntries(AB.map(a => [a, 10])), gm: true }, spells: { lv: '1', sc: 'Evocation', cl: [], ct: 'Action', rg: '60 feet', co: 'V, S', du: 'Instantaneous' }, items: { r: 'Uncommon' }, conditions: {} })[tab];
@@ -27,6 +27,8 @@ export function toRule(d) {
   for (const [k] of BLOCKS) { const l = (Array.isArray(d[k]) ? d[k] : []).filter(x => x.n || x.d).map(x => [str(x.n) || 'Unnamed', str(x.d)]); if (l.length) m[k] = l; }
   return m;
 }
+// a stat block read from text, as fields of a homebrew monster
+export const fromStat = (d, id) => ({ title: d.title, ...Object.fromEntries(TEXT.map(k => [k, str(d[k])])), ac: d.ac, hp: d.hp, cr: d.cr, ab: { ...d.ab }, sv: { ...d.sv }, ...Object.fromEntries(BLOCKS.map(([k]) => [k, (d[k] || []).map(([n, t]) => ({ id: id(), n, d: t }))])) });
 export function fromRule(tab, r, id) { // starts a homebrew copy of something in the rules
   const title = r.n + ' (copy)';
   if (tab === 'spells') return { title, lv: String(r.lv), sc: r.sc, cl: [...r.cl], ct: r.ct, ri: r.ri ? '1' : '', rg: r.rg, co: r.co, du: r.du, cn: r.cn ? '1' : '', d: r.d, h: r.h || '' };
