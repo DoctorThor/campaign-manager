@@ -23,6 +23,7 @@ import * as Pub from './publish.js';
 import { isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
+import { settle, reach, spacing, within } from './web.js';
 import * as Cal from './calendar.js';
 import { turn } from './almanac.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
@@ -735,16 +736,27 @@ function addPin(sh, e) {
 function graph() {
   const c = $('#graph'), g = c.getContext('2d'), tone = {}, col = k => tone[k], box = $('#gbox');
   const tones = () => { for (const k of ['--line', '--red', '--blue', '--ink', '--bg']) { c.style.color = `var(${k})`; tone[k] = getComputedStyle(c).color; } }; // canvas needs resolved colours
-  const docs = V.visible(['entry', 'pc', 'sess', 'map'].flatMap(live)), N = docs.map((d, i) => ({ d, x: Math.cos(i * 2.4) * 18 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 18 * Math.sqrt(i + 1), vx: 0, vy: 0, n: 0 })), by = new Map(N.map(n => [n.d.id, n])), E = [], seen = new Set();
+  const docs = V.visible(['entry', 'pc', 'sess', 'map'].flatMap(live)), N = docs.map(d => ({ d, n: 0 })), by = new Map(N.map(n => [n.d.id, n])), E = [], seen = new Set();
   const add = (a, b) => { const k = [a.d.id, b?.d.id].sort().join(); if (b && a !== b && !seen.has(k)) { seen.add(k); E.push([a, b]); a.n++; b.n++; } };
   for (const n of N) { for (const t of V.outLinks(n.d)) { const d = V.find(t); if (d) add(n, by.get(d.id)); } for (const p of n.d.pins || []) add(n, by.get(p.to)); }
   if (!N.length) { box.innerHTML = '<p class="empty">Write a few pages and link them with [[double brackets]]. The web between them appears here.</p>'; return; }
-  const steps = N.length > 400 ? 80 : 260;
-  for (let s = 0; s < steps; s++) { const k = 1 - s / steps; for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) { const a = N[i], b = N[j], dx = a.x - b.x || .1, dy = a.y - b.y || .1, q = dx * dx + dy * dy, f = Math.min(8, 2600 / q); if (q > 90000) continue; const l = Math.sqrt(q); a.vx += f * dx / l; a.vy += f * dy / l; b.vx -= f * dx / l; b.vy -= f * dy / l; } for (const [a, b] of E) { const dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, f = (l - 95) * .04; a.vx += f * dx / l; a.vy += f * dy / l; b.vx -= f * dx / l; b.vy -= f * dy / l; } for (const n of N) { n.vx -= n.x * .008; n.vy -= n.y * .008; n.x += n.vx * k; n.y += n.vy * k; n.vx *= .6; n.vy *= .6; } }
-  let z = 1, ox = 0, oy = 0, w, h; const fit = () => { const xs = N.map(n => n.x), ys = N.map(n => n.y), a = Math.min(...xs), b = Math.max(...xs), p = Math.min(...ys), q = Math.max(...ys); z = Math.min(1.8, (w - 120) / (b - a + 1), (h - 80) / (q - p + 1)); ox = w / 2 - z * (a + b) / 2; oy = h / 2 - z * (p + q) / 2; };
-  const paint = () => { tones(); const r = devicePixelRatio || 1; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h); g.strokeStyle = col('--line'); g.lineWidth = 1.5; g.beginPath(); for (const [a, b] of E) { g.moveTo(a.x * z + ox, a.y * z + oy); g.lineTo(b.x * z + ox, b.y * z + oy); } g.stroke(); g.font = '600 13px "Source Sans 3",sans-serif'; g.textAlign = 'center'; for (const n of N) { const x = n.x * z + ox, y = n.y * z + oy, s = 5 + Math.min(9, n.n * 1.3); g.fillStyle = n.d.kind === 'pc' ? col('--red') : n.d.type === 'place' || n.d.kind === 'map' ? col('--blue') : col('--ink'); g.beginPath(); n.d.type === 'place' || n.d.kind === 'map' ? g.rect(x - s, y - s, 2 * s, 2 * s) : g.arc(x, y, s, 0, 7); g.fill(); if (z > .55 || n.n > 4) { g.lineWidth = 4; g.strokeStyle = col('--bg'); g.strokeText(titleOf(n.d), x, y + s + 15); g.fillStyle = col('--ink'); g.fillText(titleOf(n.d), x, y + s + 15); } } };
-  const size = first => { w = c.clientWidth; h = c.clientHeight; const r = devicePixelRatio || 1; c.width = w * r; c.height = h * r; if (first) fit(); paint(); }; size(true); graph.ro?.disconnect(); graph.ro = new ResizeObserver(() => c.isConnected ? size() : graph.ro.disconnect()); graph.ro.observe(c);
-  const P = new Map(); let moved = 0; const zoom = (f, x, y) => { const n = Math.max(.15, Math.min(5, z * f)); ox = x - (x - ox) * n / z; oy = y - (y - oy) * n / z; z = n; paint(); };
+  const key = [st.camp, ...N.map(n => n.d.id), ...seen].join(), was = graph.last?.key === key ? graph.last : null; // a redraw, after a sync say, keeps the web and the view as they were
+  if (was) N.forEach((n, i) => { [n.x, n.y] = was.at[i]; }); else settle(N, E);
+  const xs = N.map(n => n.x), ys = N.map(n => n.y), X = [Math.min(...xs), Math.max(...xs)], Y = [Math.min(...ys), Math.max(...ys)], apart = spacing(xs, ys), now = graph.last = { key, at: N.map(n => [n.x, n.y]) }, top = [...N].sort((a, b) => b.n - a.n);
+  let z = 1, ox = 0, oy = 0, w, h; const best = () => Math.min(1.8, Math.max(40, w - 120) / (X[1] - X[0] + 1), Math.max(40, h - 80) / (Y[1] - Y[0] + 1)), fit = () => { z = best(); ox = w / 2 - z * (X[0] + X[1]) / 2; oy = h / 2 - z * (Y[0] + Y[1]) / 2; };
+  const paint = () => {
+    ox = within(ox, z, ...X, w); oy = within(oy, z, ...Y, h); Object.assign(now, { z, ox, oy, w, h }); tones(); const r = devicePixelRatio || 1; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+    g.strokeStyle = col('--line'); g.lineWidth = E.length > 600 ? Math.min(1.5, Math.max(.4, z)) : 1.5; g.beginPath(); for (const [a, b] of E) { g.moveTo(a.x * z + ox, a.y * z + oy); g.lineTo(b.x * z + ox, b.y * z + oy); } g.stroke();
+    const room = z * apart, dot = n => Math.max(2, (5 + Math.min(9, n.n * 1.3)) * Math.min(1, room / 50)), on = []; // dots shrink before they cover each other
+    for (const n of N) { const x = n.x * z + ox, y = n.y * z + oy, s = dot(n), box = n.d.type === 'place' || n.d.kind === 'map'; if (x < -99 || y < -30 || x > w + 99 || y > h + 30) continue; g.fillStyle = n.d.kind === 'pc' ? col('--red') : box ? col('--blue') : col('--ink'); g.beginPath(); box ? g.rect(x - s, y - s, 2 * s, 2 * s) : g.arc(x, y, s, 0, 7); g.fill(); }
+    g.font = '600 13px "Source Sans 3",sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = col('--bg'); g.fillStyle = col('--ink');
+    for (const n of top) { // names, the most linked first, each only where it covers no other
+      const x = n.x * z + ox, y = n.y * z + oy + dot(n) + 15; if (x < -99 || y < 0 || x > w + 99 || y > h + 30) continue; const t = titleOf(n.d), l = (n.w ??= g.measureText(t).width) / 2 + 3; if (on.some(o => Math.abs(o[0] - x) < o[2] + l && Math.abs(o[1] - y) < 16)) continue;
+      on.push([x, y, l]); g.strokeText(t, x, y); g.fillText(t, x, y);
+    }
+  };
+  const size = first => { w = c.clientWidth; h = c.clientHeight; const r = devicePixelRatio || 1; c.width = w * r; c.height = h * r; if (first) { if (was?.w === w && was.h === h) ({ z, ox, oy } = was); else fit(); } paint(); }; size(true); graph.ro?.disconnect(); graph.ro = new ResizeObserver(() => c.isConnected ? size() : graph.ro.disconnect()); graph.ro.observe(c);
+  const P = new Map(); let moved = 0; const zoom = (f, x, y) => { const [lo, hi] = reach(best()), n = Math.max(lo, Math.min(hi, z * f)); ox = x - (x - ox) * n / z; oy = y - (y - oy) * n / z; z = n; paint(); };
   c.onpointerdown = e => { c.setPointerCapture(e.pointerId); P.set(e.pointerId, [e.offsetX, e.offsetY]); if (P.size === 1) moved = 0; };
   c.onpointermove = e => { const p = P.get(e.pointerId); if (!p) return; const q = [e.offsetX, e.offsetY]; moved += Math.hypot(q[0] - p[0], q[1] - p[1]); if (P.size === 1) { ox += q[0] - p[0]; oy += q[1] - p[1]; paint(); } else { const o = [...P].find(([k]) => k !== e.pointerId)[1]; zoom(Math.hypot(q[0] - o[0], q[1] - o[1]) / (Math.hypot(p[0] - o[0], p[1] - o[1]) || 1), (q[0] + o[0]) / 2, (q[1] + o[1]) / 2); } P.set(e.pointerId, q); };
   c.onpointerup = c.onpointercancel = e => { P.delete(e.pointerId); if (e.type === 'pointerup' && moved < 8 && !P.size) { const n = N.map(n => [Math.hypot(n.x * z + ox - e.offsetX, n.y * z + oy - e.offsetY), n]).sort((a, b) => a[0] - b[0])[0]; if (n[0] < 28) go('d-' + n[1].d.id); } };
