@@ -75,7 +75,7 @@ addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
 function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
@@ -143,6 +143,7 @@ document.addEventListener('change', async e => {
   if (t.id === 'mixf' || t.id === 'mixi') { const m = st.local.mix; t.id === 'mixf' ? mixTo(t.value, t.value === m.into ? m.from : m.into) : mixTo(t.value === m.from ? m.into : m.from, t.value); return mixDraw(); }
   if (t.dataset.also) return alsoCount();
   if (t.dataset.gap) { const g = st.local.gap; t.checked ? g.on.add(t.dataset.gap) : g.on.delete(t.dataset.gap); return gapDraw(); }
+  if (t.dataset.many) { const on = st.local.many; t.checked ? on.add(t.dataset.many) : on.delete(t.dataset.many); return draw(); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
@@ -455,6 +456,13 @@ const A = {
   addSpell(x) { const [id, i] = x.split(' '), s = R.spells.find(y => y.i === i), d = S.docs.get(id); if ((d.spells || []).some(y => y.i === i)) return toast(`${s.n} is already on the sheet`); S.patch(id, { spells: [...(d.spells || []), { id: sid(), i, n: s.n, lv: s.lv }] }); toast('Added ' + s.n); },
   // encounters
   newEnc() { go('d-' + newFight('New encounter').id); },
+  many() { st.local.many = st.local.many ? null : new Set(); draw(); $('[data-act=many]')?.focus(); },
+  manyAll() { const on = st.local.many, l = live('enc'); st.local.many = new Set(l.every(e => on.has(e.id)) ? [] : l.map(e => e.id)); draw(); $('[data-act=manyAll]')?.focus(); },
+  manyDel() {
+    const l = live('enc').filter(e => st.local.many.has(e.id)).sort((a, b) => a.updated - b.updated); if (!l.length) return; st.local.many = null;
+    for (const e of l) S.remove(e.id); draw(); main.focus({ preventScroll: true });
+    toast(l.length > 1 ? `Deleted ${l.length} encounters` : `Deleted ${titleOf(l[0])}`, 'Undo', () => { const at = Date.now(); l.forEach((e, i) => S.put(e, 'local', at + i)); }); // a moment apart, so they come back in the same order
+  },
   pickMon: id => picker('Add a monster', 'monsters', 'addMon', id), addMon(x) { const [en, i] = x.split(' '), m = R.monsters.find(y => y.i === i); addFoes(en, [foe(m)]); toast('Added ' + m.n); },
   addOwn(x) { const [en, id] = x.split(' '), d = S.docs.get(id), n = k => parseInt(d.fields?.[k]) || 0, cr = String(d.fields?.CR || '').split('/'), c = cr[1] ? cr[0] / cr[1] : +cr[0] || 0, hp = n('HP') || 1; addFoes(en, [{ id: sid(), from: id, n: titleOf(d), ac: n('AC') || 10, hp, max: hp, im: n('Initiative bonus'), xp: XP[c] || 0, conds: [] }]); toast('Added ' + titleOf(d)); },
   addParty(en) { const have = new Set((S.docs.get(en).list || []).map(c => c.pc)), l = live('pc').filter(p => p.active !== false && !have.has(p.id)); if (!l.length) return toast(live('pc').length ? 'The party is already here.' : 'Add characters to your party first.'); S.patch(en, { list: [...(S.docs.get(en).list || []), ...l.map(p => ({ id: sid(), pc: p.id, n: p.name }))] }); },

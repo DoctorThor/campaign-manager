@@ -521,8 +521,10 @@ function fightCard(e) { // a fight inside a note: ready to start, or being run
   <div class="acts">${run ? btn('turn', 'Next turn', e.id + ' 1', 'go') + btn('turn', 'Back', e.id + ' -1') + btn('endEnc', 'End fight', e.id) : (g.length ? btn('startEnc', 'Roll initiative and start', e.id, 'go') : '') + btn('pickMon', 'Add monster', e.id)}</div></section>`;
 }
 export function encs() {
-  const l = live('enc').sort((a, b) => b.updated - a.updated);
-  return `<div class="head"><h1>Encounters</h1>${btn('newEnc', 'New encounter', '', 'go')}</div>${l.length ? `<ul class="rows">${l.map(e => { const f = difficulty(e); return `<li><a href="#d-${e.id}"><b>${esc(titleOf(e))}</b><span>${(e.list || []).filter(c => !c.pc).length} foes${f.xp ? `, ${f.word.toLowerCase()}` : ''}${e.round ? `, round ${e.round}` : ''}</span></a></li>`; }).join('')}</ul>` : '<p class="empty">Pick monsters, see how hard the fight is for your party, then run it from here.</p>'}`;
+  const l = live('enc').sort((a, b) => b.updated - a.updated), on = l.length ? st.local.many : null, n = on ? l.filter(e => on.has(e.id)).length : 0; // `many` holds the ticked ones while choosing several
+  const says = e => { const f = difficulty(e); return `<b>${esc(titleOf(e))}</b><span>${(e.list || []).filter(c => !c.pc).length} foes${f.xp ? `, ${f.word.toLowerCase()}` : ''}${e.round ? `, round ${e.round}` : ''}</span>`; };
+  return `<div class="head"><h1>Encounters</h1>${on ? '' : `<div class="acts">${l.length > 1 ? btn('many', 'Choose several') : ''}${btn('newEnc', 'New encounter', '', 'go')}</div>`}</div>${on ? `<div class="acts sticky">${n ? btn('manyDel', `Delete ${n} encounter${n > 1 ? 's' : ''}`, '', 'bad') : ''}${btn('manyAll', n === l.length ? 'Untick all' : 'Tick all')}${btn('many', 'Cancel')}</div>${n ? '' : '<p class="mut">Tick the encounters you want to delete.</p>'}` : ''}
+  ${l.length ? `<ul class="rows">${l.map(e => on ? `<li><label class="pickrow"><input type="checkbox" id="mn-${e.id}" data-many="${e.id}"${on.has(e.id) ? ' checked' : ''}>${says(e)}</label></li>` : `<li><a href="#d-${e.id}">${says(e)}</a></li>`).join('')}</ul>` : '<p class="empty">Pick monsters, see how hard the fight is for your party, then run it from here.</p>'}`;
 }
 function fighters(e) {
   const run = e.round > 0;
