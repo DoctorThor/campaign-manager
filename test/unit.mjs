@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
 import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
-import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { settle, within } from '../js/web.js';
+import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { tree } from '../js/tree.js'; import { settle, within } from '../js/web.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 import { steps, question, linked, textOf } from '../js/ask.js';
 import { TYPES } from '../js/rules.js';
@@ -321,6 +321,22 @@ test('combining can be taken apart, and keeps what was written since', () => {
 test('combining: what another device sends late follows', () => {
   const { by } = mixIt(mixed()); by.set('late', { id: 'late', kind: 'map', camp: 'bb', pins: [{ id: 'z', to: 'btri' }] }); by.set('btri', { ...mixed().find(d => d.id === 'btri'), body: 'EDITED' });
   const { list, home } = Mix.strays([...by.values()]); assert.equal(home('bb'), 'aa'); assert.deepEqual(list.map(d => [d.id, d.camp]).sort(), [['btri', 'aa'], ['late', 'aa']]); by.set('bb', mixed()[1]); assert.equal(Mix.strays([...by.values()]).list.length, 0);
+});
+test('folders: a tree that holds whatever two devices did to it', () => {
+  const T = tree([{ id: 'c', n: 'Inns', up: 'b' }, { id: 'a', n: 'Places 10' }, { id: 'b', n: 'Places 2' }, { id: 'x', n: 'X', up: 'y' }, { id: 'y', n: 'Y', up: 'x' }, { id: 'd', n: 'Deep', up: 'y' }, { id: 'o', n: 'Orphan', up: 'gone' }]);
+  assert.deepEqual(T.top.map(f => f.n), ['Orphan', 'Places 2', 'Places 10', 'X']); assert.deepEqual(T.path('d').map(f => f.id), ['x', 'y', 'd']); assert.deepEqual(T.under('x'), ['x', 'y', 'd']); assert.equal(T.all().length, 7); assert.deepEqual(T.path('gone'), []);
+  assert.equal(T.twin(' inns ', 'b').id, 'c'); assert.equal(T.twin('inns', 'b', 'c'), undefined); assert.equal(T.twin('inns', null), undefined); assert.deepEqual(tree().top, []);
+});
+test('folders: made on two devices, both stay', () => {
+  const base = { id: 'c', folders: [{ id: 'a', n: 'A', up: null }], updated: 1 }, m = merge(base, { ...base, folders: [{ id: 'a', n: 'Renamed', up: null }], updated: 2 }, { ...base, folders: [...base.folders, { id: 'b', n: 'B', up: 'a' }], updated: 3 });
+  assert.deepEqual(m.folders.map(f => f.n).sort(), ['B', 'Renamed']);
+});
+test('combining joins folders of the same name, and taking it apart puts them back', () => {
+  const docs = mixed().map(d => d.id === 'aa' ? { ...d, folders: [{ id: 'f1', n: 'North', up: null }] } : d.id === 'bb' ? { ...d, folders: [{ id: 'f2', n: 'north', up: null }, { id: 'f3', n: 'Inns', up: 'f2' }] } : d.id === 'bnew' ? { ...d, folder: 'f3' } : ['bred', 'btri'].includes(d.id) ? { ...d, folder: 'f2' } : d);
+  const { by, r } = mixIt(docs); assert.deepEqual(by.get('aa').folders, [{ id: 'f1', n: 'North', up: null }, { id: 'f3', n: 'Inns', up: 'f1' }]); assert.deepEqual(['bnew', 'bred', 'atri'].map(i => by.get(i).folder), ['f3', 'f1', 'f1']);
+  const late = Mix.strays([...by.values(), { id: 'late', kind: 'entry', camp: 'bb', folder: 'f2' }]); assert.equal(late.list[0].folder, 'f1');
+  by.set('bred', { ...by.get('bred'), body: 'LATER', updated: 20 }); const was = r.put.filter(([d]) => !r.made.includes(d.id)).map(([d, at]) => [docs.find(x => x.id === d.id), at]), back = new Map(Mix.apart([...by.values()], { from: 'bb', into: 'aa', was, made: [] }).put.map(([d]) => [d.id, d]));
+  assert.deepEqual([back.get('bred').folder, back.get('bred').body, back.get('bnew').folder, back.get('aa').folders.length], ['f2', 'LATER', 'f3', 1]);
 });
 test('the link map stays together however many links there are', () => {
   for (const [count, hubs] of [[60, 2], [500, 6], [500, 60]]) {
