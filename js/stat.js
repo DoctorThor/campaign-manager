@@ -159,8 +159,9 @@ function one(l, nameless) {
     if (e) open(sec, ...e);
     else if (done && label(s) && !/^\s*(?:[-+*|]\s|\*\*|__)/.test(s)) { if (/^[*_\s]*(?:melee|ranged)\b.*attack|^[*_\s]*\w+ saving throw:/i.test(next(l, i) || '')) open(sec, s, ''); else { deaf = true; rest.push(bare(s)); } }
     else if (!cur) open(sec, sec === 'l' ? 'Legendary action uses' : { tr: 'About', a: 'Actions', b: 'Bonus actions', r: 'Reactions', my: 'Mythic actions', lr: 'Lair actions', re: 'Regional effects', vl: 'Villain actions' }[sec], s.trim());
+    else if (!gap && /[^*\s]\*\*$/.test(cur[1]) && /^\*\*[a-z]/.test(s)) cur[1] = cur[1].slice(0, -2) + ' ' + s.slice(2);
     else if (!gap && /[^*\s]\*$/.test(cur[1]) && /^\*[^*\s]/.test(s)) cur[1] = cur[1].slice(0, -1) + ' ' + s.slice(1); // slanted words that run over two lines
-    else cur[1] = !cur[1] ? s.trim() : cur[1] + (gap ? '\n\n' : done && !full && !(/[:)]\**$/.test(prev) && /^[a-z+]/.test(s)) || /^\s*(?:[-*|]\s|\*\*|__)/.test(s) || done && /^\s*(?:\+|\d+[.)])\s/.test(s) || said(s) && !(full && /^\W*(?:hit|miss)\b/i.test(s)) ? '\n' : ' ') + s.trim();
+    else cur[1] = !cur[1] ? s.trim() : cur[1] + (gap ? '\n\n' : done && !full && !(/[:)]\**$/.test(prev) && /^[a-z+]/.test(s)) || /^\s*(?:[-*|]\s|•)/.test(s) || done && /^\s*(?:\*\*|__|(?:\+|\d+[.)])\s)/.test(s) || said(s) && !(full && /^\W*(?:hit|miss)\b/i.test(s)) ? '\n' : ' ') + s.trim();
     gap = false;
   }
   return finish(d);
@@ -243,10 +244,10 @@ function mend(t) { // what copying out of a PDF does to words and lines
 function beside(l) { // "Name  CR 8 Minion" over "Medium construct, any alignment  485 XP" becomes one thing on each line
   const cell = s => s.replace(/^\s*\|/, '').replace(/\|\s*$/, '').replace(/\*{2,}|<[^>]+>/g, '').replace(/^\s*\|?\s*#+\s*/, '').trim(), bar = s => !s || /^[\s|:_*-]+$/.test(s), out = [...l], used = i => { out[i] = ''; };
   for (let i = 0; i < l.length; i++) {
-    const t = cell(l[i]), x = t.match(WORTH), ty = (x?.[1] || t).replace(/[\s|]+$/, ''); if (!typed(ty) || !x && !/\bCR\b/.test(l.slice(Math.max(0, i - 4), i + 3).join(' '))) continue;
-    let cr = '', xp = x?.[2] || '', who = -1, k = i; const take = s => { const c = s.match(RATED), w = s.match(WORTH); if (c && !c[1]) { cr ||= c[2] + c[3].replace(/\|/g, ' '); return true; } if (w && (!w[1] || RATED.test(w[1]) && !w[1].match(RATED)[1])) { xp ||= w[2]; if (w[1]) take(w[1]); return true; } return false; };
+    const t = cell(l[i]), x = t.match(WORTH), ty = (x?.[1] || t).replace(/[\s|]+$/, ''); if (!typed(ty) || !x && !/\bCR\b|^[\s*|]*(?:Companion|Retainer)[\s*|]*$/m.test(l.slice(Math.max(0, i - 4), i + 3).join('\n'))) continue;
+    let cr = '', xp = x?.[2] || '', who = -1, k = i; const take = s => { if (/^(?:companion|retainer)$/i.test(s)) { cr ||= '0 ' + cap(s); xp ||= '0'; return true; } const c = s.match(RATED), w = s.match(WORTH); if (c && !c[1]) { cr ||= c[2] + c[3].replace(/\|/g, ' '); return true; } if (w && (!w[1] || RATED.test(w[1]) && !w[1].match(RATED)[1])) { xp ||= w[2]; if (w[1]) take(w[1]); return true; } return false; };
     for (let n = 0; n < 4 && --k >= 0;) { const c = cell(l[k]); if (bar(c)) { used(k); continue; } n++; if (take(c)) { used(k); continue; } if (who >= 0) break; who = k; const m = c.match(RATED); if (m?.[1]) cr ||= m[2] + m[3].replace(/\|/g, ' '); out[k] = m?.[1] ? m[1].replace(/[\s|]+$/, '') : c; if (!m?.[1] && !heading(l[k])) { const b = l.slice(0, k).findLastIndex(y => y.trim()), c2 = b >= 0 && cell(l[b]).match(RATED); if (!cr && c2 && !c2[1] && c2[3]) { take(cell(l[b])); used(b); } } break; }
-    for (k = i + 1; k < l.length && k < i + 4; k++) { const c = cell(l[k]); if (bar(c)) continue; if (new RegExp(`^CR\\b.*${ROLE}|^[\\d,]+\\s*XP$`, 'i').test(c) && take(c)) used(k); else break; }
+    for (k = i + 1; k < l.length && k < i + 4; k++) { const c = cell(l[k]); if (bar(c)) continue; if (new RegExp(`^CR\\b.*${ROLE}|^[\\d,]+\\s*XP$|^(?:companion|retainer)$`, 'i').test(c) && take(c)) used(k); else break; }
     if (cr || xp) out[i] = [ty, cr && 'CR ' + cr, xp && 'XP ' + xp].filter(Boolean).join('\n');
   }
   return out.join('\n').split('\n');
