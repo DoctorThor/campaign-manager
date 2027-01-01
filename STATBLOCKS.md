@@ -45,6 +45,6 @@ Flare. When a creature hits the hound with a melee attack, that creature takes 3
 
 - Stat blocks copied out of the 2014 and 2024 books or D&D Beyond, also when long lines were broken in two, when words were split with a hyphen, or when all line breaks were lost
 - A longer piece of text with one or more stat blocks somewhere in it. The story around them is left out. When nothing marks where the last ability ends and the story goes on, the text after it stays in that ability, so look it over
-- MCDM's 5e stat blocks, as in *Flee, Mortals!*, with the rating and role beside the name and the XP beside the type. Those of Draw Steel, their own game, are recognized but not added, since its numbers do not fit 5e
+- MCDM's 5e stat blocks, as in *Flee, Mortals!*, with the rating and role beside the name and the XP beside the type, or at the end of the block. Companions and retainers, whose numbers grow with a level, are read as they are at level 1, and a trait named *Grows with level* keeps the full rule. Those of Draw Steel, their own game, are recognized but not added, since its numbers do not fit 5e
 - Homebrewery Markdown
 - Obsidian notes made for the Fantasy Statblocks plugin: `statblock` code blocks, with `monster:` to build on a monster the app has, and `statblock: true` notes. Spells become a Spellcasting trait, regional effects join the lair actions, and "oriented" actions become villain actions

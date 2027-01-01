@@ -175,3 +175,134 @@ Proficiency Bonus +3
 Minion. If the duplicate takes damage from an attack, they die.
 Actions
 Lash (Group Attack). Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 4 fire damage.`;
+
+// how Google Drive writes out a PDF: a blank line after every line, stars for slant, and the rating at the very end. Made up, as is everything here
+export const DRIVE = `|  |
+| :-: |
+| [**Page 7**]() |
+
+**Cinder Warden**
+
+*Large Fiend (Demon, Category 3),*
+
+*Typically Chaotic Evil*
+
+**Armor Class** 16 (natural armor)
+
+**Hit Points** 95 (10d10 + 40)
+
+**Souls** 2 (1d4)
+
+**Speed** 30 ft.
+
+**STR**
+
+**DEX**
+
+**CON**
+
+**INT**
+
+**WIS**
+
+**CHA**
+
+18 (+4) 12 (+1) 18 (+4) 8 (−1) 12 (+1) 10 (+0)
+
+**Skills** Athletics +7, Perception +4,
+
+Survival +4
+
+**Damage Resistances** cold; bludgeoning, piercing, and slashing
+
+from mundane attacks
+
+**Senses** darkvision 60 ft., passive
+
+Perception 14
+
+**Languages** Abyssal
+
+**Proficiency Bonus** +3
+
+***Heat Shimmer.*** Attacks against the warden from farther than
+
+30 feet away have disadvantage.
+
+**ACTIONS**
+
+***Brand.** Melee Weapon Attack:* +7 to hit, reach 5 ft., one target.
+
+*Hit:* 13 (2d8 + 4) fire damage. The target is marked until it fin-
+
+ishes a rest.
+
+***Spit Coals (Recharges after a Short***
+
+***Rest).*** Each creature nearby takes 7 (2d6)
+
+fire damage\\!
+
+**Utility Spells**
+
+The warden can cast the following spells (spell save DC 13):
+
+At will: *light*A*, message*A
+
+**CR 5 Brute**
+
+1,750 XP
+
+**Wardens at Home**
+
+Hunting. Wardens hunt at night.
+
+-----
+
+**Cinder Pup Companion**
+
+*Small Beast, Unaligned*
+
+**Armor Class** 12 plus PB (natural armor)
+
+**Hit Points** 5 + five times caregiver’s level (number of
+
+d8 Hit Dice equal to their caregiver’s level)
+
+**Speed** 30 ft.
+
+**STR**
+
+**DEX**
+
+**CON**
+
+**INT**
+
+**WIS**
+
+**CHA**
+
+9 (−1) 15 (+2) 13 (+1) 4 (−3) 12 (+1) 11 (+0)
+
+**Saving Throws** Dex +2 plus PB
+
+**Senses** passive Perception 12
+
+**Proficiency Bonus (PB)** equals the caregiver’s bonus
+
+**ACTIONS**
+
+***Signature Attack (Bite).** Melee Weapon Attack:* +3 plus PB to
+
+hit, reach 5 ft., one target. *Hit:* 1d6 plus PB fire damage.
+
+***1st Level: Flare Up\\! (2 Ferocity).*** The pup glows.
+
+**Companion**
+
+**Optional Pup Features**
+
+**Feature**
+
+***Swimmer.*** The pup can swim.`;

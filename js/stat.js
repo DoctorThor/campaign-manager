@@ -35,10 +35,11 @@ const SIZED = new RegExp(`^(${SIZE}(?:(?:,? or |/|, )${SIZE})*)\\s+(\\S.*)$`, 'i
 const SECTIONS = { trait: 'tr', 'special trait': 'tr', 'special abilitie': 'tr', 'special ability': 'tr', abilitie: 'tr', feature: 'tr', action: 'a', 'bonus action': 'b', reaction: 'r', 'legendary action': 'l', 'mythic action': 'my', 'mythic trait': 'tr', 'lair action': 'lr', 'regional effect': 're', 'villain action': 'vl', 'oriented action': 'vl' };
 const KEYS = [['ac', 'armou?r class|ac'], ['hp', 'hit points|hp'], ['in', 'initiative'], ['sp', 'speed'], ['sv', 'saving throws|saves'], ['sk', 'skills'], ['ci', 'condition immunit(?:ies|y)|immune to conditions?'], ['di', 'damage immunit(?:ies|y)|immune to damage'], ['im', 'immunit(?:ies|y)(?: to)?|immune(?: to)?'], ['dv', '(?:damage )?vulnerabilit(?:ies|y)(?: to)?|vulnerable(?: to)?'], ['dr', '(?:damage )?resistances?(?: to)?|resists?|resistant(?: to)?'], ['se', 'senses'], ['la', 'languages?'], ['cr', 'challenge rating|challenge|cr'], ['pb', 'proficiency bonus|pb'], ['ge', 'gear|equipment'], ['xp', 'xp'], ['ig', 'habitat|environment|treasure|source']].map(([k, r]) => [k, new RegExp(`^(?:${r})(?=$|[\\s:.])[:.]?\\s*(.*)$`, 'i')]);
 const FIXED = ['sv', 'sk', 'se', 'la', 'cr', 'pb', 'ge', 'xp', 'ig']; // words no ability starts with
-const SAYS = /^(?:DC \d+|(?:hit|miss|hit or miss|trigger|response|at[ -]will|constant|cantrips?.*|(?:first |second |third )?(?:failure|success)(?: or (?:failure|success))?|\d+\s*\/\s*(?:day|rest|long rest|short rest).*|\d+(?:st|nd|rd|th)[ -]level.*))$/i; // these sit inside an ability, not in front of one
+const SAYS = /^(?:DC \d+|(?:hit|miss|hit or miss|trigger|response|at[ -]will|constant|cantrips?.*|(?:first |second |third )?(?:failure|success)(?: or (?:failure|success))?|\d+\s*\/\s*(?:day|rest|long rest|short rest).*|\d+(?:st|nd|rd|th)[ -]level[^:]*))$/i; // these sit inside an ability, not in front of one
 const ROLE = '(?:ambusher|artillery|brute|companion|controller|leader|minion|retainer|skirmisher|soldier|solo|support)', RATED = new RegExp(`^(.*?)[\\s|]*\\bCR\\s*([\\d/½¼⅛]+)((?:[\\s,|]+${ROLE})*)[\\s|]*$`, 'i'), WORTH = /^(.*?)[\s|]*\b([\d,]+)\s*XP[\s|]*$/i; // MCDM puts these beside the name and the type
 const LISTS = /^(?:pact magic|powers|psionics|psionic powers|spells|utility spells|innate spellcasting|spellcasting)$/i; // headings over a list of spells
-const TURN = '(?:(?:Villain )?Action|Round) \\d: ?';
+const LAST = new RegExp(`^(?:CR\\s*([\\d/½¼⅛]+(?:[\\s,|]+${ROLE})*)|(companion|retainer))$`, 'i'), TIMES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }; // the line MCDM ends a stat block with, and how it counts a companion's hit points
+const TURN = '(?:(?:(?:Villain )?Action|Round) \\d|\\d+(?:st|nd|rd|th) Level): ?';
 
 const plain = s => String(s ?? '').replace(/&colon;/g, ':').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\u00a0/g, ' ');
 const bare = s => plain(s).replace(/\*+|(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1').trim(), name = s => bare(s).replace(/[.:]+$/, '').trim();
@@ -52,6 +53,9 @@ function kind(d, v) { // "fiend (demon), neutral evil"
 }
 function field(d, k, v) {
   v = bare(v); if (!v || /^[-–—]+$/.test(v)) return;
+  const pb = /\bplus PB\b|^\+PB\b/.test(v), by = k === 'hp' && v.match(/^(?:(\d+)\s*\+\s*)?([a-z]+|\d+) times .*\blevel\b/i); // companions and retainers grow with a level, so they are read as they are at level 1
+  if (by && (TIMES[by[2].toLowerCase()] || +by[2])) { d.hp = +(by[1] || 0) + (TIMES[by[2].toLowerCase()] || +by[2]); (d.grow ??= {}).hp = v; return; }
+  if (pb && ['ac', 'sv'].includes(k)) { (d.grow ??= {})[k] = v; if (k === 'sv' && /^\+PB to all/i.test(v)) { d.all = true; return; } v = v.replace(/(\d+)\s*plus PB/g, (_, n) => +n + 2).replace(/([+−–-]?)(\d+) plus PB/g, '$1$2'); }
   if (k === 'ac') { const m = v.match(/^(\d+)\s*(.*)$/); if (!m) return; d.ac = +m[1]; const n = m[2].replace(/^\((.*)\)$/, '$1').trim(); if (/[a-z]/i.test(n)) d.an = n; }
   else if (k === 'hp') { const m = v.match(/^(\d+)?\s*\(?\s*([^)]*)\)?/); if (m[1] && !/^\s*d\d/i.test(v.slice(m[1].length))) { d.hp = +m[1]; if (/\dd\d/i.test(m[2])) d.hd = dice(m[2]); } else field(d, 'hd', v); }
   else if (k === 'hd') { const h = dice(v.replace(/^\(|\)$/g, '')); if (average(h) !== null) d.hd = h; }
@@ -67,6 +71,9 @@ function field(d, k, v) {
 }
 function finish(d, was) {
   const say = t => d.notes.push(t), take = (k, to, f) => { for (const x of d[k] || []) d[to].push(f(x)); delete d[k]; };
+  if (d.grow) { const g = d.grow, t = [['AC', g.ac], ['Hit points', g.hp], ['Saving throws', g.sv]].filter(x => x[1]).map(([n, v]) => `${n}: ${v.replace(/\.$/, '')}.`); if (d.all && d.ab) d.sv = Object.fromEntries(AB.map(a => [a, Math.floor(((d.ab[a] ?? 10) - 10) / 2) + 2])); d.tr.unshift(['Grows with level', `The numbers here are for level 1, with a proficiency bonus (PB) of +2. ${t.join(' ')}`]); } delete d.grow; delete d.all;
+  if (d.cr == null && /^(?:companion|retainer)$/i.test(d.ro || '')) { d.cr = 0; d.xp = 0; }
+  for (const [k] of BLOCKS) for (const x of d[k] || []) if (/(?:at will|\/day)[^:\n]*:/i.test(x[1])) x[1] = x[1].split('\n').map(y => /^\W*(?:at will|\d+\/day)[^:]*:/i.test(y) ? y.replace(/\*([ABR+])\*,\s*/g, '* ($1), *').replace(/([a-z]\*?)([ABR+])(?=,|\s*$)/g, '$1 ($2)') : y).join('\n'); // MCDM's small letter for the casting time
   take('re', 'lr', ([n, t]) => [n === 'Regional effects' ? n : `${n} (Regional effect)`, t]);
   if (d.hp == null && d.hd) d.hp = average(d.hd); if (d.ac == null) { say('No AC found, so it has 10.'); d.ac = 10; } if (d.hp == null) { say('No hit points found, so it has 1.'); d.hp = 1; }
   if (!d.ab || AB.some(a => d.ab[a] == null)) { say(d.ab ? `No score found for ${AB.filter(a => d.ab[a] == null).map(a => ABN[a]).join(', ')}, so it has 10.` : 'No ability scores found, so they are all 10.'); d.ab = { ...Object.fromEntries(AB.map(a => [a, 10])), ...d.ab }; }
@@ -91,9 +98,9 @@ function typed(l) { // the line under the name: "Large dragon, chaotic evil"
 const small = /^(?:a|an|and|as|at|by|for|from|in|into|of|on|or|the|to|vs|with)$/;
 function entry(l, open = true) { // "**Bite.** Melee…" or "Bite. Melee…"; open says whether the line before had ended
   let m = l.match(/^\s*(?:[-+*]\s+)?([*_]{2,5})(?=\S)(.+?)([*_]{2,5})([.:]?)\s*(.*)$/);
-  if (m) { const n = name(m[2]); return n && !SAYS.test(n) && (/[.:]\s*$/.test(m[2]) || m[4]) ? [n, m[5]] : null; }
-  if (!open) return null; const v = l.match(new RegExp(`^\\s*(${TURN}[^.!?]{1,60}(?:\\.|[!?]+))\\s+(.+)$`)); if (v) return [name(v[1]), v[2]]; m = l.match(/^\s*(?:[-+]\s+)?([^\s.:!?([][^.:!?([]{0,59}(?:\([^)]{1,60}\)\s*)*)\.(?:\s+(.*))?$/); if (!m || !m[2]) return null;
-  const n = m[1].trim(), w = n.replace(/\([^)]*\)/g, '').trim().split(/\s+/); return w.length < 9 && /[a-z]/i.test(n) && /^[A-Z\d]/.test(n) && !/\d (?:ft|lb)$/i.test(n) && !SAYS.test(n) && w.every(x => !/^[a-z]/.test(x) || small.test(x)) ? [n, m[2]] : null;
+  if (m) { const n = name(m[2]); return n && !SAYS.test(n) && (/[.:!?]\s*$/.test(m[2]) || m[4]) ? [n, (m[1] === '***' && m[3] === '**' && /^[^*]*\*(?!\*)/.test(m[5]) ? '*' : '') + m[5]] : null; } // "***Bite.** Melee Weapon Attack:* +4" keeps its slant
+  if (!open) return null; const v = l.match(new RegExp(`^\\s*(${TURN}[^.!?]{1,60}(?:[!?] ?\\([^)]*\\))?(?:\\.|[!?]+))\\s+(.+)$`)); if (v) return [name(v[1]), v[2]]; m = l.match(/^\s*(?:[-+]\s+)?([^\s.:!?([][^.:!?([]{0,59}(?:\([^)]{1,60}\)\s*)*)\.(?:\s+(.*))?$/); if (!m || !m[2] && !m[1].endsWith(')')) return null;
+  const n = m[1].trim(), w = n.replace(/\([^)]*\)/g, '').trim().split(/\s+/); return w.length < 9 && /[a-z]/i.test(n) && /^[A-Z\d]/.test(n) && !/\d (?:ft|lb)$/i.test(n) && !SAYS.test(n) && w.every(x => !/^[a-z]/.test(x) || small.test(x)) ? [n, m[2] || ''] : null;
 }
 // ability scores come as "STR 16 DEX 14", as a table, or with a modifier and save beside each score
 const NAMES = 'str(?:ength)?|dex(?:terity)?|con(?:stitution)?|int(?:elligence)?|wis(?:dom)?|cha(?:risma)?', SCORES = new RegExp(`^(?:${NAMES}|mod(?:ifier)?|save|score|ability|[+-]?\\d+|[|()/,:\\s-])+$`, 'i');
@@ -119,15 +126,20 @@ function starts(l) { // where each monster begins: a name with its type line, or
   return at;
 }
 function one(l, nameless) {
-  const d = start(), left = d.left = [], rest = d.rest = [], width = Math.max(...l.map(x => x.length)); let raw = ''; let i = 0, sec = null, cur = null, was = null, gap = false, deaf = false, deep = 0;
-  if (!nameless) { d.title = name(top(l[i++])); if (/[A-Z]{4}/.test(d.title) && !/[a-z]/.test(d.title)) d.title = d.title.toLowerCase().replace(/[^\s-]+/g, (w, at) => at && small.test(w) ? w : w[0].toUpperCase() + w.slice(1)); }
-  const open = (k, n, t) => { (d[k] ??= []).push(cur = [name(n), plain(t).trim()]); };
+  const d = start(), left = d.left = [], rest = d.rest = [], long = l.map(x => bare(x).length).filter(x => x > 25).sort((a, b) => a - b), width = long[Math.floor(long.length * .85)] || 0; let raw = ''; let i = 0, sec = null, cur = null, was = null, gap = false, deaf = false, deep = 0;
+  if (!nameless) { d.title = name(top(l[i++])); }
+  const calm = n => /[A-Z]{4}/.test(n) && !/[a-z]/.test(n) ? n.toLowerCase().replace(/[^\s-]+/g, (w, at) => at && small.test(w) ? w : w[0].toUpperCase() + w.slice(1)) : n, open = (k, n, t) => { (d[k] ??= []).push(cur = [calm(name(n)), plain(t).trim()]); };
+  if (d.title) d.title = calm(d.title);
   for (; i < l.length; i++) {
-    const full = width < 130 && raw.length + l[i].trim().split(/\s/)[0].length >= width - 3; raw = l[i]; // the line before ran to the edge of its column, so this one carries on from it
+    const full = width < 130 && raw.length + bare(l[i]).split(/\s/)[0].length >= width * .75; raw = bare(l[i]); // the line before ran to about the edge of its column, so this one carries on from it
     const s = plain(l[i]).trimEnd(); if (sec && !/\.\s*$/.test(s) && LISTS.test(name(top(s)))) { sec = 'tr'; cur = was = null; deaf = gap = false; open('tr', top(s), ''); continue; }
     if (!s.trim() || rule(s)) { if (!s.trim()) gap = true; continue; }
     const h = section(s); if (h) { sec = h; deep = heading(s)?.[1].length || 0; cur = was = null; deaf = false; continue; }
     const head = heading(s); if (head && (sec || !(key(s) || typed(s) || scored(top(s))))) { if (sec && head[1].length > Math.max(2, deep)) open(sec, head[2], ''); else { deaf = true; rest.push(bare(head[2])); } gap = false; continue; }
+    const z = sec && bare(s).match(LAST); if (z && (d.cr == null || z[2])) { // the last line of the block. What follows belongs to the page
+      if (z[1]) field(d, 'cr', z[1]); else d.ro = cap(z[2]); const x = bare(next(l, i) || '').match(/^([\d,]+)\s*XP$/i); if (x) field(d, 'xp', x[1]);
+      if (!l.slice(i + 1).some(y => !['tr', null].includes(section(y)))) break; deaf = true; continue;
+    }
     if (deaf) { rest.push(bare(s)); continue; }
     if (!sec) {
       const x = top(s), ty = !d.sz && !d.t && typed(x); if (ty) { d.sz = cap(ty[0]); kind(d, ty[1]); continue; }
@@ -136,9 +148,10 @@ function one(l, nameless) {
         // several on one line, as the app itself shows them
         const more = ['ac', 'hp', 'cr'].includes(k[0]) ? bare(x).split(/\s+(?=(?:hp|hit points|initiative|speed|proficiency bonus)\b)/i) : [bare(x)]; for (const m of more) { const y = key(m); if (y) { field(d, ...y); was = y; } } gap = false; continue;
       }
-      if (was && !e && !gap && !['ac', 'hp', 'cr', 'in', 'pb', 'ig'].includes(was[0])) { // a long line that was broken in two
+      if (was && !e && !gap && (!['ac', 'hp', 'cr', 'in', 'pb', 'ig'].includes(was[0]) || was[0] === 'hp' && /\([^)]*$/.test(was[1]))) { // a long line that was broken in two
         const v = was[1] + ' ' + bare(x); if (was[0] === 'im') delete d.di, delete d.ci; if (['sv', 'ge'].includes(was[0])) d.tr = d.tr.filter(y => !['Saving throws', 'Gear'].includes(y[0])); field(d, was[0], v); was = [was[0], v]; continue;
       }
+      const own = !e && (bare(x).match(/^([A-Z][a-z]+) (\d+ \(\d+d\d+[^)]*\))$/) || x.match(/^\*\*([A-Z][\w ]{1,24})\*\*:?\s+(.+)$/)); if (own) { d.tr.push([own[1], bare(own[2])]); was = null; gap = false; continue; } // "Souls 5 (2d4)"
       if (!e) { left.push(bare(x)); continue; } sec = 'tr'; open(sec, ...e); gap = false; continue;
     }
     const prev = cur?.[1].split('\n').at(-1).trim(), done = !cur || gap || !prev || /[.!?:)”"’*_|]$/.test(prev), e = entry(s, done);
@@ -146,7 +159,8 @@ function one(l, nameless) {
     if (e) open(sec, ...e);
     else if (done && label(s) && !/^\s*(?:[-+*|]\s|\*\*|__)/.test(s)) { if (/^[*_\s]*(?:melee|ranged)\b.*attack|^[*_\s]*\w+ saving throw:/i.test(next(l, i) || '')) open(sec, s, ''); else { deaf = true; rest.push(bare(s)); } }
     else if (!cur) open(sec, sec === 'l' ? 'Legendary action uses' : { tr: 'About', a: 'Actions', b: 'Bonus actions', r: 'Reactions', my: 'Mythic actions', lr: 'Lair actions', re: 'Regional effects', vl: 'Villain actions' }[sec], s.trim());
-    else cur[1] = !cur[1] ? s.trim() : cur[1] + (gap ? '\n\n' : done && !full || /^\s*(?:[-+*|]\s|\d+[.)]\s|\*\*|__)/.test(s) || said(s) ? '\n' : ' ') + s.trim();
+    else if (!gap && /[^*\s]\*$/.test(cur[1]) && /^\*[^*\s]/.test(s)) cur[1] = cur[1].slice(0, -1) + ' ' + s.slice(1); // slanted words that run over two lines
+    else cur[1] = !cur[1] ? s.trim() : cur[1] + (gap ? '\n\n' : done && !full && !(/[:)]\**$/.test(prev) && /^[a-z+]/.test(s)) || /^\s*(?:[-*|]\s|\*\*|__)/.test(s) || done && /^\s*(?:\+|\d+[.)])\s/.test(s) || said(s) && !(full && /^\W*(?:hit|miss)\b/i.test(s)) ? '\n' : ' ') + s.trim();
     gap = false;
   }
   return finish(d);
@@ -217,10 +231,14 @@ function unfold(text) {
 const gone = d => d.notes.filter(n => /^No /.test(n)).length, blocks = d => BLOCKS.reduce((n, [k]) => n + (d[k]?.length || 0), 0);
 const fused = d => BLOCKS.some(([k]) => (d[k] || []).some(([, t]) => /[.!?)] [A-Z][\w'’ ()–-]{1,50}\. (?:Melee|Ranged|[A-Z]\w+ Saving Throw)\b/.test(t)));
 function mend(t) { // what copying out of a PDF does to words and lines
+  t = t.replace(/\\([!+.#*_()[\]~>|-])/g, '$1').replace(/^\s*\|\s*\|\s*\n\|\s*:?-+:?\s*\|\s*\n\|\s*\[\*\*Page \d+\*\*\]\([^)]*\)\s*\|\s*$/gm, ''); // Google Drive's way of writing a PDF as text
   t = t.replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/ﬀ/g, 'ff').replace(/ﬃ/g, 'ffi').replace(/ﬄ/g, 'ffl').replace(/[\u00ad¬]\s*\n\s*|\u00ad/g, '');
   t = t.replace(/([A-Za-z]+)-[ \t]*\n\s*([a-z]+)/g, (m, a, b) => /^(?:non|half|one|two|three|four|five|six|eight|ten|self|well|long|short|high|low|once|semi|multi|ever|ill)$/i.test(a) || /^(?:foot|mile|level|inch|sided|like|headed|and|or)$/.test(b) ? `${a}-${b}` : a + b);
+  t = t.replace(new RegExp(`^([*_\\s]*${SIZE}\\b[^\\n.]{2,60},)[*_]*\\s*\\n\\s*[*_]*(?=(?:typically|usually|any|lawful|neutral|chaotic|unaligned)\\b)`, 'gim'), '$1 '); // a type line too long for its column
+  t = t.replace(/^(\*\*\*[^*\n]*[^*\n.!?:])\*\*\*\s*\n\s*\*\*\*(?=[^*\n]+\*\*)/gm, '$1 '); // and a name
+  t = t.replace(/^([A-Z][^\n.(]{0,50}\((?:Recharges?|Costs|\d+\/)[^)\n]*)\n\s*(?=[^)\n]{1,40}\)\.)/gm, '$1 ');
   const l = t.split('\n'), full = l.filter(x => x.trim()); // a blank line after every line says nothing
-  return full.length > 7 && !l.some((x, i) => x.trim() && l[i + 1]?.trim()) && full.some((x, i) => i && /^\s*[a-z(]/.test(x) && !/[.!?:]\s*$/.test(full[i - 1])) ? full.join('\n') : t;
+  return full.length > 7 && l.filter((x, i) => x.trim() && l[i + 1]?.trim()).length < full.length / 50 && full.some((x, i) => i && /^\s*[a-z(]/.test(x) && !/[.!?:]\s*$/.test(full[i - 1])) ? full.join('\n') : t;
 }
 function beside(l) { // "Name  CR 8 Minion" over "Medium construct, any alignment  485 XP" becomes one thing on each line
   const cell = s => s.replace(/^\s*\|/, '').replace(/\|\s*$/, '').replace(/\*{2,}|<[^>]+>/g, '').replace(/^\s*\|?\s*#+\s*/, '').trim(), bar = s => !s || /^[\s|:_*-]+$/.test(s), out = [...l], used = i => { out[i] = ''; };

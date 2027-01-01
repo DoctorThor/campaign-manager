@@ -388,3 +388,11 @@ test('stat blocks: MCDM pages, with roles, villain actions and mythic actions', 
   const r = d => toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') }); assert.deepEqual([r(m).xp, r(a).xp], [485, 5900]); for (const d of [a, m]) assert.deepEqual(r(read(toText(r(d)))[0]), r(d)); assert.equal(toRule({ id: 'z', tab: 'monsters', ...fromRule('monsters', r(m), () => 'x') }).xp, 485);
   assert.equal(read('Ash Knight\nLevel 3 Elite Brute\nEV 20\nStamina 80\nFree Strike 5\nMight +3 Agility +1 Reason 0 Intuition 0 Presence +1')[0].only, 'steel'); // their own game, not 5e
 });
+test('stat blocks: a book as Google Drive writes it, companions that grow with a level', async () => {
+  const { read } = await import('../js/stat.js'), { DRIVE } = await import('./stat-samples.mjs'), l = read(DRIVE), [w, p] = l, text = Object.fromEntries([...w.tr, ...w.a]);
+  assert.deepEqual(l.map(d => [d.title, d.cr, d.ro, d.xp, d.notes]), [['Cinder Warden', '5', 'Brute', 1750, []], ['Cinder Pup Companion', '0', 'Companion', 0, []]]);
+  assert.deepEqual([w.sz, w.t, w.al, w.sk, w.dr, w.se], ['Large', 'Fiend (Demon, Category 3)', 'Typically Chaotic Evil', 'Athletics +7, Perception +4, Survival +4', 'cold; bludgeoning, piercing, and slashing from mundane attacks', 'darkvision 60 ft., passive Perception 14']);
+  assert.deepEqual(text, { Souls: '2 (1d4)', 'Heat Shimmer': 'Attacks against the warden from farther than 30 feet away have disadvantage.', Brand: '*Melee Weapon Attack:* +7 to hit, reach 5 ft., one target. *Hit:* 13 (2d8 + 4) fire damage. The target is marked until it finishes a rest.', 'Spit Coals (Recharges after a Short Rest)': 'Each creature nearby takes 7 (2d6) fire damage!', 'Utility Spells': 'The warden can cast the following spells (spell save DC 13):\nAt will: *light* (A), *message* (A)' });
+  assert.deepEqual([p.ac, p.an, p.hp, p.sv, p.a.map(x => x[0]), p.tr.length], [14, 'natural armor', 10, { dex: 4 }, ['Signature Attack (Bite)', '1st Level: Flare Up! (2 Ferocity)'], 1]); assert.match(p.tr[0][1], /level 1.*12 plus PB.*five times caregiver’s level.*Dex \+2 plus PB/);
+  const q = read(DRIVE.replace(/\*+/g, '').replace(/\n\n/g, '\n')); assert.deepEqual(q.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), l.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), 'the same without the stars');
+});
