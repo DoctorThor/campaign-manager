@@ -406,3 +406,33 @@ test('stat blocks: a book as Google Drive writes it, companions that grow with a
   const q = read(DRIVE.replace(/\*+/g, '').replace(/\n\n/g, '\n')); assert.deepEqual(q.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), l.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), 'the same without the stars');
   const [c] = read('Cinder Pup Companion\n\nCompanion\n\nSmall Beast, Unaligned\n\nArmor Class 12\nHit Points 9\nSpeed 30 ft.\nSTR 9 DEX 15 CON 13 INT 4 WIS 12 CHA 11\nACTIONS\n***Howl.*** The pup calls and 1d4 **cinder**\n**pups** appear, each of which gains:\n• A bark.\n• A bite.'); assert.deepEqual([c.title, c.ro, c.xp, c.a], ['Cinder Pup Companion', 'Companion', 0, [['Howl', 'The pup calls and 1d4 **cinder pups** appear, each of which gains:\n• A bark.\n• A bite.']]]);
 });
+
+test('minions: what fells them, attacks together, turns', async () => {
+  const F = await import('../js/foes.js');
+  assert.deepEqual([F.roleOf('Minion Brute'), F.roleOf('solo'), F.roleOf(''), F.roleOf('Boss')], ['Minion', 'Solo', '', '']);
+  assert.ok(F.isMinion({ tr: [['Minion', 'Falls fast.']] }) && !F.isMinion({ ro: 'Brute', tr: [['Minion Lord', '']] }) && !F.isMinion(null));
+  assert.deepEqual([F.falls(6, 0, false), F.falls(6, 5, true), F.falls(6, 6, true)], [true, false, true]);
+  assert.deepEqual([F.more(13, 6), F.more(8, 6), F.more(13, 5), F.more(6, 6), F.more(0, 6)], [3, 2, 3, 1, 0]);
+  const m = (n, d) => ({ a: [[n, d], ['Nap', 'It sleeps.']] }), one = (d, k) => F.together(m('Jab (Group Attack)', d), k)[0];
+  assert.deepEqual(one('*Melee Weapon Attack:* +3 to hit, reach 5 ft., one target. *Hit:* 1 piercing damage.', 4), { n: 'Jab', bonus: 7, dmg: '4 piercing damage', rest: '' });
+  assert.equal(one('−1 to hit. Hit: 1 piercing damage.', 1).bonus, 0);
+  assert.equal(one('+5 to hit. Hit: 2 slashing damage plus 2 acid, cold, or fire damage (its choice), and it slows. The DC equals 10 plus the number of imps who joined the attack. Another takes 2 fire damage.', 3).dmg, '6 slashing damage plus 6 acid, cold, or fire damage (its choice)');
+  assert.equal(one('+5 to hit. Hit: 4 fire damage, and it slows. The DC equals 10 plus the number of imps who joined the attack. Another takes 2 fire damage.', 3).rest, 'It slows. The DC equals 13. Another takes 2 fire damage.');
+  assert.equal(one('+5 to hit. Hit: 4 fire damage, or 5 fire damage if the target is prone.', 2).dmg, '8 fire damage, or 10 fire damage if the target is prone');
+  assert.deepEqual(F.together(m('Jab', '+3 to hit. Hit: 1 piercing damage.'), 2), []);
+  const c = (id, k, init) => ({ id, k, init }); assert.deepEqual(F.turns([c(1, 'x', 9), c(2, 'x', 9), c(3, '', 9), c(4, '', 9), c(5, 'x', 4)], x => x.k).map(t => t.l.map(x => x.id)), [[1, 2], [3], [4], [5]]);
+});
+
+test('balance by roles and CR', async () => {
+  const { balance, HARD } = await import('../js/foes.js'), f = (n, role, cr, k = 1) => Array.from({ length: k }, () => ({ n, role, cr })), four = [5, 5, 5, 5], on = (l, lv = four, k) => { const b = balance(l.flat(), lv, k); return { ...b, word: HARD[b.hard], no: b.tips.filter(t => t.ok === false).map(t => t.t).join(' ') }; };
+  let b = on([f('Chief', 'Leader', 5), f('Grunt', 'Minion', .5, 10), f('Wall', 'Soldier', 2, 2)]); assert.deepEqual([b.cr, b.budget, b.cap, b.word, b.points, b.no], [10, [4, 6, 10], 8, 'Hard', 4, '']); assert.deepEqual(b.mix, [['Leader', 1], ['Soldier', 2], ['Minion', 10]]);
+  assert.deepEqual([3.9, 4, 6, 8.5, 10.1].map(cr => on([f('A', 'Brute', cr)]).word), ['Trivial', 'Easy', 'Standard', 'Hard', 'Extreme']);
+  assert.match(on([f('A', 'Soldier', 1, 4)]).no, /Every foe is a soldier/); assert.match(on([f('A', 'Artillery', 1, 2), f('B', 'Skirmisher', 1)]).no, /stand behind/);
+  assert.match(on([f('A', 'Controller', 1, 3), f('B', 'Brute', 1)]).no, /3 controllers/); assert.match(on([f('A', 'Leader', 3), f('C', 'Support', 1), f('B', 'Brute', 1)]).no, /1 leader and 1 support creature/);
+  assert.match(on([f('A', 'Brute', 9), f('B', 'Soldier', 1)]).no, /A is above CR 8/); assert.match(on([f('A', 'Brute', .5, 13)]).no, /13 creatures/);
+  assert.match(on([f('A', 'Brute', 2), f('B', 'Minion', 1, 4)]).no, /too few/); assert.match(on([f('A', 'Brute', 2), f('B', 'Minion', 4, 21)]).no, /more than five for each/); assert.ok(on([f('A', 'Brute', 2), f('B', 'Minion', 1, 5)]).tips.some(t => t.ok === null && /within 2 CR/.test(t.t)));
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 8, 9].map(cr => on([f('S', 'Solo', cr)]).word), ['Trivial', 'Easy', 'Easy', 'Standard', 'Standard', 'Hard', 'Hard', 'Extreme']); assert.equal(on([f('S', 'Solo', 2)], [1, 1, 1, 1]).no, '', 'a low solo may face a lower party');
+  assert.equal(on([f('S', 'Solo', 2)], [5, 5, 5, 5, 5, 5]).word, 'Trivial'); assert.match(on([f('S', 'Solo', 6), f('B', 'Brute', 1)]).no, /by itself/);
+  b = on([f('Dog', 'Companion', 0), f('B', 'Brute', 2), f('C', 'Soldier', 2)]); assert.deepEqual([b.size, b.level, b.side], [5, 4, 1]); assert.equal(on([f('Dog', 'Companion', 0), f('B', 'Brute', 2)], four, 1).size, 4, 'a beastheart and their companion are one');
+  b = on([f('Wolf', '', .25, 3)]); assert.deepEqual([b.plain, b.no], [3, '']); assert.equal(on([f('A', 'Brute', 1)], []).hard, undefined); assert.equal(on([]).hard, undefined);
+});
