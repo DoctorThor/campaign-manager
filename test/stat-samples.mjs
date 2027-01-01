@@ -131,3 +131,47 @@ oriented_actions:
 monster: Ogre
 \`\`\`
 `;
+// MCDM's 5e layout: rating and role beside the name, XP beside the type, villain actions, lists of spells
+export const LEAD = `Ash Regent
+CR 10 Leader
+Medium Humanoid (Human), Chaotic Evil
+5,900 XP
+Armor Class 17 (breastplate)
+Hit Points 150 (20d8 + 60)
+Speed 30 ft.
+STR DEX CON INT WIS CHA
+12 (+1) 14 (+2) 16 (+3) 13 (+1) 12 (+1) 20 (+5)
+Saving Throws Con +7, Cha +9
+Senses passive Perception 11
+Languages Common
+Proficiency Bonus +4
+Cinder Cloak. Creatures that touch the regent take 5 (1d10) fire damage.
+Actions
+Multiattack. The regent makes two Ember Lash attacks.
+Ember Lash. Melee or Ranged Weapon Attack: +9 to hit, reach 10 ft.,
+one target. Hit: 16 (2d10 + 5) fire damage.
+Bonus Actions
+Fan the Flames (Recharge 5–6). An ally within 60 feet moves.
+Pact Magic
+At will: detect magic, light
+3/rest: fireball, fly
+Mythic Actions
+If the regent's mythic trait is active, they can use the options below.
+Blaze. The regent moves.
+Villain Actions
+The regent has three villain actions. They can take each action once.
+Action 1: Kneel! Each enemy within 60 feet must make a saving throw.
+Action 2: Rain of Ash. Ash falls.
+Action 3: Burn It All. The regent explodes.`;
+export const MINION = `Ash Duplicate CR 8 Minion
+Medium Construct, Any Alignment 485 XP
+Armor Class 15
+Hit Points 15
+Speed 30 ft.
+STR 16 (+3) DEX 14 (+2) CON 14 (+2) INT 6 (-2) WIS 10 (+0) CHA 10 (+0)
+Senses passive Perception 10
+Languages Common
+Proficiency Bonus +3
+Minion. If the duplicate takes damage from an attack, they die.
+Actions
+Lash (Group Attack). Melee Weapon Attack: +6 to hit, reach 5 ft., one target. Hit: 4 fire damage.`;
