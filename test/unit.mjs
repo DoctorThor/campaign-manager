@@ -3,6 +3,7 @@ import { merge } from '../js/merge.js'; import { render, links, inline, plain, s
 import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { tree } from '../js/tree.js'; import { settle, within } from '../js/web.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 import { steps, question, linked, textOf } from '../js/ask.js';
+import * as Up from '../js/rollup.js';
 import { TYPES } from '../js/rules.js';
 import * as Tab from '../js/tables.js';
 test('merge keeps edits to different fields and items', () => {
@@ -405,4 +406,18 @@ test('stat blocks: a book as Google Drive writes it, companions that grow with a
   assert.deepEqual([p.ac, p.an, p.hp, p.sv, p.a.map(x => x[0]), p.tr.length], [14, 'natural armor', 10, { dex: 4 }, ['Signature Attack (Bite)', '1st Level: Flare Up! (2 Ferocity)'], 1]); assert.match(p.tr[0][1], /level 1.*12 plus PB.*five times caregiver’s level.*Dex \+2 plus PB/);
   const q = read(DRIVE.replace(/\*+/g, '').replace(/\n\n/g, '\n')); assert.deepEqual(q.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), l.map(d => [d.title, d.cr, d.hp, d.tr.length, d.a.map(x => x[0])]), 'the same without the stars');
   const [c] = read('Cinder Pup Companion\n\nCompanion\n\nSmall Beast, Unaligned\n\nArmor Class 12\nHit Points 9\nSpeed 30 ft.\nSTR 9 DEX 15 CON 13 INT 4 WIS 12 CHA 11\nACTIONS\n***Howl.*** The pup calls and 1d4 **cinder**\n**pups** appear, each of which gains:\n• A bark.\n• A bite.'); assert.deepEqual([c.title, c.ro, c.xp, c.a], ['Cinder Pup Companion', 'Companion', 0, [['Howl', 'The pup calls and 1d4 **cinder pups** appear, each of which gains:\n• A bark.\n• A bite.']]]);
+});
+test('rolled details: every culture fills in every kind of page, and facts fit each other', () => {
+  assert.equal(new Set(Up.CULTURES.map(c => c.n)).size, Up.CULTURES.length); assert.ok(Up.CULTURES.filter(c => c.real).length >= 15 && Up.CULTURES.filter(c => !c.real).length >= 8);
+  const climates = new Set(CLIMATES.map(c => c.n)), set = (type, c, o = {}) => { const r = { type, c, g: 1, folk: '', v: {}, year: 1492, pool: () => [], ...o }; for (const k of Up.facts(type)) r.v[k] = Up.roll(r, k); r.name = Up.roll(r, ''); return r; };
+  for (const c of Up.CULTURES) for (const type of Object.keys(TYPES).filter(t => t !== 'note')) for (let i = 0; i < 6; i++) {
+    const r = set(type, c); for (const [k, v] of [...Object.entries(r.v), ['name', r.name]]) assert.ok(typeof v === 'string' && v.trim() && !/undefined|NaN|[{}|>=@/\[\]]/.test(k === 'CR' ? v.replace('/', '') : v), `${c.n} ${type} ${k}: ${v}`);
+    for (const k of Up.facts(type)) assert.ok(TYPES[type][1].includes(k), `${type} has no fact ${k}`);
+    if (type === 'place') { assert.ok(climates.has(r.v.Climate), r.v.Climate); const g = c.gov.find(x => x.startsWith(r.v.Government + '>')); if (g) assert.ok(g.split('>')[1].split('/').some(t => r.v.Ruler.toLowerCase().includes(t.toLowerCase())), `${r.v.Government}: ${r.v.Ruler}`); }
+    if (type === 'creature') assert.ok(+r.v.HP > 0 && +r.v.AC > 9);
+  }
+  const jp = Up.culture('Japanese'), de = Up.culture('German'); assert.ok(jp.s.includes(Up.person(jp).split(' ')[0]), 'the family name comes first'); assert.ok(de.f.includes(set('npc', de).name.split(' ')[0]));
+  assert.equal(set('npc', jp, { folk: 'elf' }).v.Ancestry, 'Elf'); assert.match(set('npc', jp, { folk: 'elf' }).v.Languages, /Japanese, Elvish/); assert.match(Up.roll({ type: 'place', c: de, g: null, folk: 'dwarf', v: { Kind: 'Village' }, pool: () => [], year: null }, 'Peoples'), /dwarves/i);
+  for (let i = 0; i < 20; i++) { const r = { type: 'npc', c: Up.culture('Polish'), g: null, folk: '', v: {}, pool: k => k === 'Home' ? Array(99).fill('Saltmere') : [], year: null }; assert.ok(!Up.roll(r, 'Role').includes('/')); assert.equal(Up.text(Up.roll({ ...r, pool: () => Array(1e6).fill('Saltmere') }, 'Home')), 'Saltmere'); }
+  assert.equal(Up.roll({ type: 'event', c: de, v: {}, pool: () => [], year: null }, 'Year'), '', 'no year without a calendar'); assert.equal(Up.can('note', ''), false);
 });
