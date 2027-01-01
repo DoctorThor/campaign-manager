@@ -40,6 +40,7 @@ jobs:
           profile: pixel_7
           ram-size: 4096M
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 8.8.8.8 # some machines send api.github.com to a proxy of their own at 127.0.0.2, which in the emulator is the phone itself
           script: mkdir -p shots && node test/android.mjs
       - uses: actions/upload-artifact@v4
         if: always()
