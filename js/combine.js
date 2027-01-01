@@ -6,14 +6,14 @@ import { tree, joinTrees } from './tree.js';
 
 const low = s => String(s ?? '').normalize('NFC').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase(), bare = s => low(s).replace(/^the /, '');
 const nameOf = d => (d.title || d.name || '').trim(), names = d => (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), empty = v => v == null || v === '' || (Array.isArray(v) && !v.length);
-const JOIN = ['entry', 'pc', 'map', 'image'], NAMED = ['entry', 'pc', 'map', 'image', 'enc'], WEATHER = /^\s*climate\s*$/i;
+const JOIN = ['entry', 'pc', 'map', 'image', 'table'], NAMED = ['entry', 'pc', 'map', 'image', 'enc', 'table'], WEATHER = /^\s*climate\s*$/i;
 const inside = (docs, camp) => docs.filter(d => d.camp === camp && !d.deleted);
 
 // What the two hold twice: [{ a, b, sure }], where a stays and b joins it. Only sure ones are chosen to begin with
 export function plan(docs, from, into) {
   const A = inside(docs, into), B = inside(docs, from), used = new Set(), pairs = [], left = new Set(B.filter(d => JOIN.includes(d.kind)));
   const pass = (sure, test) => { for (const b of [...left]) { const a = A.find(x => !used.has(x.id) && x.kind === b.kind && test(x, b)); if (a) { used.add(a.id); left.delete(b); pairs.push({ a, b, sure }); } } };
-  const picture = (a, b) => ['map', 'image'].includes(a.kind) ? !!a.img?.blob && a.img.blob === b.img?.blob : true, sameKind = (a, b) => a.kind !== 'entry' || a.type === b.type, called = (a, b) => !!nameOf(a) && low(nameOf(a)) === low(nameOf(b));
+  const picture = (a, b) => a.kind === 'table' ? (a.rows || '').trim() === (b.rows || '').trim() && (a.dice || '') === (b.dice || '') : ['map', 'image'].includes(a.kind) ? !!a.img?.blob && a.img.blob === b.img?.blob : true, sameKind = (a, b) => a.kind !== 'entry' || a.type === b.type, called = (a, b) => !!nameOf(a) && low(nameOf(a)) === low(nameOf(b));
   pass(true, (a, b) => called(a, b) && sameKind(a, b) && picture(a, b));
   pass(true, (a, b) => ['map', 'image'].includes(a.kind) && picture(a, b));
   pass(true, (a, b) => a.kind === 'entry' && sameKind(a, b) && !!nameOf(a) && !!nameOf(b) && (bare(nameOf(a)) === bare(nameOf(b)) || names(a).some(n => low(n) === low(nameOf(b))) || names(b).some(n => low(n) === low(nameOf(a)))));
@@ -43,6 +43,7 @@ function text(a, b, extra, title, hide) {
 // b joins a. `both` puts both texts on the page; otherwise only a's is kept
 function join(a, b, { title, both, ids, uid }) {
   const hide = (!a.gm && !!b.gm) || (isShared(a) && !isShared(b)), o = { ...a }, made = [];
+  if (a.kind === 'table') return [o, made]; // only tables that are the same are joined
   if (a.kind === 'map' || a.kind === 'image') {
     if (a.kind === 'map') { const at = new Set((a.pins || []).map(p => p.to).filter(Boolean)); o.pins = [...(a.pins || []), ...(b.pins || []).filter(p => !p.to || !at.has(ids.get(p.to) || p.to))]; if (!a.scale && b.scale) o.scale = b.scale; }
     else { o.on = [...new Map([...(a.on || []), ...(b.on || [])].map(p => [ids.get(p.id) || p.id, { ...p, id: ids.get(p.id) || p.id }])).values()]; if (b.linked) o.linked = true; if (both) o.body = text(a.body, b.body, [], title, hide); }
@@ -66,10 +67,11 @@ export function combine(docs, from, into, { on, both = true, uid, now = Date.now
   const pairs = plan(docs, from, into).pairs.filter(p => on.has(p.b.id)), ids = new Map(pairs.map(p => [p.b.id, p.a.id])), to = { page: new Map(), card: new Map() };
   for (const { a, b } of pairs) if (nameOf(b).includes(',') && low(nameOf(a)) !== low(nameOf(b))) to.page.set(low(nameOf(b)), nameOf(a)); // other names are kept in a list with commas, so this one cannot be one of them
   // A name used twice would leave links guessing, so what comes in gets a number
-  const taken = k => new Set([...A, ...B].filter(d => (d.kind === 'enc') === (k === 'enc')).map(d => low(nameOf(d)))), busy = { enc: taken('enc'), page: taken('page') }, fresh = new Map();
+  const taken = k => new Set([...A, ...B].filter(d => (['enc', 'table'].includes(d.kind) ? d.kind : 'page') === k).map(d => low(nameOf(d)))), busy = { enc: taken('enc'), table: taken('table'), page: taken('page') }, fresh = new Map();
   for (const b of B) if (NAMED.includes(b.kind) && !ids.has(b.id) && nameOf(b) && A.some(a => a.kind === b.kind && low(nameOf(a)) === low(nameOf(b)))) {
-    const l = b.kind === 'enc' ? busy.enc : busy.page; let i = 2; while (l.has(low(`${nameOf(b)} ${i}`))) i++; const n = `${nameOf(b)} ${i}`; l.add(low(n)); fresh.set(b.id, n);
-    const m = b.kind === 'enc' ? to.card : to.page; if (!/[[\]|]/.test(n)) for (const x of b.kind === 'enc' && !busy.page.has(low(nameOf(b))) ? [to.card, to.page] : [m]) if (!x.has(low(nameOf(b)))) x.set(low(nameOf(b)), n); // a plain link opens a fight when no page has its name
+    const own = ['enc', 'table'].includes(b.kind), l = own ? busy[b.kind] : busy.page; let i = 2; while (l.has(low(`${nameOf(b)} ${i}`))) i++; const n = `${nameOf(b)} ${i}`; l.add(low(n)); fresh.set(b.id, n);
+    if (b.kind === 'table' && busy.enc.has(low(nameOf(b)))) continue; // the fight of that name is what its cards and links open
+    const m = own ? to.card : to.page; if (!/[[\]|]/.test(n)) for (const x of own && !busy.page.has(low(nameOf(b))) ? [to.card, to.page] : [m]) if (!x.has(low(nameOf(b)))) x.set(low(nameOf(b)), n); // a plain link opens a fight or a table when no page has its name
   }
   const shelves = joinTrees(camp.folders, old.folders); for (const [x, y] of shelves.ids) ids.set(x, y); // pages follow their folder
   const text = d => to.page.size + to.card.size ? { ...d, ...relink(Object.fromEntries(Object.entries(d).filter(([k]) => !['id', 'camp', 'kind', 'title', 'name', 'alias', 'img', 'audio', 'parts'].includes(k))), to) } : d;

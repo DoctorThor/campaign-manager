@@ -27,8 +27,9 @@ import { LOOKS, lookOf } from './looks.js';
 import { plan as twice } from './combine.js';
 import { ONE, SIZES, SCHOOLS, CASTERS, RARITIES, BLOCKS, toRule, average } from './brew.js';
 import { EXAMPLE } from './stat.js';
+import * as Tab from './tables.js';
 
-export const st = { folds: new Set(), peek: new Set(), camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', iq: '', here: new Set(), usage: null, install: null, rolls: [], adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
+export const st = { folds: new Set(), peek: new Set(), camp: null, playerView: false, filter: '', type: '', edit: null, local: {}, rules: { tab: 'monsters', q: '', f: '' }, open: {}, tq: '', iq: '', here: new Set(), usage: null, install: null, rolls: [], drawn: {}, adv: 0, ddb: { busy: false, at: 0, bad: {}, mates: [] }, tab: 'actions' };
 export const live = kind => S.list(kind, st.camp);
 export const titleOf = d => d?.title || d?.name || 'Untitled';
 const byTitle = (a, b) => titleOf(a).localeCompare(titleOf(b));
@@ -48,34 +49,36 @@ export function find(title) {
 }
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 export const fights = t => live('enc').filter(e => same(titleOf(e), t)).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id)); // the oldest first, so a second one with the same name takes nothing over
-export const freeName = (t, id) => { const base = t.trim(), used = n => fights(n).some(e => e.id !== id); let n = base; for (let i = 2; used(n); i++) n = `${base} ${i}`; return n; };
-const link = (t, a) => { const d = find(t) || (!st.playerView && fights(t)[0]); return d && !(st.playerView && d.gm) ? `<a class="wl" href="#d-${d.id}">${esc(a || t)}</a>` : st.playerView ? esc(a || t) : `<button class="wl new" data-act="createLinked" data-x="${esc(t)}" title="Not written yet. Create it">${esc(a || t)}</button>`; };
+export const tables = t => live('table').filter(e => same(titleOf(e), t)).sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
+export const tableIn = (t, renamed) => (renamed && find(t) ? null : tables(t)[0]); // inside a table a name means the table first, unless other words are shown for it
+export const freeName = (t, id, of = fights) => { const base = t.trim(), used = n => of(n).some(e => e.id !== id); let n = base; for (let i = 2; used(n); i++) n = `${base} ${i}`; return n; };
+const link = (t, a) => { const d = find(t) || (!st.playerView && (fights(t)[0] || tables(t)[0])); return d && !(st.playerView && d.gm) ? `<a class="wl" href="#d-${d.id}">${esc(a || t)}</a>` : st.playerView ? esc(a || t) : `<button class="wl new" data-act="createLinked" data-x="${esc(t)}" title="Not written yet. Create it">${esc(a || t)}</button>`; };
 // ---- cards: ![[name]] alone on a line shows a fight, or something from the rules, right there. After a bar comes its kind, if a name has two
-const KINDS = { fight: 'fight', monster: 'monsters', spell: 'spells', 'magic item': 'items', condition: 'conditions' };
+const KINDS = { fight: 'fight', table: 'table', monster: 'monsters', spell: 'spells', 'magic item': 'items', condition: 'conditions' };
 export const KIND = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [v, k]));
-export function cardOf(t, kind) { // { tab, r }, where tab is fight, page or a part of the rules
-  const only = KINDS[kind?.trim().toLowerCase()], ok = k => !only || only === k; if (ok('fight')) { const e = fights(t)[0]; if (e) return { tab: 'fight', r: e }; }
+export function cardOf(t, kind) { // { tab, r }, where tab is fight, table, page or a part of the rules
+  const only = KINDS[kind?.trim().toLowerCase()], ok = k => !only || only === k; if (ok('fight')) { const e = fights(t)[0]; if (e) return { tab: 'fight', r: e }; } if (ok('table')) { const e = tables(t)[0]; if (e) return { tab: 'table', r: e }; }
   const l = Object.keys(R).filter(ok).flatMap(tab => R[tab].filter(x => same(x.n, t)).map(r => ({ tab, r }))), own = l.find(x => x.r.hb); if (own) return own;
   const p = !only && live('entry').find(d => d.type === 'creature' && same(titleOf(d), t)); return p && (!l.length || p.fields?.AC || p.fields?.HP) ? { tab: 'page', r: p } : l[0] || null;
 }
 let deep = 0; const drawn = new Set(); export const fresh = () => drawn.clear(); // a fight is drawn once on a screen, and a card inside a card is only a link
 function embed(t, kind) {
-  if (st.playerView) return ''; const c = cardOf(t, kind); if (!c) return find(t) ? null : `<p class="card none">Nothing is called “${esc(t)}”. A card needs the name of a fight, monster, spell, magic item or condition.</p>`;
-  const { tab, r } = c, open = tab === 'fight' || tab === 'page' ? `<a class="wl" href="#d-${r.id}">${esc(titleOf(r))}</a>` : `<button class="lk" data-act="rule" data-x="${tab} ${esc(r.i)}">${esc(r.n)}</button>`;
-  if (deep || (tab === 'fight' && drawn.has(r.id))) return `<p>${open}</p>`;
+  if (st.playerView) return ''; const c = cardOf(t, kind); if (!c) return find(t) ? null : `<p class="card none">Nothing is called “${esc(t)}”. A card needs the name of a fight, table, monster, spell, magic item or condition.</p>`;
+  const { tab, r } = c, mine = ['fight', 'table'].includes(tab), open = mine || tab === 'page' ? `<a class="wl" href="#d-${r.id}">${esc(titleOf(r))}</a>` : `<button class="lk" data-act="rule" data-x="${tab} ${esc(r.i)}">${esc(r.n)}</button>`;
+  if (deep || (mine && drawn.has(r.id))) return `<p>${open}</p>`;
   deep++; try {
-    if (tab === 'fight') { drawn.add(r.id); return fightCard(r); }
+    if (mine) { drawn.add(r.id); return tab === 'fight' ? fightCard(r) : tableCard(r); }
     const f = r.fields || {}, sum = tab === 'page' ? ['AC', 'HP', 'CR'].filter(k => f[k]).map(k => `${k} ${f[k]}`).join(', ') : tab === 'monsters' ? `AC ${r.ac}, HP ${r.hp}, CR ${crText(r.cr)}` : tab === 'spells' ? (r.lv ? `Level ${r.lv} spell` : 'Cantrip') : tab === 'items' ? r.r || 'Magic item' : 'Condition';
     return `<details class="card" open><summary><b>${esc(tab === 'page' ? titleOf(r) : r.n)}</b> <small>${esc(sum)}</small></summary>${tab === 'page' ? `${md(r.body)}<p>${open}</p>` : rule(tab, r)}</details>`;
   } finally { deep--; }
 }
 export function cardRows(q) { // what the card menu offers
   const k = q.trim().toLowerCase(), hit = s => s.toLowerCase().includes(k), rank = s => s.toLowerCase().startsWith(k) ? 0 : 1, row = (x, n, t) => `<li><button data-act="cardPut" data-x="${esc(x)}"><b>${esc(n)}</b><small>${esc(t)}</small></button></li>`;
-  const f = live('enc').filter(e => hit(titleOf(e))).sort((a, b) => b.updated - a.updated).slice(0, 12).map(e => row('fight ' + e.id, titleOf(e), `Fight, ${foes(e) || 'no foes yet'}`)), p = k ? live('entry').filter(d => d.type === 'creature' && hit(titleOf(d))).slice(0, 6).map(d => row('page ' + d.id, titleOf(d), 'Creature page')) : [];
+  const f = live('enc').filter(e => hit(titleOf(e))).sort((a, b) => b.updated - a.updated).slice(0, 12).map(e => row('fight ' + e.id, titleOf(e), `Fight, ${foes(e) || 'no foes yet'}`)), t = live('table').filter(e => hit(titleOf(e))).sort(byTitle).slice(0, 12).map(e => row('table ' + e.id, titleOf(e), 'Random table')), p = k ? live('entry').filter(d => d.type === 'creature' && hit(titleOf(d))).slice(0, 6).map(d => row('page ' + d.id, titleOf(d), 'Creature page')) : [];
   const l = k.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => hit(x.n)).sort((a, b) => rank(a.n) - rank(b.n) || a.n.localeCompare(b.n)).slice(0, 8).map(x => row(`${t} ${x.i}`, x.n, ONE[t][0].toUpperCase() + ONE[t].slice(1)))) : [];
-  return `<li><button data-act="cardNew" data-x="${esc(q.trim())}"><b>New fight${k ? ` “${esc(q.trim())}”` : ''}</b><small>With your party in it</small></button></li>` + [...f, ...p, ...l].join('') + (k ? '' : '<li class="mut">Type a name to find monsters, spells, magic items and conditions.</li>');
+  return `<li><button data-act="cardNew" data-x="${esc(q.trim())}"><b>New fight${k ? ` “${esc(q.trim())}”` : ''}</b><small>With your party in it</small></button></li>` + [...f, ...t, ...p, ...l].join('') + (k ? '' : '<li class="mut">Type a name to find monsters, spells, magic items and conditions.</li>');
 }
-export const cardNames = () => [...new Set([...live('enc').map(titleOf), ...Object.values(R).flat().map(x => x.n)])];
+export const cardNames = () => [...new Set([...live('enc').map(titleOf), ...live('table').map(titleOf), ...Object.values(R).flat().map(x => x.n)])];
 export const md = s => render(s, { link, embed, player: st.playerView });
 // The formatting guide. Each example is drawn by the same code as a page, so the guide cannot promise something a page does not do
 const GUIDE = [
@@ -90,12 +93,13 @@ const GUIDE = [
   ['Box', '> [!hint] Behind the bar\n> A loose board hides a key.', 'The word after the exclamation mark sets the color: <code>note</code>, <code>hint</code>, <code>warning</code>, <code>danger</code>, or <code>infobox</code> for quick facts. <code>read</code> is for reading aloud. The text after it is the title. A minus sign after the bracket, as in <code>[!hint]-</code>, starts the box folded.'],
   ['Item or spell card', '> [!item-rare] Gull feather\n> *Wondrous item, rare*\n>\n> You can fall 100 feet unharmed.', 'The rarity after <code>item-</code> sets the color. For a spell, write <code>spell</code>.'],
   ['Fight or stat block', '![[Owlbear]]', 'On a line of its own, this shows the whole card where you write it: a fight you can run, or a monster, spell, magic item or condition. Only you see these. The <b>Fight or stat block</b> button writes it for you.'],
+  ['Random table', '![[Rumors]]', 'On a line of its own, the name of one of your tables puts it there with a button to roll on it. The <b>Random table</b> button writes it for you, or rolls and types the result. Only you see tables.'],
   ['Table', '| d4 | Rumour |\n|---|---|\n| 1 | A ship sank |\n| 2 | The mayor lies |', 'The line of dashes under the first row is needed.'],
   ['Dividing line', 'Before\n\n---\n\nAfter'],
   ['Web link', '[Rules](https://www.dndbeyond.com)'],
   ['Exactly as typed', '`one *phrase*`\n\n```\nseveral\n   lines\n```'],
 ];
-export const guide = () => `<p>Type what is on the left to get what is on the right. An empty line starts a new paragraph.</p><dl class="fg">${GUIDE.map(([t, x, n]) => `<div><dt>${t}</dt><dd><pre>${esc(x)}</pre><div class="md">${render(x, { link: (p, a) => `<span class="wl">${esc(a || p)}</span>`, embed: n => `<p class="card"><b>${esc(n)}</b> <small>AC, hit points, actions…</small></p>` })}</div>${n ? `<p class="mut">${n}</p>` : ''}</dd></div>`).join('')}</dl><p class="mut">This works in pages, session notes, character features and notes, and homebrew descriptions. The boxes at the top of a page, such as Kind or Ruler, take links, dice, bold and italic. To hide a whole page, press Hide from players while editing it.</p>`;
+export const guide = () => `<p>Type what is on the left to get what is on the right. An empty line starts a new paragraph.</p><dl class="fg">${GUIDE.map(([t, x, n]) => `<div><dt>${t}</dt><dd><pre>${esc(x)}</pre><div class="md">${render(x, { link: (p, a) => `<span class="wl">${esc(a || p)}</span>`, embed: n => `<p class="card"><b>${esc(n)}</b> <small>${n === 'Rumors' ? 'Roll, and every result' : 'AC, hit points, actions…'}</small></p>` })}</div>${n ? `<p class="mut">${n}</p>` : ''}</dd></div>`).join('')}</dl><p class="mut">This works in pages, session notes, character features and notes, and homebrew descriptions. The boxes at the top of a page, such as Kind or Ruler, take links, dice, bold and italic. To hide a whole page, press Hide from players while editing it.</p>`;
 export const il = s => inline(s, { link });
 // Names said in a session link to their pages. Worked out from the pages there are now, so nothing in the transcript itself changes.
 export function names() {
@@ -190,7 +194,7 @@ function calRoom(room) { // today in the world, and what is next
 const pct = x => Math.max(0, Math.min(100, 100 * (x.hp || 0) / (x.max || 1)));
 
 // ---- world
-const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['images', 'Images'], ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
+const views = cur => `<div class="tabs">${[['world', 'Pages'], ['graph', 'Links'], ['timeline', 'Timeline'], ['images', 'Images'], ...(st.playerView ? [] : [['tables', 'Tables']]), ['players', 'Player website']].map(([k, t]) => `<a href="#${k}" class="${cur === k ? 'on' : ''}">${t}</a>`).join('')}</div>`;
 // Folders are the GM's own way of sorting, so player view and the players' website know nothing of them
 let treeOf = null, treeFrom = null; export function folders() { const l = S.docs.get(st.camp)?.folders; if (!treeOf || l !== treeFrom) { treeFrom = l; treeOf = tree(l); } return treeOf; }
 export const pathText = id => folders().path(id).map(f => f.n).join(' / ');
@@ -248,7 +252,7 @@ export function image(m) {
     ${conflicts(m)}${pic}<div class="md">${md(m.body)}</div>${on.length ? `<section class="back"><h2>Shown on</h2><ul>${on.map(d => `<li><a href="#d-${d.id}">${esc(titleOf(d))}</a></li>`).join('')}</ul></section>` : ''}</article>`;
 }
 const pageImages = d => { const l = visible(live('image')).filter(m => (m.on || []).some(p => p.id === d.id)).sort(byTitle); return l.length ? `<section class="back pics"><h2>Images</h2><div class="mgrid">${l.map(m => card(m)).join('')}</div></section>` : ''; };
-const tools = (cls = '') => `<div class="mdt${cls}">${desk ? `<button data-act="talk" class="${talk.on ? 'on' : ''}" title="Voice typing (Ctrl Shift D)">${icon('sessions')}Speak</button>` : ''}${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('boxMenu', 'Box')}${btn('cardMenu', 'Fight or stat block')}${btn('fmtHelp', 'Formatting guide')}</div>`;
+const tools = (cls = '') => `<div class="mdt${cls}">${desk ? `<button data-act="talk" class="${talk.on ? 'on' : ''}" title="Voice typing (Ctrl Shift D)">${icon('sessions')}Speak</button>` : ''}${[['bold', '<b>B</b>', 'Bold'], ['italic', '<i>I</i>', 'Italic'], ['head', 'H', 'Heading'], ['list', '•', 'List'], ['task', '☑', 'Checklist'], ['link', '[[ ]]', 'Link to a page'], ['secret', 'GM only', 'Secret block']].map(([k, t, a]) => `<button data-act="fmt" data-x="${k}" title="${a}" aria-label="${a}">${t}</button>`).join('')}${btn('boxMenu', 'Box')}${btn('cardMenu', 'Fight or stat block')}${btn('tabMenu', 'Random table')}${btn('fmtHelp', 'Formatting guide')}</div>`;
 export const boxMenu = () => `<p>Choose one and fill it in. Lines you had selected go inside.</p><div class="types">${[['infobox', 'Quick facts', 'facts'], ['read', 'Read aloud', 'read'], ['note', 'Note', 't-blue'], ['hint', 'Hint', 't-green'], ['warning', 'Warning', 't-gold'], ['danger', 'Danger', 't-rust'], ['spell', 'Spell card', 't-violet']].map(([k, t, c]) => btn('box', t, k, 'call ' + c)).join('')}</div><h3>Item card</h3><div class="types">${[['common', 'Common', 't-grey'], ['uncommon', 'Uncommon', 't-green'], ['rare', 'Rare', 't-blue'], ['veryrare', 'Very rare', 't-violet'], ['legendary', 'Legendary', 't-gold'], ['artifact', 'Artifact', 't-rust']].map(([k, t, c]) => btn('box', t, 'item-' + k, 'call ' + c)).join('')}</div>`;
 export function entry(d) {
   const T = TYPES[d.type] || TYPES.note, ed = st.edit === d.id && !st.playerView, back = visible(backlinks(d)), tab = back.length && history.state?.page === 'back' ? 'back' : 'page'; // the tab belongs to the visit: Back returns to it, a new link opens the page itself
@@ -314,9 +318,9 @@ function snippet(b, d) {
 // ---- earlier versions and the trash (kept by js/store.js, on this device only)
 const when = t => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const WHY = { edit: 'Before changes made on this device', sync: 'Before a change from another device', deleted: 'Before it was deleted', restore: 'Before an earlier version was put back', backup: 'Before a backup was opened', combine: 'Before two campaigns were combined' };
-const PART = { wx: 'Weather rolled again', title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', on: 'Pages it is shown on', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', day: 'In-world date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
+const PART = { wx: 'Weather rolled again', title: 'Name', name: 'Name', body: 'Text', fields: 'Details', tags: 'Tags', alias: 'Other names', img: 'Picture', type: 'Type', pins: 'Pins', on: 'Pages it is shown on', scale: 'Scale', list: 'Who is in the fight', marks: 'Marked moments', use: 'Pages lined up', date: 'Date', rows: 'Results', dice: 'Dice', day: 'In-world date', num: 'Number', features: 'Features', spells: 'Spells', inv: 'Belongings', attacks: 'Attacks', hp: 'Hit points', max: 'Hit points', level: 'Level', parts: 'Lines', cut: 'Deleted and hidden lines', ...TEXTS, ...LISTS };
 const SKIP = ['folder', 'updated', 'camp', 'conflicts', 'share', 'gm', 'show', 'told', 'audio']; // folders, sharing and recordings are not turned back with a version
-export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', image: 'Image', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
+export const kindName = d => ({ camp: 'Campaign', pc: 'Character', enc: 'Encounter', sess: 'Session', map: 'Map', image: 'Image', table: 'Random table', script: 'Transcript', brew: 'Homebrew ' + (ONE[d.tab] || 'rule') })[d.kind] || TYPES[d.type]?.[0] || 'Page';
 export const differs = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)].filter(k => !SKIP.includes(k) && JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)).map(k => PART[k] || 'Other details'))];
 export function histList(d, l) {
   const rows = l.filter(h => differs(h.doc, d).length);
@@ -326,6 +330,7 @@ function snapView(d) { // an earlier version, read only
   const sec = (t, h) => h ? `<h3>${t}</h3>${h}` : '', o = { link: (t, a) => `<b>${esc(a || t)}</b>`, dice: false }, text = x => x?.trim() ? `<div class="md">${render(x, o)}</div>` : '', names = l => l?.length ? `<ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
   if (d.kind === 'brew') return brewView(d);
   if (d.kind === 'sess') return Object.keys(TEXTS).map(k => sec(TEXTS[k], text(d[k]))).join('') + Object.keys(LISTS).map(k => sec(LISTS[k], names((d[k] || []).map(x => x.t).filter(Boolean)))).join('') + sec('Marked moments', names((d.marks || []).map(m => `${clock(m.t)} ${m.n || ''}`)));
+  if (d.kind === 'table') return tableRows(d, o);
   if (d.kind === 'enc') return names((d.list || []).map(c => c.n)) + text(d.notes);
   if (d.kind === 'map') return `<p>${(d.pins || []).length} pins${Far.ok(d.scale) ? `, ${esc(Far.say(d.scale[0], d.scale[1]))} across` : ''}.</p>`;
   if (d.kind === 'pc') return `<p>Level ${+d.level || 1} ${esc(d.cls || '')}, ${d.hp ?? '–'} of ${d.max ?? '–'} hit points.</p>${sec('Features', text(d.features))}${sec('Notes', text(d.notes))}`;
@@ -349,7 +354,7 @@ export function backupPlan(p) {
 // ---- two campaigns into one
 export function mixBox() {
   const m = st.local.mix, a = S.docs.get(m.into), b = S.docs.get(m.from), p = twice([...S.docs.values()], m.from, m.into), on = p.pairs.filter(x => !m.off.has(x.b.id)).length, l = S.list('camp').sort(byTitle), pickC = (id, t, v) => `<label class="fld"><span>${t}</span><select id="${id}">${l.map(c => `<option value="${c.id}"${c.id === v ? ' selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>`;
-  const W = { entry: 'page', pc: 'character', enc: 'encounter', sess: 'session', map: 'map', image: 'image' }, what = Object.keys(W).filter(k => p.count[k]).map(k => `${p.count[k].toLocaleString()} ${W[k]}${p.count[k] === 1 ? '' : 's'}`), A = `<b>${esc(a.name)}</b>`, B = `<b>${esc(b.name)}</b>`;
+  const W = { entry: 'page', pc: 'character', enc: 'encounter', sess: 'session', map: 'map', image: 'image', table: 'random table' }, what = Object.keys(W).filter(k => p.count[k]).map(k => `${p.count[k].toLocaleString()} ${W[k]}${p.count[k] === 1 ? '' : 's'}`), A = `<b>${esc(a.name)}</b>`, B = `<b>${esc(b.name)}</b>`;
   const row = ({ a: x, b: y }) => `<li><label class="chk"><input type="checkbox" id="mix-${y.id}" data-mix="${y.id}"${m.off.has(y.id) ? '' : ' checked'}><span><b>${esc(titleOf(x))}</b> <small>${kindName(x)}${titleOf(x).trim().toLowerCase() === titleOf(y).trim().toLowerCase() ? x.type === y.type ? '' : `, and a ${kindName(y).toLowerCase()} in ${esc(b.name)}` : `, called ${esc(titleOf(y))} in ${esc(b.name)}`}</small></span></label></li>`;
   const notes = [b.site?.repo && `The player website of ${B} stays online as it is, but the app no longer updates it.`, a.cal && b.cal && `The calendar of ${A} is kept. Dates in ${B} that do not fit it stay as text.`, p.pairs.some(x => isShared(x.a) && !m.off.has(x.b.id)) && 'What joins a page that players can see is marked GM only, unless it was shared too.'].filter(Boolean);
   return `<div class="mix"><div class="grid">${pickC('mixf', 'Move everything from', m.from)}${pickC('mixi', 'Into', m.into)}</div><div class="acts">${btn('mixFlip', 'Swap them')}</div>
@@ -581,6 +586,37 @@ export function enc(e) {
   ${l.length ? '' : '<p class="empty">Add monsters and your party to begin.</p>'}<div class="acts">${inp(e, 'notes', 'Notes', { area: 3, cls: 'wide' })}${btn('history', 'History', e.id)}${btn('del', 'Delete encounter', e.id, 'bad')}</div></article>`;
 }
 
+// ---- random tables (js/tables.js does the rolling). st.drawn holds what came up, newest first, until the app closes
+const sizeOf = p => `${Tab.diceOf(p)}, ${p.rows.length} result${p.rows.length === 1 ? '' : 's'}`;
+export const tableRows = (d, o) => { const p = Tab.parse(d.rows, d.dice), at = st.drawn[d.id]?.[0]?.n; return p.rows.length ? `<table class="rt"><tr><th>${esc(Tab.diceOf(p))}</th><th>Result</th></tr>${p.rows.map(r => `<tr${!o && r.a <= at && at <= r.b ? ' class="hit"' : ''}><td>${Tab.numbers(r)}</td><td>${o ? inline(r.t, o) : il(r.t)}</td></tr>`).join('')}</table>` : '<p class="mut">No results written yet.</p>'; };
+export const noteSpot = () => { const here = S.docs.get(location.hash.slice(3)), s = S.docs.get(rec.on ? rec.sess : here?.kind === 'sess' ? here.id : sessions()[0]?.id); return s && !s.deleted ? s : null; }; // the session a result is written down in
+export function drawn1(r, i, log) { // one thing that came up
+  const s = noteSpot(); return `<div class="drew${i ? ' old' : ''}"><p>${il(r.text) || 'Nothing'}</p><small>${esc((log ? r.of + ', ' : '') + r.how.join('. '))}</small>${r.text ? `<div class="acts">${s ? btn('tabNote', r.kept === s.id ? `In ${esc(titleOf(s))}` : `Add to ${esc(titleOf(s))}`, r.id, 'lk').replace('<button', `<button${r.kept === s.id ? ' disabled' : ''}`) : ''}${btn('tabCopy', 'Copy', r.id, 'lk')}</div>` : ''}</div>`;
+}
+const rollTab = (d, cls = 'go') => btn('tabRoll', cls && st.drawn[d.id]?.length ? 'Roll again' : 'Roll', d.id, cls).replace('<button', `<button id="tr-${d.id}" aria-label="Roll on ${esc(titleOf(d))}"`);
+function tableCard(d) { // a table inside a note
+  const p = Tab.parse(d.rows, d.dice), r = st.drawn[d.id]?.[0];
+  return `<section class="card" aria-label="Table: ${esc(titleOf(d))}"><div class="ch"><h3><a href="#d-${d.id}">${esc(titleOf(d))}</a></h3><span>${p.rows.length ? sizeOf(p) : ''}</span></div>${r ? drawn1(r, 0) : ''}${p.rows.length ? `<div class="acts">${rollTab(d)}</div><details><summary>Every result<span class="sr"> of ${esc(titleOf(d))}</span></summary>${tableRows(d)}</details>` : '<p>No results written yet.</p>'}</section>`;
+}
+export function tabs() {
+  const l = live('table').sort(byTitle); if (st.playerView) return '<p class="empty">Random tables are hidden in player view.</p>';
+  return `<div class="head"><h1>World</h1>${btn('tabNew', 'New table', '', 'go')}</div>${views('tables')}${l.length ? `<ul class="rows tabl">${l.map(d => { const p = Tab.parse(d.rows, d.dice), r = st.drawn[d.id]?.[0]; return `<li><div class="cr"><a href="#d-${d.id}"><b>${esc(titleOf(d))}</b><span>${p.rows.length ? sizeOf(p) : 'Empty'}</span></a>${p.rows.length ? rollTab(d, '') : ''}</div>${r ? drawn1(r, 0) : ''}</li>`; }).join('')}</ul>` : '<p class="empty">Write your own lists of names, loot, rumors or wandering encounters, and roll on them with one tap. They also work inside notes and from the dice button at the top.</p>'}`;
+}
+export const tabNew = () => `<p>Start empty, or from one of these and make it yours.</p><ul class="pick">${[['', 'Empty table', 'Write or paste your own'], ...Tab.STARTERS.map(([n, t], i) => [i, n, t])].map(([i, n, t]) => `<li><button data-act="tabMake" data-x="${i}"><b>${n}</b><small>${t}</small></button></li>`).join('')}</ul>`;
+export const tabMenu = () => { const l = live('table').filter(d => Tab.parse(d.rows, d.dice).rows.length).sort(byTitle); return l.length ? `<p>Type a result into your text, or put the whole table there to roll on later.</p><ul class="gaps tabm">${l.map(d => `<li><b>${esc(titleOf(d))}</b>${btn('tabType', 'Type a result', d.id)}${btn('cardPut', 'Put the table here', 'table ' + d.id)}</li>`).join('')}</ul>` : '<p>You have no random tables yet. Make them under World, in the Tables tab.</p><div class="acts"><a class="btn go" href="#tables">Go to Tables</a></div>'; };
+export const tabDice = () => { const l = st.playerView ? [] : live('table').filter(d => Tab.parse(d.rows, d.dice).rows.length).sort(byTitle); return l.length ? `<h3>Tables</h3><div class="chips tabd">${l.map(d => btn('tabRoll', esc(titleOf(d)), d.id)).join('')}</div>` : ''; };
+export const tabSee = d => { const p = Tab.parse(d.rows, d.dice); return `${p.notes.map(n => `<p class="err">${esc(n)}</p>`).join('')}${tableRows(d)}`; };
+export function table(d) {
+  if (st.playerView) return '<p class="empty">Random tables are hidden in player view.</p>';
+  const p = Tab.parse(d.rows, d.dice), l = st.drawn[d.id] || [];
+  if (st.edit === d.id) return `<div class="brew"><article class="page edit"><div class="head">${inp(d, 'title', null, { ph: 'Table name', aria: 'Table name' })}${btn('doneEdit', 'Done', d.id, 'go')}</div>${conflicts(d)}
+    <div class="ta">${inp(d, 'rows', 'Results, one on each line', { area: 14, ph: 'A ship came in with nobody aboard\n2d6 wolves on the ridge\n[[Oda Venn]] is looking for you' })}<div id="ac" hidden></div></div>
+    <div class="grid">${inp(d, 'dice', 'Dice, if you want certain ones', { ph: p.rows.length && !d.dice ? Tab.diceOf(p) : '2d6' })}</div>
+    <details><summary>What you can write</summary><ul><li>Lines without numbers are equally likely. To make one more likely, start it with its numbers: <code>1-3. Wolves</code>.</li><li>Lists copied from books and notes keep their own numbers.</li><li>Dice in a result are rolled for you: <code>2d6 wolves</code> or <code>3d6 x 10 gp</code>.</li><li>The name of another table in double brackets rolls on that one too: <code>[[Names]] runs the inn</code>. Names of pages become links.</li></ul></details>
+    <div class="acts">${btn('history', 'History', d.id)}${btn('del', 'Delete table', d.id, 'bad')}</div></article><aside class="brewp" aria-label="Preview"><p class="kind">How it will be rolled</p><div id="tabp">${tabSee(d)}</div></aside></div>`;
+  return `<article class="tab1"><div class="head"><div><p class="kind"><a href="#tables">Random table</a></p><h1>${esc(titleOf(d))}</h1></div><div class="acts">${btn('history', 'History', d.id)}${btn('edit', 'Edit', d.id)}${p.rows.length ? rollTab(d) : ''}</div></div>${conflicts(d)}${l.slice(0, 6).map((r, i) => drawn1(r, i)).join('')}${tabSee(d)}</article>`;
+}
+
 // ---- rules
 export function mon(m) {
   if (!m) return ''; const ln = (t, v) => v ? `<p><b>${t}</b> ${esc(v)}</p>` : '', blk = (t, l) => l ? `<h3>${t}</h3>${l.map(([n, d]) => `<div class="tr"><b>${esc(n)}.</b> ${md(d).replace(/^<p>/, '').replace(/<\/p>$/, '')}</div>`).join('')}` : '';
@@ -672,14 +708,14 @@ const tick = (s, k, x, by, text) => `<input type="checkbox" id="tk-${x.id}" data
 const ticks = (s, k, ed, hint, add) => `<section class="part"><h2>${LISTS[k]}</h2>${hint ? `<p class="mut">${hint}</p>` : ''}<ul class="ticks">${(s[k] || []).map(x => { const by = k === 'loose' && x.done && x.done !== s.id && S.docs.get(x.done); return `<li class="${x.done && !ed ? 'done' : ''}">${tick(s, k, x, s.id, ed ? `<div class="ta">${inp(s, `${k}.${x.id}.t`, null, { aria: LISTS[k] })}</div><button class="x" data-act="rmItem" data-x="${s.id} ${k} ${x.id}" aria-label="Remove">×</button>` : `<span>${il(x.t)}${by && !by.deleted ? ` <small>Settled in <a href="#d-${by.id}">${esc(titleOf(by))}</a></small>` : ''}</span>`)}</li>`; }).join('')}</ul>${addLine(s, k, add)}</section>`;
 const earlier = (s, l) => `<ul class="ticks">${l.map(([from, x]) => `<li class="${x.done ? 'done' : ''}">${tick(from, 'loose', x, s.id, `<span>${il(x.t)} <small>From <a href="#d-${from.id}">${esc(titleOf(from))}</a></small></span>`)}</li>`).join('')}</ul>`;
 // The pages and fights lined up for a session, by kind
-export const useKind = d => d.kind === 'enc' ? 'Fights' : d.kind === 'map' || d.type === 'place' ? 'Places' : d.type === 'npc' ? 'People' : PLURAL[d.type] || 'Notes';
+export const useKind = d => d.kind === 'enc' ? 'Fights' : d.kind === 'table' ? 'Tables' : d.kind === 'map' || d.type === 'place' ? 'Places' : d.type === 'npc' ? 'People' : PLURAL[d.type] || 'Notes';
 function used(s, ed) {
   const g = new Map(); for (const u of s.use || []) { const d = S.docs.get(u.to); if (d && !d.deleted) g.set(useKind(d), [...(g.get(useKind(d)) || []), [u, d]]); }
-  return `${g.size ? `<dl class="use">${[...g].sort((a, b) => a[0].localeCompare(b[0])).map(([k, l]) => `<div><dt>${k}</dt><dd>${l.map(([u, d]) => `<span><a href="#d-${d.id}">${esc(titleOf(d))}</a>${ed ? `<button class="x" data-act="rmItem" data-x="${s.id} use ${u.id}" aria-label="Remove ${esc(titleOf(d))}">×</button>` : ''}</span>`).join('')}</dd></div>`).join('')}</dl>` : ''}<p>${btn('usePick', 'Add pages and fights', s.id)}</p>`;
+  return `${g.size ? `<dl class="use">${[...g].sort((a, b) => a[0].localeCompare(b[0])).map(([k, l]) => `<div><dt>${k}</dt><dd>${l.map(([u, d]) => `<span><a href="#d-${d.id}">${esc(titleOf(d))}</a>${ed ? `<button class="x" data-act="rmItem" data-x="${s.id} use ${u.id}" aria-label="Remove ${esc(titleOf(d))}">×</button>` : ''}</span>`).join('')}</dd></div>`).join('')}</dl>` : ''}<p>${btn('usePick', 'Add pages, fights and tables', s.id)}</p>`;
 }
 export function useRows(id, q) {
-  const on = new Set((S.docs.get(id).use || []).map(u => u.to)), l = ['enc', 'entry', 'map'].flatMap(live).filter(d => titleOf(d).toLowerCase().includes(q.trim().toLowerCase())).sort(byTitle);
-  return l.slice(0, 60).map(d => `<li><button data-act="useAdd" data-x="${id} ${d.id}" aria-pressed="${on.has(d.id)}"><b>${esc(titleOf(d))}</b><small>${on.has(d.id) ? 'Added' : d.kind === 'enc' ? 'Fight' : d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || ''}</small></button></li>`).join('') + (l.length > 60 ? '<li class="mut">Search to see the rest.</li>' : '') || '<li class="mut">Nothing matches.</li>';
+  const on = new Set((S.docs.get(id).use || []).map(u => u.to)), l = ['enc', 'entry', 'map', 'table'].flatMap(live).filter(d => titleOf(d).toLowerCase().includes(q.trim().toLowerCase())).sort(byTitle);
+  return l.slice(0, 60).map(d => `<li><button data-act="useAdd" data-x="${id} ${d.id}" aria-pressed="${on.has(d.id)}"><b>${esc(titleOf(d))}</b><small>${on.has(d.id) ? 'Added' : d.kind === 'enc' ? 'Fight' : d.kind === 'table' ? 'Random table' : d.kind === 'map' ? 'Map' : TYPES[d.type]?.[0] || ''}</small></button></li>`).join('') + (l.length > 60 ? '<li class="mut">Search to see the rest.</li>' : '') || '<li class="mut">Nothing matches.</li>';
 }
 
 export function talkBar() { // while voice typing is on

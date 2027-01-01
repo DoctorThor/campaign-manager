@@ -4,6 +4,7 @@ import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 import { steps, question, linked, textOf } from '../js/ask.js';
 import { TYPES } from '../js/rules.js';
+import * as Tab from '../js/tables.js';
 test('merge keeps edits to different fields and items', () => {
   const r = merge(b, { ...b, title: 'M', updated: 2, l: [{ id: 'x', v: 2 }, { id: 'y', v: 1 }, { id: 'm' }], o: { p: 2, q: 1 } }, { ...b, body: 'theirs', updated: 3, l: [{ id: 'x', v: 1 }, { id: 't' }], o: { p: 1, q: 3 } });
   assert.equal(r.title, 'M'); assert.equal(r.body, 'theirs'); assert.deepEqual(r.o, { p: 2, q: 3 });
@@ -344,4 +345,21 @@ test('the link map stays together however many links there are', () => {
     settle(N, E); assert.ok(N.every(n => Math.hypot(n.x, n.y) < 1500), `${count} pages, ${E.length} links: ${Math.max(...N.map(n => Math.hypot(n.x, n.y)))}`); assert.ok(new Set(N.map(n => Math.round(n.x / 4) + ',' + Math.round(n.y / 4))).size > count * .8, 'pages stand apart');
   }
   assert.equal(within(9999, 1, -100, 100, 400), 300); assert.equal(within(-9999, 1, -100, 100, 400), 100); assert.equal(within(180, 1, -100, 100, 400), 180);
+});
+test('random tables: lists read the way people write them', () => {
+  const p = (r, d) => { const x = Tab.parse(r, d); return [x.rows.map(y => `${Tab.numbers(y)}=${y.t}`).join('/'), Tab.diceOf(x), x.notes.length]; };
+  assert.deepEqual(p('a\n\n- b\n3 wolves'), ['1=a/2=b/3=3 wolves', 'd3', 0]); assert.deepEqual(p('1-3. a\n4) b\nc'), ['1–3=a/4=b/5=c', 'd5', 0]); assert.deepEqual(p('01–50 a\n51–99 b\n00 c'), ['1–50=a/51–99=b/100=c', 'd100', 0]);
+  assert.deepEqual(p('| d4 | Rumor |\n|---|---|\n| 1 | A [[Ship|boat]] |\n| 2-4 | B |'), ['1=A [[Ship|boat]]/2–4=B', 'd4', 0]); assert.deepEqual(p('d6 Rumor\n1 a\n2 b\n3-6 c'), ['1=a/2=b/3–6=c', 'd6', 0]); assert.deepEqual(p('| a |\n| b |'), ['1=a/2=b', 'd2', 0]);
+  assert.deepEqual(p('2. a\n3-11. b\n12. c'), ['2=a/3–11=b/12=c', '2d6', 0]); assert.deepEqual(p('a\nb\nc', '2d2'), ['2=a/3=b/4=c', '2d2', 0]); assert.deepEqual(p('2d6 wolves\n1.5 miles of fog\n10:30 bell'), ['1=2d6 wolves/2=1.5 miles of fog/3=10:30 bell', 'd3', 0]);
+  assert.deepEqual(p('1-3 goblins\n2-5 wolves')[0], '1=1-3 goblins/2=2-5 wolves'); assert.match(Tab.parse('1. a\n1. b\n5. c').notes.join(), /2 to 4.*has 1\./); assert.match(Tab.parse('a\nb\nc', 'd2').notes.join(), /One line can never/); assert.match(Tab.parse('a', 'soup').notes.join(), /cannot be rolled/); assert.equal(Tab.draw({ rows: ' ' }), null);
+  for (const [x, r] of [['2d6+3', [5, 15]], ['4d6kh3', [3, 18]], ['d4-1', [0, 3]], ['5', null], ['d1', null]]) assert.deepEqual(Tab.reach(x), r); for (const [, , rows, dice] of Tab.STARTERS) assert.deepEqual(Tab.parse(rows, dice).notes, []);
+});
+test('random tables: dice and other tables inside a result are rolled, and nothing runs forever', () => {
+  const by = { names: { title: 'Names', rows: 'Oda' }, loop: { title: 'Loop', rows: Array(9).fill('[[Loop]]').join(' ') } }, look = n => by[n.toLowerCase()], t = (rows, dice) => Tab.draw({ title: 'T', rows, dice }, look);
+  let r = t('3d2 x 1,000 gp for [[Names]] of [[Saltmere|the town]], `1d4`'); assert.match(r.text, /^[3-6],000 gp for Oda of \[\[Saltmere\|the town\]\], `1d4`$/); assert.equal(r.how.length, 3); assert.match(r.how[2], /^Names, d1: 1/);
+  assert.equal(t('[[Loop]]').text.includes('[[Loop]]'), true); const seen = new Set(), c = {}; for (let i = 0; i < 3000; i++) { const x = t('1-8. a\n9. b\n10. c'); c[x.text] = (c[x.text] || 0) + 1; seen.add(x.n); } assert.equal(seen.size, 10); assert.ok(c.a > 2200 && c.a < 2600 && c.b > 200); assert.equal(t('5. a', 'd4').text, '');
+});
+test('combining joins tables that are the same and keeps the others apart', () => {
+  const x = (id, camp, rows, o) => ({ id, kind: 'table', camp, title: 'Loot', rows, gm: true, updated: 1, ...o }), docs = [...mixed(), x('at', 'aa', 'a\nb'), x('bt', 'bb', 'a\nc'), x('an', 'aa', 'Oda', { title: 'Names' }), x('bn', 'bb', 'Oda', { title: 'Names' }), { id: 'bnote', kind: 'entry', type: 'note', camp: 'bb', title: 'Odd', body: '![[Loot]]\n\n![[Names]]', updated: 1 }], { by } = mixIt(docs);
+  assert.equal(by.get('bt').title, 'Loot 2'); assert.equal(by.get('bnote').body, '![[Loot 2]]\n\n![[Names]]'); assert.ok(by.get('bn').deleted); assert.equal(by.get('at').rows, 'a\nb');
 });
