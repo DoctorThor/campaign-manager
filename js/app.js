@@ -80,7 +80,7 @@ for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTim
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
 addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = st.local.dest = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
-function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule'); }
+function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule', '', st.rules.s); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
 const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
@@ -135,7 +135,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const t = e.target, L = t.dataset.live;
-  if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); }
+  if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); } if (L === 'rs') { if (dlg.open) return pickRows(); st.rules.s = t.value; return drawList(); }
   if (L === 'calm') return calTo([V.calSpot().y, t.value, 1]); if (L === 'caly') { const v = V.calSpot(); return calTo([t.value === '' ? v.y : Cal.year(t.value), v.m.id, 1]); }
   if (t.dataset.cal) return calField(t);
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title' || t.dataset.f === 'name') relink(t.dataset.doc); return refresh(); }
@@ -232,10 +232,10 @@ function palette(q) {
   $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}${x.hb ? ' <em>Yours</em>' : ''}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
 let pk = null;
-function picker(title, tab, act, x) { pk = { tab, act, x }; modal(title, `<div class="tools"><input id="pq" data-live="pk" type="search" placeholder="Search" aria-label="Search" autocomplete="off">${V.ruleFilter(tab, '')}</div><ul class="pick" id="pkr"></ul>`); pickRows(); }
+function picker(title, tab, act, x) { pk = { tab, act, x }; modal(title, `<div class="tools"><input id="pq" data-live="pk" type="search" placeholder="Search" aria-label="Search" autocomplete="off">${V.ruleFilter(tab, '')}${V.sourceFilter(tab)}</div><ul class="pick" id="pkr"></ul>`); pickRows(); }
 function pickRows() {
-  const q = $('#pq').value, f = $('#dlg #rf')?.value || '', own = pk.tab === 'monsters' ? live('entry').filter(d => d.type === 'creature' && titleOf(d).toLowerCase().includes(q.toLowerCase()) && !f) : [];
-  $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x);
+  const q = $('#pq').value, f = $('#dlg #rf')?.value || '', s = $('#dlg #rs')?.value || '', own = pk.tab === 'monsters' ? live('entry').filter(d => d.type === 'creature' && titleOf(d).toLowerCase().includes(q.toLowerCase()) && !f && (!s || s === 'own')) : [];
+  $('#pkr').innerHTML = own.map(d => `<li><button data-act="addOwn" data-x="${pk.x} ${d.id}"><b>${esc(titleOf(d))}</b><small>Yours</small></button></li>`).join('') + V.ruleRows(pk.tab, q, f, pk.act, pk.x, s);
 }
 
 // ---- putting something into the text being written
@@ -258,7 +258,7 @@ function statDraw() {
   const body = d => JSON.stringify(toRule({ ...d, id: '', gm: true }));
   sb.list = all.map(d => {
     const key = low(d.title), x = { d, key, ok: !d.only, notes: [...d.notes], on: true, how: 'swap' }; if (d.only) { x.on = false; x.r = { n: d.title }; x.notes.push(d.only === 'steel' ? 'This is for Draw Steel, MCDM’s own game. Its numbers do not fit 5e, so it cannot be added here. Their 5e stat blocks, as in Flee, Mortals!, can.' : d.only === 'here' ? 'This only names a monster that is already in the app, so there is nothing to add.' : 'This only names a monster and holds none of its numbers, so there is nothing to add.'); return x; }
-    const doc = { kind: 'brew', tab: 'monsters', ...fromStat(d, sid) }; x.doc = doc; x.r = toRule({ ...doc, id: 'new' }); const own = key && S.list('brew').find(b => b.tab === 'monsters' && low(b.title || '') === key);
+    const doc = { kind: 'brew', tab: 'monsters', ...fromStat(d, sid) }, own = key && S.list('brew').find(b => b.tab === 'monsters' && low(b.title || '') === key); doc.source ||= $('#sbs').value.trim() || own?.source || ''; x.doc = doc; x.r = toRule({ ...doc, id: 'new' });
     if (seen.has(key)) { x.on = false; x.notes.push('Another one in this import has the same name.'); } else if (own) { if (body(own) === body(doc)) { x.on = false; x.notes.push('You already have this one, exactly like this.'); } else { x.old = own.id; x.notes.push('You already have a monster with this name.'); } } seen.add(key);
     const w = was.get(key); if (w && w.old === x.old && w.ok) { x.how = w.how; if (x.on) x.on = w.on; } return x;
   });
@@ -560,7 +560,7 @@ const A = {
     t.value = t.value.slice(0, a) + gap + r.text + t.value.slice(b); const at = a + gap.length; t.focus(); t.setSelectionRange(at + r.text.length, at + r.text.length); t.dispatchEvent(new Event('input', { bubbles: true })); flush(); toast(r.how.join('. '));
   },
   // rules
-  rtab(k) { st.rules = { tab: k, q: '', f: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
+  rtab(k) { st.rules = { tab: k, q: '', f: '', s: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
   rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
   // homebrew: kept outside any one campaign, so it can be used in all of them
   brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && !document.activeElement?.matches('input,textarea,select')) { e.focus(); e.select(); } }, 60); },
@@ -572,7 +572,7 @@ const A = {
   statAdd() {
     clearTimeout(sbTimer); statDraw(); const take = sb.list.filter(x => x.on), back = [], made = []; if (!take.length) return;
     for (const x of take) { const old = x.old && x.how === 'swap' && S.docs.get(x.old); if (old && !old.deleted) { S.keep(old.id, 'edit'); back.push(old); S.put({ ...x.doc, id: old.id, created: old.created, gm: old.gm }); made.push(old.id); } else made.push(S.put({ ...x.doc, gm: true }).id); }
-    const n = made.length; dlg.close(); st.rules = { ...st.rules, tab: 'monsters', q: '', f: 'own', open: 'hb-' + made[0] }; go('rules'); refresh();
+    const n = made.length; dlg.close(); st.rules = { ...st.rules, tab: 'monsters', q: '', f: '', s: 'own', open: 'hb-' + made[0] }; go('rules'); refresh();
     toast(`Added ${n === 1 ? take[0].d.title || 'the monster' : n + ' monsters'}`, 'Undo', () => { const kept = new Set(back.map(d => d.id)); for (const d of back) S.put(d); for (const id of made) if (!kept.has(id)) S.remove(id); refresh(); });
   },
   async statCopy(i) { const m = R.monsters.find(y => y.i === i); if (!m) return; await navigator.clipboard.writeText(toText(m)); toast(`Copied ${m.n} as text`); },

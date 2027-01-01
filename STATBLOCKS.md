@@ -36,6 +36,7 @@ Flare. When a creature hits the hound with a melee attack, that creature takes 3
 - Headings: Traits, Actions, Bonus actions, Reactions, Legendary actions, Mythic actions, Lair actions, Villain actions. Pact Magic, Powers, Utility Spells and the like become a trait with the list of spells under it.
 - An ability is its name, a full stop and what it does. The name can be bold (`**Bite.** ...`), which is safest for a name with lowercase words in it. Lines that follow without a name belong to the ability above.
 - The `CR` line can also hold a role and the XP, when that is not what the rating normally gives: `CR 8 Minion (485 XP)`.
+- `Source: Tome of Tides` says which book, pack or website it is from, which Rules can be filtered by. The box on the import screen gives the same source to every monster that does not name its own.
 - Villain actions can be numbered: `Action 1: Kneel! Each enemy ...`
 - For several monsters, put one after the other. A line of `---` between them is fine but not needed.
 
