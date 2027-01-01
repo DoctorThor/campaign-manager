@@ -247,7 +247,7 @@ test('stat blocks: pages copied from books and Markdown', async () => {
   assert.deepEqual([b.title, b.hp, b.di, b.ci, b.cr], ['Bog Witch', 22, 'Cold, Poison', 'Charmed, Poisoned', '1']); assert.deepEqual(b.ab, { str: 8, dex: 13, con: 12, int: 10, wis: 14, cha: 15 }); assert.deepEqual(b.sv, { dex: 3, wis: 4 }); assert.match(b.tr[1][1], /\nAt Will: Mage Hand, Minor Illusion\n1\/Day Each: Fog Cloud$/); assert.match(b.a[1][1], /\nFailure: /);
   const [g] = read(BREW); assert.deepEqual([g.title, g.sz, g.al, g.ac, g.hp, g.di, g.cr], ['Rust Golem', 'Large', 'unaligned', 17, 93, 'poison, psychic', '5']); assert.equal(g.ab.str, 19); assert.match(g.a[0][1], /\n\nThe target rusts:\n- its armor\n- its weapon$/); assert.deepEqual(g.notes, []);
   const [e] = read(EXAMPLE); assert.deepEqual([e.di, e.ci, e.notes.length, e.a.length], ['fire', 'Poisoned', 0, 3]);
-  const [s] = read('Ooze Pal\nAC 9\nHP 2d8\n\nActions\nPlop. It plops.\n\n## Habitat notes\nCaves.'); assert.deepEqual([s.title, s.hp, s.a[0]], ['Ooze Pal', 9, ['Plop', 'It plops.']]); assert.match(s.notes.join(' '), /ability scores.*No CR.*Not read: “Habitat notes”, “Caves.”/);
+  const [s] = read('Ooze Pal\nAC 9\nHP 2d8\n\nActions\nPlop. It plops.\n\n## Habitat notes\nCaves.'); assert.deepEqual([s.title, s.hp, s.a[0]], ['Ooze Pal', 9, ['Plop', 'It plops.']]); assert.match(s.notes.join(' '), /ability scores.*No CR.*Left out as other text: “Habitat notes” and 1 more line\./);
   for (const t of ['', 'Just some words.\n\nThe Medium creature falls.', '# A page\n\nHello.', null]) assert.deepEqual(read(t), []);
 });
 test('stat blocks: Fantasy Statblocks notes', async () => {
@@ -362,4 +362,29 @@ test('random tables: dice and other tables inside a result are rolled, and nothi
 test('combining joins tables that are the same and keeps the others apart', () => {
   const x = (id, camp, rows, o) => ({ id, kind: 'table', camp, title: 'Loot', rows, gm: true, updated: 1, ...o }), docs = [...mixed(), x('at', 'aa', 'a\nb'), x('bt', 'bb', 'a\nc'), x('an', 'aa', 'Oda', { title: 'Names' }), x('bn', 'bb', 'Oda', { title: 'Names' }), { id: 'bnote', kind: 'entry', type: 'note', camp: 'bb', title: 'Odd', body: '![[Loot]]\n\n![[Names]]', updated: 1 }], { by } = mixIt(docs);
   assert.equal(by.get('bt').title, 'Loot 2'); assert.equal(by.get('bnote').body, '![[Loot 2]]\n\n![[Names]]'); assert.ok(by.get('bn').deleted); assert.equal(by.get('at').rows, 'a\nb');
+});
+
+test('stat blocks: found in pasted text, with story around them and lines broken or lost', async () => {
+  const { read, toText } = await import('../js/stat.js'), { toRule, fromStat } = await import('../js/brew.js'), { OLD } = await import('./stat-samples.mjs'), fs = await import('node:fs');
+  const at = OLD.indexOf('Bog Witch'), drake = OLD.slice(0, at).trim(), witch = OLD.slice(at), bare = d => ({ ...d, notes: [] }), [want] = read(drake), one = t => { const l = read(t); assert.equal(l.length, 1); return l[0]; };
+  const story = one(`Chapter 3: The Fen\n\nA Large shape moves in the reeds.\n\nTactics. It strikes from below.\n\n${drake}\n\nTreasure\n\nThe drake guards a chest.\n\nArea 4. The old mill\nIt creaks.`); assert.deepEqual(bare(story), want); assert.match(story.notes[0], /^Left out as other text: “Treasure”/);
+  assert.deepEqual(one(drake.replace(/\n/g, '\n\n')), want); assert.deepEqual(one(drake.replace('two attacks', 'two at-\ntacks').replace('MIRE', '')), want); assert.deepEqual(one(drake.replace('Mire Drake', 'MIRE DRAKE').replace('\nActions', '\n87\nACTIONS')), want);
+  const flat = one('The party wades in. ' + drake.replace(/\n/g, ' ')); assert.deepEqual(bare(flat), want); assert.match(flat.notes[0], /line breaks were lost/); const w = one(witch.replace(/\s+/g, ' ')); assert.deepEqual([w.title, w.ab.cha, w.sv, w.sp, w.ci, w.a.length], ['Bog Witch', 15, { dex: 3, wis: 4 }, '30 ft.', 'Charmed, Poisoned', 2]);
+  const n = one(drake.slice(drake.indexOf('Large'))); assert.equal(n.title, ''); assert.equal(n.hp, 60); assert.deepEqual(read(OLD.replace(/\n/g, ' ')).map(d => d.title), ['Mire Drake', 'Bog Witch']);
+  assert.deepEqual(read('The Medium creature, neutral evil, falls. Hit Points are restored. Armor Class matters.'), []);
+  // every built-in monster in a narrow column with text around it, and as one unbroken line
+  const book = JSON.parse(fs.readFileSync(new URL('../data/monsters.json', import.meta.url))), page = m => toText(m).replace(/\*\*(.+?)\.\*\*/g, '$1.').replace(/^#+ /gm, ''), flow = x => JSON.stringify(x)?.replace(/\\n|\s+/g, ' ').replace(/ +/g, ' ');
+  const same = m => d => { const c = toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') }); return Object.keys(m).every(k => ['i', 'xp'].includes(k) || flow(c[k]) === flow(m[k])); }, good = f => book.filter(m => { const l = read(f(m)); return l.length === 1 && same(m)(l[0]); }).length;
+  assert.ok(good(m => `The Camp\nThe party rests.\n\n${page(m).replace(/(?=[^\n]{49})([^\n]{1,48}) /g, '$1\n')}\n\nTreasure\nA chest.`) >= 338); assert.ok(good(m => 'The party rests. ' + page(m).replace(/\s+/g, ' ')) >= 320);
+});
+
+test('stat blocks: MCDM pages, with roles, villain actions and mythic actions', async () => {
+  const { read, toText } = await import('../js/stat.js'), { toRule, fromRule, fromStat } = await import('../js/brew.js'), { LEAD, MINION } = await import('./stat-samples.mjs'), flat = t => t.replace(/\s+/g, ' '), bare = d => ({ ...d, notes: [] }), [a] = read(LEAD), [m] = read(MINION);
+  assert.deepEqual([a.title, a.t, a.cr, a.ro, a.xp, a.notes], ['Ash Regent', 'Humanoid (Human)', '10', 'Leader', undefined, []]); assert.deepEqual(a.vl.map(x => x[0]), ['Villain actions', 'Action 1: Kneel!', 'Action 2: Rain of Ash', 'Action 3: Burn It All']); assert.deepEqual(a.my.map(x => x[0]), ['Mythic actions', 'Blaze']); assert.deepEqual(a.l, []);
+  assert.deepEqual(a.tr[1], ['Pact Magic', 'At will: detect magic, light\n3/rest: fireball, fly']); assert.deepEqual([m.title, m.cr, m.ro, m.xp, m.hp, m.notes], ['Ash Duplicate', '8', 'Minion', 485, 15, []]);
+  const rest = MINION.split('\n').slice(2).join('\n'); for (const t of [`| ## Ash Duplicate | CR 8 Minion |\n| --- | --- |\n| *Medium Construct, Any Alignment* | 485 XP |\n${rest}`, `CR 8 Minion\nAsh Duplicate\nMedium Construct, Any Alignment\n485 XP\n${rest}`]) assert.deepEqual(read(t), [m]);
+  assert.deepEqual(read(`${LEAD}\n${MINION}`), [a, m]); assert.deepEqual(read(`The story ends. ${flat(LEAD)} ${flat(MINION)}`).map(bare), [a, m]);
+  // a minion is worth less than its rating says, and that survives a copy and a round trip
+  const r = d => toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') }); assert.deepEqual([r(m).xp, r(a).xp], [485, 5900]); for (const d of [a, m]) assert.deepEqual(r(read(toText(r(d)))[0]), r(d)); assert.equal(toRule({ id: 'z', tab: 'monsters', ...fromRule('monsters', r(m), () => 'x') }).xp, 485);
+  assert.equal(read('Ash Knight\nLevel 3 Elite Brute\nEV 20\nStamina 80\nFree Strike 5\nMight +3 Agility +1 Reason 0 Intuition 0 Presence +1')[0].only, 'steel'); // their own game, not 5e
 });
