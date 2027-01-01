@@ -18,6 +18,7 @@ export function average(hd) {
 }
 export function toRule(d) {
   const o = { i: 'hb-' + d.id, hb: d.id, gm: !!d.gm, n: str(d.title).trim() || `Unnamed ${ONE[d.tab]}` };
+  if (str(d.source).trim()) o.source = str(d.source).trim(); // the book or place it is from
   if (d.tab === 'spells') return { ...o, lv: num(d.lv), sc: str(d.sc), cl: Array.isArray(d.cl) ? d.cl.map(str) : [], ct: str(d.ct), ri: !!d.ri, rg: str(d.rg), co: str(d.co), du: str(d.du), cn: !!d.cn, d: str(d.d), h: str(d.h) };
   if (d.tab === 'items') return { ...o, r: str(d.r), at: !!d.at, d: [d.ty && `*${str(d.ty).trim()}*`, str(d.d)].filter(Boolean).join('\n\n') };
   if (d.tab === 'conditions') return { ...o, d: str(d.d) };
@@ -28,7 +29,7 @@ export function toRule(d) {
   return m;
 }
 // a stat block read from text, as fields of a homebrew monster
-export const fromStat = (d, id) => ({ title: d.title, ...Object.fromEntries(TEXT.map(k => [k, str(d[k])])), ac: d.ac, hp: d.hp, cr: d.cr, xp: d.xp ?? '', ab: { ...d.ab }, sv: { ...d.sv }, ...Object.fromEntries(BLOCKS.map(([k]) => [k, (d[k] || []).map(([n, t]) => ({ id: id(), n, d: t }))])) });
+export const fromStat = (d, id) => ({ title: d.title, source: str(d.source), ...Object.fromEntries(TEXT.map(k => [k, str(d[k])])), ac: d.ac, hp: d.hp, cr: d.cr, xp: d.xp ?? '', ab: { ...d.ab }, sv: { ...d.sv }, ...Object.fromEntries(BLOCKS.map(([k]) => [k, (d[k] || []).map(([n, t]) => ({ id: id(), n, d: t }))])) });
 export function fromRule(tab, r, id) { // starts a homebrew copy of something in the rules
   const title = r.n + ' (copy)';
   if (tab === 'spells') return { title, lv: String(r.lv), sc: r.sc, cl: [...r.cl], ct: r.ct, ri: r.ri ? '1' : '', rg: r.rg, co: r.co, du: r.du, cn: r.cn ? '1' : '', d: r.d, h: r.h || '' };

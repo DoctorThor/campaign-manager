@@ -21,6 +21,7 @@ export const R = { monsters: [], spells: [], items: [], conditions: [] };
 const BOOK = { monsters: [], spells: [], items: [], conditions: [] }; let own = {};
 const shelve = k => { R[k] = own[k]?.length ? [...BOOK[k], ...own[k]].sort((a, b) => a.n.localeCompare(b.n)) : BOOK[k]; };
 export const loadRules = () => Promise.all(Object.keys(R).map(async k => { BOOK[k] = await (await fetch(`data/${k}.json`)).json(); shelve(k); }));
+export const SRD = 'System Reference Document 5.2.1', srcOf = r => r.source || (r.hb ? '' : SRD), srcKey = r => '=' + srcOf(r).toLowerCase(); // where a rule is from, and the same without regard to capitals
 export const addOwn = l => { own = l; Object.keys(R).forEach(shelve); }; // homebrew sits among the built-in rules
 
 export const TYPES = {

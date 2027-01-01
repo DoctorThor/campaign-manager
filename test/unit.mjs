@@ -239,6 +239,15 @@ test('stat blocks: every built-in monster survives being written out and read ba
     l.forEach((d, i) => { const r = book[i], c = toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') }); assert.deepEqual(d.notes, [], r.n); for (const k of Object.keys(r)) if (!['i', 'xp'].includes(k)) assert.deepEqual(c[k], r[k], `${r.n} ${k}`); });
   }
 });
+test('stat blocks: the source is read, kept and written out', async () => {
+  const { read, toText, EXAMPLE } = await import('../js/stat.js'), { toRule, fromStat } = await import('../js/brew.js'), { srcOf, srcKey, SRD } = await import('../js/rules.js'), rule = d => toRule({ id: 'q', tab: 'monsters', ...fromStat(d, () => 'x') });
+  const put = s => EXAMPLE.replace('CR 2', `CR 2\n${s}`), src = t => { const l = read(t); assert.equal(l.length, 1); assert.deepEqual(l[0].notes, []); return rule(l[0]); };
+  for (const s of ['Source: Tome of Tides, Vol. 2', '**Source** Tome of Tides, Vol. 2', 'Source Tome of Tides, Vol. 2'.replace('. 2', ' 2')]) assert.match(src(put(s)).source, /^Tome of Tides, Vol\.? 2$/, s);
+  const r = src(put('Source: Tome of Tides, Vol. 2')); for (const t of [toText(r), toText(r).replace(/\n+/g, ' ')]) assert.equal(rule(read(t)[0]).source, r.source); assert.deepEqual(rule(read(toText(r))[0]), r);
+  const end = src(EXAMPLE + '\nSource: My own'); assert.equal(end.source, 'My own'); assert.deepEqual(end.r, src(EXAMPLE).r); assert.ok(!('source' in src(EXAMPLE)));
+  assert.equal(rule(read('```statblock\nname: Eel\nac: 12\nhp: 9\nstats: [1, 2, 3, 4, 5, 6]\nsource: [Tome of Tides]\n```')[0]).source, 'Tome of Tides');
+  assert.equal(srcOf({ n: 'Ogre' }), SRD); assert.equal(srcOf({ hb: 'x' }), ''); assert.equal(srcKey({ hb: 'x', source: 'TOME' }), srcKey({ hb: 'y', source: 'Tome' }));
+});
 test('stat blocks: pages copied from books and Markdown', async () => {
   const { read, EXAMPLE } = await import('../js/stat.js'), { OLD, BREW } = await import('./stat-samples.mjs');
   const [a, b] = read(OLD); assert.equal(read(OLD).length, 2); assert.deepEqual([a.title, a.ac, a.an, a.hp, a.hd, a.cr, a.la], ['Mire Drake', 15, 'natural armor', 60, '8d10 + 16', '0.5', undefined]);
