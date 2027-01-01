@@ -14,6 +14,7 @@ import { steps, pagesFor, linked as named, textOf } from './ask.js';
 import * as Up from './rollup.js';
 import { linked } from './gaps.js';
 import { lookOf } from './looks.js';
+import * as Foes from './foes.js';
 import * as Mix from './combine.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
@@ -141,6 +142,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.cal) return calField(t);
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title' || t.dataset.f === 'name') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
+  if (t.dataset.band) { const [en, c] = t.dataset.band.split(' '), e = S.docs.get(en), m = new Set(V.mates(e, c).map(y => y.id)); return S.patch(en, { list: e.list.map(y => m.has(y.id) ? { ...y, init: t.value === '' ? null : +t.value } : y) }); } // all of a band at once
   if (t.dataset.temp) { const [en, c] = t.dataset.temp.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), temp = Math.max(0, Math.floor(+t.value) || 0); t.value = temp || ''; return y.src ? S.patch(y.pc, { temp }) : comb(en, c, { temp }); } // a party member's are kept on their sheet
   if (t.dataset.mark) { const [s, m] = t.dataset.mark.split(' '); return S.patch(s, { marks: S.docs.get(s).marks.map(x => x.id === m ? { ...x, n: t.value } : x) }); }
   if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id), ticked(), trail.length > 0); pictures(dlg); alsoCount(); return document.getElementById(id)?.focus(); }
@@ -214,16 +216,19 @@ const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
 function newEntry(type, title = '', folder = null) { const d = make('entry', { type, title, ...(folder && { folder }), fields: type === 'quest' ? { Status: 'Active' } : {}, body: '', tags: [] }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => $(title ? `#f-${d.id}-body` : `#f-${d.id}-title`)?.focus(), 50); return d; }
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
 const newFight = name => make('enc', { name, list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null });
-const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, conds: [] });
-function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) c.init = die(20) + (c.im || 0); l.push(c); } S.patch(en, { list: l }); }
+const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, cr: m.cr, ...(m.ro && { ro: m.ro }), conds: [] });
+function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) { const k = V.band(c), mate = k && l.filter(x => V.band(x) === k && x.init != null).sort((a, b) => (b.hp > 0) - (a.hp > 0))[0]; c.init = mate ? mate.init : die(20) + (c.im || 0); } l.push(c); } S.patch(en, { list: l }); }
+function fell(en, y, left, was) { // `was` is the damage left over that did it
+  const hp = y.hp; st.over = left > 0 ? { en, c: was ? was.c : y.id, left } : null; comb(en, y.id, { hp: 0 }); draw(); toast(`${y.n} is down`, 'Undo', () => { st.over = was; comb(en, y.id, { hp }); draw(); });
+}
 function hurt(cur, max, temp, k, n) { if (k === 'temp') return { temp: Math.max(temp || 0, n) }; if (k === 'heal') return { hp: Math.min(max, Math.max(0, cur) + n) }; const t = Math.min(temp || 0, n); return { hp: Math.max(0, cur - n + t), temp: (temp || 0) - t }; }
-function doRoll(x, label, adv = 0) {
-  const r = roll(x, adv); if (!r) return toast('Try something like 2d6+3'); st.rolls.unshift({ ...r, x, label, at: Date.now() }); st.rolls.length = Math.min(st.rolls.length, 40);
-  if (dlg.open && $('#dlog')) $('#dlog').innerHTML = rollLog(); else { const t = $('#toast'); toast(''); t.className = 'on rolled' + (r.nat === 20 ? ' crit' : r.nat === 1 ? ' fumble' : ''); t.innerHTML = `<b>${r.total}</b><span>${esc(label || x)}<small>${esc(x)}: ${esc(r.detail)}</small></span>`; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, 6000); }
+function doRoll(x, label, adv = 0, plain) { // `plain` when a 20 is no critical hit
+  const r = roll(x, adv); if (!r) return toast('Try something like 2d6+3'); if (plain && r.nat === 20) r.plain = true; st.rolls.unshift({ ...r, x, label, at: Date.now() }); st.rolls.length = Math.min(st.rolls.length, 40);
+  if (dlg.open && $('#dlog')) $('#dlog').innerHTML = rollLog(); else { const t = $('#toast'); toast(''); t.className = 'on rolled' + (r.nat === 20 && !plain ? ' crit' : r.nat === 1 ? ' fumble' : ''); t.innerHTML = `<b>${r.total}</b><span>${esc(label || x)}<small>${esc(x)}: ${esc(r.detail)}</small></span>`; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, 6000); }
   return r;
 }
 const cameUp = id => [...st.rolls.map(r => r.tab).filter(Boolean), ...Object.values(st.drawn).flat()].find(r => r.id === id); // a result of a random table
-const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
+const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 && !r.plain ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
 async function here() { st.here = new Set(await S.blobKeys()); st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
 async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast(Folder.home() && !Folder.shelf.ok ? 'The folder with your recordings cannot be found.' : Folder.inFolder() ? 'That part is not on this device.' : 'That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
 
@@ -405,7 +410,7 @@ function calField(t) {
 let ready = null; // what was checked and is waiting for a yes
 let opened = null; // a backup that was read and is waiting for a yes
 // What comes back together: a campaign with everything deleted with it, a session with its transcript, and the campaign a lone item belonged to
-const with_ = (h, l) => { const d = h.doc, out = [h]; if (d.kind === 'camp') out.push(...l.filter(x => x.doc.camp === d.id)); if (d.kind === 'sess') out.push(...l.filter(x => x.doc.kind === 'script' && x.doc.sess === d.id)); if (d.kind !== 'camp' && d.camp && S.docs.get(d.camp)?.deleted) out.unshift(...l.filter(x => x.doc.id === d.camp)); return out; };
+const pal = (h, l) => { const d = h.doc, out = [h]; if (d.kind === 'camp') out.push(...l.filter(x => x.doc.camp === d.id)); if (d.kind === 'sess') out.push(...l.filter(x => x.doc.kind === 'script' && x.doc.sess === d.id)); if (d.kind !== 'camp' && d.camp && S.docs.get(d.camp)?.deleted) out.unshift(...l.filter(x => x.doc.id === d.camp)); return out; };
 const sameDoc = (a, b) => { const o = ({ updated, ...x }) => x; return same(o(a), o(b)); };
 // ---- two campaigns into one. st.local.mix is { from, into, off: Set of what stays apart, both }
 function mixDraw() { const top = $('.gaps')?.scrollTop, a = document.activeElement?.id; modal('Combine two campaigns', V.mixBox()); if (top) $('.gaps').scrollTop = top; if (a) document.getElementById(a)?.focus({ preventScroll: true }); }
@@ -421,7 +426,7 @@ function strays() { // what another device sent for a campaign that has been com
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
-  roll(x, el) { doRoll(x, el.dataset.l || ''); },
+  roll(x, el) { doRoll(x, el.dataset.l || '', 0, el.dataset.nocrit); },
   diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form>${V.tabDice()}<ul id="dlog" class="dlog">${rollLog()}</ul>`); },
   dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
   sample() { const l = sample(sid, Rec.localDate()), c = l[0].id; for (const d of l) { if (d.want) { d.list = d.want.flatMap(([i, n]) => { const m = R.monsters.find(x => x.i === i); return m ? Array.from({ length: n }, (_, k) => ({ ...foe(m), ...(n > 1 ? { base: m.n, n: `${m.n} ${k + 1}` } : {}) })) : []; }); d.list.push(...l.filter(x => x.kind === 'pc').map(p => ({ id: sid(), pc: p.id, n: p.name }))); delete d.want; } S.put(d); } pick(c); go('home'); },
@@ -533,9 +538,9 @@ const A = {
     const now = Object.fromEntries(['share', 'gm', 'show', 'told', 'audio', 'camp', 'folder'].filter(k => k in cur || k in h.doc).map(k => [k, cur[k]])); // sharing and recordings stay as they are
     S.keep(id, 'restore'); S.put({ ...h.doc, ...now }); if (st.edit === id) st.edit = null; dlg.close(); draw(); toast('That version is back', 'Undo', () => { S.keep(id, 'restore'); S.put(cur); });
   },
-  async trash() { flush(); const l = await S.trash(), ids = new Set(l.map(h => h.id)), gone = id => ids.has(id), top = l.filter(h => !(h.doc.kind !== 'camp' && h.doc.camp && gone(h.doc.camp)) && !(h.doc.kind === 'script' && gone(h.doc.sess))); modal('Trash', V.trashList(top.map(h => [h, with_(h, l).length]))); },
+  async trash() { flush(); const l = await S.trash(), ids = new Set(l.map(h => h.id)), gone = id => ids.has(id), top = l.filter(h => !(h.doc.kind !== 'camp' && h.doc.camp && gone(h.doc.camp)) && !(h.doc.kind === 'script' && gone(h.doc.sess))); modal('Trash', V.trashList(top.map(h => [h, pal(h, l).length]))); },
   async untrash(key) {
-    const l = await S.trash(), h = l.find(x => x.key === +key); if (!h) return A.trash(); const all = with_(h, l);
+    const l = await S.trash(), h = l.find(x => x.key === +key); if (!h) return A.trash(); const all = pal(h, l);
     for (const x of all) S.put(x.doc); if (h.doc.kind === 'camp') pick(h.doc.id); await here(); toast(all.length > 1 ? `${titleOf(h.doc)} is back, with ${all.length - 1} more` : `${titleOf(h.doc)} is back`, 'Open', () => go(KIND[h.doc.kind] ? 'd-' + h.doc.id : 'home')); A.trash();
   },
   // two campaigns into one
@@ -584,16 +589,22 @@ const A = {
     toast(l.length > 1 ? `Deleted ${l.length} encounters` : `Deleted ${titleOf(l[0])}`, 'Undo', () => { const at = Date.now(); l.forEach((e, i) => S.put(e, 'local', at + i)); }); // a moment apart, so they come back in the same order
   },
   pickMon: id => picker('Add a monster', 'monsters', 'addMon', id), addMon(x) { const [en, i] = x.split(' '), m = R.monsters.find(y => y.i === i); addFoes(en, [foe(m)]); toast('Added ' + m.n); },
-  addOwn(x) { const [en, id] = x.split(' '), d = S.docs.get(id), n = k => parseInt(d.fields?.[k]) || 0, cr = String(d.fields?.CR || '').split('/'), c = cr[1] ? cr[0] / cr[1] : +cr[0] || 0, hp = n('HP') || 1; addFoes(en, [{ id: sid(), from: id, n: titleOf(d), ac: n('AC') || 10, hp, max: hp, im: n('Initiative bonus'), xp: XP[c] || 0, conds: [] }]); toast('Added ' + titleOf(d)); },
+  addFive(x) { const [en, i] = x.split(' '), m = R.monsters.find(y => y.i === i); addFoes(en, [1, 2, 3, 4, 5].map(() => foe(m))); toast(`Added 5 × ${m.n}`); },
+  addOwn(x) { const [en, id] = x.split(' '), d = S.docs.get(id), n = k => parseInt(d.fields?.[k]) || 0, cr = String(d.fields?.CR || '').split('/'), c = cr[1] ? cr[0] / cr[1] : +cr[0] || 0, hp = n('HP') || 1; addFoes(en, [{ id: sid(), from: id, n: titleOf(d), ac: n('AC') || 10, hp, max: hp, im: n('Initiative bonus'), xp: XP[c] || 0, ...(d.fields?.CR && { cr: c }), conds: [] }]); toast('Added ' + titleOf(d)); },
   addParty(en) { const have = new Set((S.docs.get(en).list || []).map(c => c.pc)), l = live('pc').filter(p => p.active !== false && !have.has(p.id)); if (!l.length) return toast(live('pc').length ? 'The party is already here.' : 'Add characters to your party first.'); S.patch(en, { list: [...(S.docs.get(en).list || []), ...l.map(p => ({ id: sid(), pc: p.id, n: p.name }))] }); },
   addCustom(en) { modal('Add someone else', `<form data-form="custom" data-x="${en}" class="grid"><label class="fld"><span>Name</span><input id="cn" name="n" required autocomplete="off"></label>${[['ac', 'Armor Class', 12], ['hp', 'Hit points', 10], ['im', 'Initiative bonus', 0]].map(([k, t, v]) => `<label class="fld"><span>${t}</span><input id="c${k}" name="${k}" type="number" inputmode="numeric" value="${v}"></label>`).join('')}<label class="chk"><input type="checkbox" name="ally" id="cally"> On the party’s side</label><button class="go">Add</button></form>`); },
-  startEnc(en) { const e = S.docs.get(en); if (!e.list?.length) return toast('Add someone to fight first.'); const list = e.list.map(c => ({ ...c, init: c.init ?? die(20) + (c.pc ? V.initOf(S.docs.get(c.pc) || {}) : c.im || 0) })), n = { ...e, list }; S.patch(en, { list, round: 1, turn: V.order(n)[0].id }); toast('Initiative rolled. Type over any number to change it.'); },
-  turn(x) { const [en, s] = x.split(' '), e = S.docs.get(en), l = V.order(e); if (!l.length) return; let i = l.findIndex(c => c.id === e.turn), r = e.round; const alive = c => { const y = V.resolve(c); return y.pc || y.hp > 0; }; for (let n = 0; n < l.length; n++) { i += +s; if (i >= l.length) { i = 0; r++; } if (i < 0) { if (r <= 1) return; i = l.length - 1; r--; } if (alive(l[i])) break; } S.patch(en, { turn: l[i].id, round: r }); setTimeout(() => $('.fight .cur')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); },
-  endEnc(en) { const e = S.docs.get(en); S.patch(en, { round: 0, turn: null, list: e.list.map(c => ({ ...c, init: null, ...(c.pc ? {} : { hp: c.max, temp: 0, conds: [] }) })) }); toast('Fight ended and foes reset', 'Undo', () => S.patch(en, { round: e.round, turn: e.turn, list: e.list })); },
+  startEnc(en) { const e = S.docs.get(en); if (!e.list?.length) return toast('Add someone to fight first.'); const one = new Map(e.list.filter(c => c.init != null).map(c => [V.band(c), c.init])), roll1 = c => { const k = V.band(c); if (k && one.has(k)) return one.get(k); const r = die(20) + (c.pc ? V.initOf(S.docs.get(c.pc) || {}) : c.im || 0); if (k) one.set(k, r); return r; }, list = e.list.map(c => ({ ...c, init: c.init ?? roll1(c) })), n = { ...e, list }; S.patch(en, { list, round: 1, turn: V.order(n)[0].id }); toast('Initiative rolled. Type over any number to change it.'); },
+  turn(x) { const [en, s] = x.split(' '), e = S.docs.get(en), l = V.turnsOf(e); if (!l.length) return; let i = l.findIndex(t => t.some(c => c.id === e.turn)), r = e.round; const alive = t => t.some(c => c.pc || c.hp > 0); st.over = null; for (let n = 0; n < l.length; n++) { i += +s; if (i >= l.length) { i = 0; r++; } if (i < 0) { if (r <= 1) return; i = l.length - 1; r--; } if (alive(l[i])) break; } S.patch(en, { turn: (l[i].find(c => c.pc || c.hp > 0) || l[i][0]).id, round: r }); setTimeout(() => $('.fight .cur')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); },
+  endEnc(en) { const e = S.docs.get(en); st.over = null; S.patch(en, { round: 0, turn: null, list: e.list.map(c => ({ ...c, init: null, ...(c.pc ? {} : { hp: c.max, temp: 0, conds: [] }) })) }); toast('Fight ended and foes reset', 'Undo', () => S.patch(en, { round: e.round, turn: e.turn, list: e.list })); },
   openC(k) { st.open[k] = !st.open[k]; draw(); },
   cCond(x) { const [en, c, ...n] = x.split(' '), name = n.join(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), l = y.conds || [], next = l.includes(name) ? l.filter(z => z !== name) : [...l, name]; y.pc ? S.patch(y.pc, { conds: next }) : comb(en, c, { conds: next }); },
   dupC(x) { const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); addFoes(en, [{ ...y, id: sid(), n: y.base || y.n, base: undefined, hp: y.max, temp: 0, conds: [], init: null }]); },
-  rmC(x) { const [en, c] = x.split(' '), e = S.docs.get(en); if (e.turn === c && e.list.length > 1) A.turn(en + ' 1'); const e2 = S.docs.get(en), old = e2.list; S.patch(en, { list: old.filter(y => y.id !== c) }); toast('Removed', 'Undo', () => S.patch(en, { list: old })); },
+  gangN(x) { const i = x.lastIndexOf(' '); st.local['n' + x.slice(0, i)] = +x.slice(i + 1); draw(); },
+  minUp(x) { const [en, c] = x.split(' '); comb(en, c, { hp: S.docs.get(en).list.find(y => y.id === c).max }); },
+  overTake(x) { const [en, c] = x.split(' '), v = st.over, y = S.docs.get(en).list.find(z => z.id === c); if (!v || !(y?.hp > 0)) return; fell(en, y, v.left - y.max, v); },
+  overDone() { st.over = null; draw(); },
+  rmBand(x) { const [en, c] = x.split(' '), e = S.docs.get(en), m = new Set(V.mates(e, c).map(y => y.id)), was = { turn: e.turn, round: e.round }; if (m.has(e.turn) && e.list.length > m.size) A.turn(en + ' 1'); S.patch(en, { list: e.list.filter(y => !m.has(y.id)) }); toast('Removed', 'Undo', () => S.patch(en, { list: e.list, ...was })); },
+  rmC(x) { const [en, c] = x.split(' '), e = S.docs.get(en); if (e.turn === c && e.list.length > 1) { const m = V.mates(e, c).filter(y => y.id !== c); if (m.length) S.patch(en, { turn: m[0].id }); else A.turn(en + ' 1'); } const e2 = S.docs.get(en), old = e2.list; S.patch(en, { list: old.filter(y => y.id !== c) }); toast('Removed', 'Undo', () => S.patch(en, { list: old })); },
   // random tables
   tabNew() { modal('New table', V.tabNew()); },
   tabMake(i) { const [n, , rows, dice] = Tab.STARTERS[i] || ['', '', '']; const d = make('table', { title: n && V.freeName(n, '', V.tables), rows, ...(dice && { dice }), gm: true }); dlg.close(); if (!n) st.edit = d.id; go('d-' + d.id); if (!n) setTimeout(() => $(`#f-${d.id}-title`)?.focus(), 60); },
@@ -772,6 +783,10 @@ const FORM = {
   dice(f) { doRoll(f.x.value, '', st.adv); },
   hp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const d = S.docs.get(x), o = hurt(d.hp || 0, d.max || 0, d.temp, k, n); f.n.value = ''; if (o.hp > 0) o.ds = {}; S.patch(x, o); },
   chp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const [en, c] = x.split(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), o = hurt(y.hp, y.max, y.src?.temp ?? y.temp, k, n); f.n.value = ''; y.pc ? S.patch(y.pc, o) : comb(en, c, o); if (y.src && k === 'dmg' && y.conds?.length === 0 && o.hp === 0) toast(`${y.n} is down`); },
+  mhit(f, x, k) { // a minion: an attack or a failed save fells it whatever the damage, and the rest may carry over
+    const n = Math.floor(+f.n.value) || 0, other = k === 'other'; if (other && !(n > 0)) return f.n.focus(); const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); f.n.value = ''; st.over = null;
+    if (!Foes.falls(y.max, n, other)) { toast(`${n} is less than its ${y.max} hit points, so ${y.n} takes nothing`); return draw(); } fell(en, y, other ? 0 : n - y.max, null);
+  },
   custom(f, en) { addFoes(en, [{ id: sid(), n: f.n.value.trim(), ac: +f.ac.value, hp: +f.hp.value || 1, max: +f.hp.value || 1, im: +f.im.value || 0, xp: 0, conds: [], ally: f.ally.checked }]); dlg.close(); },
   async ddb(f, x) {
     const lines = f.l.value.split(/[\n,]+|\s+(?=https?:)/).map(s => s.trim()).filter(Boolean), b = f.querySelector('.go'), left = [], errs = [], label = b.textContent; b.disabled = true; b.textContent = 'Reading D&D Beyond…'; let n = 0;
