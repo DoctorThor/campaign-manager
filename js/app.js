@@ -3,7 +3,7 @@ import { R, TYPES, PLURAL, XP, CLASSES, loadRules, addOwn, mod, slotsFor } from 
 import { ONE, blank, toRule, fromRule, fromStat } from './brew.js';
 import { read as readStats, toText, EXAMPLE } from './stat.js';
 import * as V from './views.js';
-import { esc } from './md.js';
+import { esc, LINK } from './md.js';
 import { roll, d as die } from './dice.js';
 import * as Rec from './rec.js';
 import * as Sync from './sync.js';
@@ -22,6 +22,7 @@ import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import { desk, phone, host } from './host.js';
 import * as Pub from './publish.js';
+import * as Tab from './tables.js';
 import { broken, isShared } from './public.js';
 import * as Folder from './folder.js';
 import * as Far from './measure.js';
@@ -37,8 +38,8 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
-const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], brew: ['rules', V.brew] };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, tables: V.tabs, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
+const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], table: ['world', V.table], brew: ['rules', V.brew] };
 
 function draw() {
   V.fresh(); stale = false; route = location.hash.slice(1) || 'home'; if (route !== lastRoute) st.peek = new Set();
@@ -50,13 +51,14 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline', 'images', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
+  if (['graph', 'timeline', 'images', 'tables', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
   const folds = () => { const n = {}; return [...main.querySelectorAll('details')].map(e => { const k = e.querySelector('summary')?.textContent || ''; n[k] = (n[k] || 0) + 1; return [k + n[k], e]; }); }, was = same ? new Map(folds().map(([k, e]) => [k, e.open])) : null; // boxes and cards stay as they were folded
   main.innerHTML = html; if (was?.size) for (const [k, e] of folds()) if (was.has(k)) e.open = was.get(k);
+  for (const t of main.querySelectorAll('.tabs>.on')) { const p = t.parentNode; if (t.offsetLeft - p.offsetLeft + t.offsetWidth > p.clientWidth) p.scrollLeft = t.offsetLeft - p.offsetLeft - 30; } // on a phone the chosen tab may lie past the edge
   typed.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; });
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
@@ -84,6 +86,7 @@ async function pictures(root = document) { for (const e of root.querySelectorAll
 const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
 S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
+  if (why === 'typing' && $('#tabp') && route === 'd-' + id) $('#tabp').innerHTML = V.tabSee(S.docs.get(id));
   V.dirtyIndex(); changed = true; edits++; if (why !== 'remote') Sync.schedule();
   if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
   clearTimeout(widgetSoon); widgetSoon = setTimeout(() => { widget(); calWidget(); }, 800);
@@ -102,19 +105,21 @@ function setField(el, why) {
   let v = el.value; if (t === 'n') v = v === '' ? null : +v;
   if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
   if (f === 'active') v = v === 'true';
-  if (f === 'title' && ['entry', 'brew'].includes(d.kind) || f === 'name' && d.kind === 'enc') return rename(d, v, why, f);
+  if (f === 'title' && ['entry', 'brew', 'table'].includes(d.kind) || f === 'name' && d.kind === 'enc') return rename(d, v, why, f);
   const ks = f.split('.'), copy = structuredClone(d); let o = copy; while (ks.length > 1) { const k = ks.shift(), own = Array.isArray(o) && o.find(x => x.id === k); if (Array.isArray(o) && !own && !o[k]) return; o = own || (o[k] ??= {}); } o[ks[0]] = v;
   S.patch(doc, { [f.split('.')[0]]: copy[f.split('.')[0]] }, why);
 }
 let oldTitle = {};
 function rename(d, v, why, f = 'title') { oldTitle[d.id] ??= d[f] || ''; S.patch(d.id, { [f]: v }, why); }
 function relink(id) { // once a page has a new name, links to the old one follow it
-  const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; const to = d?.kind === 'enc' ? d.name : d?.title, enc = d?.kind === 'enc'; if (!was || !d || d.deleted || was === to || !to?.trim() || (enc ? V.fights(was).length : V.find(was))) return; let n = 0;
-  // A fight and a page can share a name. Then a card belongs to the fight and a link to the page
-  const card = enc || !V.fights(was).length, plain = !enc || !V.find(was);
-  const re = new RegExp('(!?)\\[\\[\\s*' + was.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (m, p, a) => (p ? card : plain) ? `${p}[[${to}${a || ''}]]` : m) : s;
+  const was = oldTitle[id], d = S.docs.get(id); delete oldTitle[id]; const to = d?.kind === 'enc' ? d.name : d?.title, enc = d?.kind === 'enc', tab = d?.kind === 'table';
+  if (tab && was !== undefined && !d.deleted && to?.trim() && V.tables(to).length > 1) { const name = V.freeName(to, id, V.tables); S.patch(id, { title: name }); oldTitle[id] = was ?? to; toast(`Another table is called ${to}, so this one is now ${name}`); return relink(id); }
+  if (!was || !d || d.deleted || was === to || !to?.trim() || (enc ? V.fights(was).length : tab ? V.tables(was).length : V.find(was))) return; let n = 0;
+  // A fight, a table and a page can share a name. Then a card belongs to the fight, or else the table, and a link to the page. Inside tables a link means the table first
+  const fight = V.fights(was).length > 0, other = V.tables(was).length > 0, card = enc || (!fight && (tab || !other)), plain = enc ? !V.find(was) : !tab || (!V.find(was) && !fight); let inTab = false;
+  const re = new RegExp('(!?)\\[\\[\\s*' + was.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (m, p, a) => (p && /^\|\s*table\s*$/i.test(a || '') ? tab : p ? card : inTab ? tab || (plain && !other) : plain) ? `${p}[[${to}${a || ''}]]` : m) : s;
   if (enc && !/[[\]|]/.test(to) && V.fights(to).length > 1 && ['entry', 'sess', 'image', 'pc'].flatMap(live).some(x => JSON.stringify(x) !== JSON.stringify(x, (_, y) => fix(y)))) { const name = V.freeName(to, id); S.patch(id, { name }); oldTitle[id] = was; toast(`Another fight is called ${to}, so this one is now ${name}`); return relink(id); }
-  for (const x of ['entry', 'pc', 'sess', 'map', 'image'].flatMap(live)) { const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
+  for (const x of ['entry', 'pc', 'sess', 'map', 'image', 'table'].flatMap(live)) { inTab = x.kind === 'table'; const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features', 'rows']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
   if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
 }
 function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null; delete e.dataset.dirty; setField(e, 'typing'); } }
@@ -160,10 +165,10 @@ document.addEventListener('focusout', () => setTimeout(tryDraw, 60));
 let acList = [], acI = 0, acCard = false;
 function autolink(t) {
   const box = $('#ac'); if (!box) return; const at = t.closest('.ta'); if (box.parentNode !== at) at.append(box); const m = t.value.slice(0, t.selectionStart).match(/(!?)\[\[([^\[\]|\n]{0,60})$/); if (!m) { box.hidden = true; return; }
-  const q = m[2].toLowerCase(), own = [...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf); acCard = !!m[1]; if (acCard && !q.trim()) { box.hidden = true; return; } acList = [...new Set(acCard ? V.cardNames() : [...own, ...live('enc').map(titleOf)])].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
+  const q = m[2].toLowerCase(), own = [...['entry', 'pc', 'sess', 'map'].flatMap(live), ...S.list('brew').filter(d => d.title?.trim())].map(titleOf); acCard = !!m[1]; if (acCard && !q.trim()) { box.hidden = true; return; } acList = [...new Set(acCard ? V.cardNames() : [...own, ...live('enc').map(titleOf), ...live('table').map(titleOf)])].filter(x => x.toLowerCase().includes(q)).sort((a, b) => a.toLowerCase().indexOf(q) - b.toLowerCase().indexOf(q) || a.localeCompare(b)).slice(0, 6);
   if (!acCard && q.trim() && !acList.some(x => x.toLowerCase() === q)) acList.push(m[2].trim()); acI = 0; box.hidden = !acList.length; acShow();
 }
-const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${acCard || V.find(x) ? '' : V.fights(x).length ? ' <small>fight</small>' : ' <small>new page</small>'}</button>`).join(''); };
+const acShow = () => { $('#ac').innerHTML = acList.map((x, i) => `<button data-act="ac" data-x="${i}" class="${i === acI ? 'on' : ''}">${esc(x)}${acCard || V.find(x) ? '' : V.fights(x).length ? ' <small>fight</small>' : V.tables(x).length ? ' <small>table</small>' : ' <small>new page</small>'}</button>`).join(''); };
 function acPick(i) { const t = $('#ac').closest('.ta').querySelector('textarea,input'), p = t.selectionStart, a = t.value.slice(0, p).replace(/\[\[[^\[\]\n]*$/, '[[' + acList[i] + ']]'), b = t.value.slice(p).replace(/^\]\]/, ''); t.value = a + b; t.focus(); t.setSelectionRange(a.length, a.length); $('#ac').hidden = true; t.dispatchEvent(new Event('input', { bubbles: true })); }
 addEventListener('keydown', e => {
   const tb = e.target.closest?.('[role=tab]'), step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (tb && step && !e.altKey) { const l = [...tb.parentNode.children]; e.preventDefault(); return l[(l.indexOf(tb) + step + l.length) % l.length].click(); }
@@ -215,14 +220,15 @@ function doRoll(x, label, adv = 0) {
   if (dlg.open && $('#dlog')) $('#dlog').innerHTML = rollLog(); else { const t = $('#toast'); toast(''); t.className = 'on rolled' + (r.nat === 20 ? ' crit' : r.nat === 1 ? ' fumble' : ''); t.innerHTML = `<b>${r.total}</b><span>${esc(label || x)}<small>${esc(x)}: ${esc(r.detail)}</small></span>`; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, 6000); }
   return r;
 }
-const rollLog = () => st.rolls.map(r => `<li><b class="${r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
+const cameUp = id => [...st.rolls.map(r => r.tab).filter(Boolean), ...Object.values(st.drawn).flat()].find(r => r.id === id); // a result of a random table
+const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
 async function here() { st.here = new Set(await S.blobKeys()); st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
 async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast(Folder.home() && !Folder.shelf.ok ? 'The folder with your recordings cannot be found.' : Folder.inFolder() ? 'That part is not on this device.' : 'That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
 
 // ---- the search palette and pickers
 function palette(q) {
-  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map', 'image'].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.fields, d.notes, d.kind === 'sess' && writing(d), (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
-  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map', image: 'Image' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
+  q = q.trim(); const l = q.toLowerCase(), all = V.visible(['entry', 'pc', 'sess', 'enc', 'map', 'image', ...(st.playerView ? [] : ['table'])].flatMap(live)), hit = all.map(d => { const t = titleOf(d).toLowerCase(); return [d, !l ? 4 - d.updated / 1e14 : t === l ? 0 : t.startsWith(l) ? 1 : t.includes(l) ? 2 : (d.tags || []).some(x => x.toLowerCase().includes(l)) ? 3 : JSON.stringify([d.body, d.rows, d.fields, d.notes, d.kind === 'sess' && writing(d), (d.marks || []).map(m => m.n)]).toLowerCase().includes(l) && !st.playerView ? 4 : d.kind === 'sess' && l.length > 2 && !st.playerView && Ear.lowText(d.id).includes(l) ? 5 : 9]; }).filter(x => x[1] < 9).sort((a, b) => a[1] - b[1]).slice(0, 12);
+  const name = { pc: 'Party', sess: 'Session', enc: 'Encounter', map: 'Map', image: 'Image', table: 'Random table' }, rule = l.length > 1 ? Object.keys(R).flatMap(t => R[t].filter(x => x.n.toLowerCase().includes(l) && !(x.gm && st.playerView)).sort((a, b) => !!b.hb - !!a.hb).slice(0, 4).map(x => [t, x])) : [];
   $('#palr').innerHTML = hit.map(([d, n]) => `<li><a href="#d-${d.id}"${n === 5 ? ` data-said="${esc(q)}"` : ''}><b>${esc(titleOf(d))}</b><small>${n === 5 ? 'Said in session' : name[d.kind] || TYPES[d.type]?.[0] || ''}</small></a></li>`).join('') + rule.map(([t, x]) => `<li><button data-act="rule" data-x="${t} ${esc(x.i)}"><b>${esc(x.n)}${x.hb ? ' <em>Yours</em>' : ''}</b><small>${{ monsters: 'Monster', spells: 'Spell', items: 'Magic item', conditions: 'Condition' }[t]}</small></button></li>`).join('') + (q && !st.playerView && !V.find(q) ? `<li><button data-act="createLinked" data-x="${esc(q)}"><b>Create “${esc(q)}”</b><small>New page</small></button></li>` : '');
 }
 let pk = null;
@@ -370,7 +376,7 @@ const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
   roll(x, el) { doRoll(x, el.dataset.l || ''); },
-  diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form><ul id="dlog" class="dlog">${rollLog()}</ul>`); },
+  diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form>${V.tabDice()}<ul id="dlog" class="dlog">${rollLog()}</ul>`); },
   dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
   sample() { const l = sample(sid, Rec.localDate()), c = l[0].id; for (const d of l) { if (d.want) { d.list = d.want.flatMap(([i, n]) => { const m = R.monsters.find(x => x.i === i); return m ? Array.from({ length: n }, (_, k) => ({ ...foe(m), ...(n > 1 ? { base: m.n, n: `${m.n} ${k + 1}` } : {}) })) : []; }); d.list.push(...l.filter(x => x.kind === 'pc').map(p => ({ id: sid(), pc: p.id, n: p.name }))); delete d.want; } S.put(d); } pick(c); go('home'); },
   look(k) { const c = S.docs.get(st.camp); if (c && lookOf(c) !== k) { S.put({ ...c, look: k }); draw(); } },
@@ -408,7 +414,7 @@ const A = {
     const first = `> [!${k}]${name ? ' ' + name : ''}`, text = first + '\n' + (s.trim() ? s.trim() : body).split('\n').map(l => l ? '> ' + l : '>').join('\n'); return name ? { text, from: first.length - name.length, to: first.length } : { text, from: first.length + 3, to: text.length }; }); },
   cardMenu() { if (!hold()) return; modal('Add a fight or stat block', `<input id="cq" data-live="card" type="search" placeholder="Fight, monster, spell, magic item" aria-label="Search" autocomplete="off"><ul class="pick" id="cards">${V.cardRows('')}</ul>`); $('#cq').focus(); },
   cardPut(x) {
-    const [k, i] = x.split(' '); if (k === 'page') return putCard(titleOf(S.docs.get(i))); if (k !== 'fight') { const r = R[k].find(y => y.i === i), c = V.cardOf(r.n); return putCard(r.n, c.r === r ? '' : V.KIND[k]); }
+    const [k, i] = x.split(' '); if (k === 'page') return putCard(titleOf(S.docs.get(i))); if (k === 'table') { const n = titleOf(S.docs.get(i)); return putCard(n, V.fights(n).length ? 'table' : ''); } if (k !== 'fight') { const r = R[k].find(y => y.i === i), c = V.cardOf(r.n); return putCard(r.n, c.r === r ? '' : V.KIND[k]); }
     let name = titleOf(S.docs.get(i)); if (V.fights(name)[0]?.id !== i) { const was = name; name = V.freeName(name, i); S.patch(i, { name }); toast(`Another fight is called ${was}, so this one is now ${name}`); } putCard(name);
   },
   cardNew(q) { const name = V.freeName(q.replace(/[[\]|]/g, '').trim() || 'New fight'); newFight(name); putCard(name); },
@@ -465,7 +471,7 @@ const A = {
     const d = S.docs.get(id); if (rec.on && (rec.sess === id || d.kind === 'camp')) return toast('Stop recording first.');
     if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
     const tr = d.kind === 'sess' && Ear.script(id); if (Ear.job.sess === id) Ear.stop();
-    flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(d.kind === 'image' ? 'images' : KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
+    flush(); st.edit = null; S.remove(id); if (tr) S.remove(tr.id); go(d.kind === 'image' ? 'images' : d.kind === 'table' ? 'tables' : KIND[d.kind][0]); toast(`Deleted ${titleOf(d)}`, 'Undo', () => { S.put(d); if (tr) S.put(tr); go('d-' + id); });
   },
   // earlier versions and the trash
   async history(id) { flush(); const d = S.docs.get(id); if (!d || d.deleted) return; modal(`History of ${titleOf(d)}`, V.histList(d, await S.history(id))); },
@@ -536,6 +542,23 @@ const A = {
   cCond(x) { const [en, c, ...n] = x.split(' '), name = n.join(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), l = y.conds || [], next = l.includes(name) ? l.filter(z => z !== name) : [...l, name]; y.pc ? S.patch(y.pc, { conds: next }) : comb(en, c, { conds: next }); },
   dupC(x) { const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); addFoes(en, [{ ...y, id: sid(), n: y.base || y.n, base: undefined, hp: y.max, temp: 0, conds: [], init: null }]); },
   rmC(x) { const [en, c] = x.split(' '), e = S.docs.get(en); if (e.turn === c && e.list.length > 1) A.turn(en + ' 1'); const e2 = S.docs.get(en), old = e2.list; S.patch(en, { list: old.filter(y => y.id !== c) }); toast('Removed', 'Undo', () => S.patch(en, { list: old })); },
+  // random tables
+  tabNew() { modal('New table', V.tabNew()); },
+  tabMake(i) { const [n, , rows, dice] = Tab.STARTERS[i] || ['', '', '']; const d = make('table', { title: n && V.freeName(n, '', V.tables), rows, ...(dice && { dice }), gm: true }); dlg.close(); if (!n) st.edit = d.id; go('d-' + d.id); if (!n) setTimeout(() => $(`#f-${d.id}-title`)?.focus(), 60); },
+  tabRoll(id) { // on its own page, in a list, in a note or from the dice
+    flush(); const d = S.docs.get(id), r = d && Tab.draw(d, V.tableIn); if (!r) return toast('This table has no results yet.');
+    Object.assign(r, { id: sid(), of: titleOf(d) }); st.drawn[id] = [r, ...(st.drawn[id] || [])].slice(0, 40); st.rolls.unshift({ tab: r }); st.rolls.length = Math.min(st.rolls.length, 40); if (dlg.open && $('#dlog')) { $('#dlog').innerHTML = rollLog(); dlg.scrollTop = 0; refresh(); } else draw();
+  },
+  tabNote(x) { // writes it into the live notes of a session
+    flush(); const r = cameUp(x), s = V.noteSpot(); if (!r || !s) return; const line = `**${r.of}:** ${r.text}`; r.kept = s.id; S.patch(s.id, { notes: [(s.notes || '').trimEnd(), line].filter(Boolean).join('\n\n') }); if ($('#dlog')) $('#dlog').innerHTML = rollLog(); refresh();
+    toast(`Added to the live notes of ${titleOf(s)}`, 'Undo', () => { const n = S.docs.get(s.id)?.notes || '', at = n.lastIndexOf(line); r.kept = null; if (at >= 0) S.patch(s.id, { notes: (n.slice(0, at).trimEnd() + n.slice(at + line.length)).trimStart() }); if ($('#dlog')) $('#dlog').innerHTML = rollLog(); refresh(); });
+  },
+  async tabCopy(x, el) { await navigator.clipboard.writeText(cameUp(x).text.replace(LINK, (_, t, a) => a || t)); el.textContent = 'Copied'; },
+  tabMenu() { if (hold()) modal('Random table', V.tabMenu()); },
+  tabType(id) { // at the cursor, in place of what was selected
+    const r = Tab.draw(S.docs.get(id), V.tableIn), t = document.getElementById(slot?.id); dlg.close(); if (!r || !t) return; if (!r.text) return toast('It came up with nothing. Try again.'); const a = Math.min(slot.a, t.value.length), b = Math.min(slot.b, t.value.length), gap = a && !/[\s(“"'\[]/.test(t.value[a - 1]) ? ' ' : '';
+    t.value = t.value.slice(0, a) + gap + r.text + t.value.slice(b); const at = a + gap.length; t.focus(); t.setSelectionRange(at + r.text.length, at + r.text.length); t.dispatchEvent(new Event('input', { bubbles: true })); flush(); toast(r.how.join('. '));
+  },
   // rules
   rtab(k) { st.rules = { tab: k, q: '', f: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
   rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
@@ -563,7 +586,7 @@ const A = {
   newSess() { const n = Math.max(0, ...live('sess').map(s => s.num || 0)) + 1, d = make('sess', { title: `Session ${n}`, num: n, date: Rec.localDate(), notes: '', marks: [], audio: [], ...(V.cal() && { day: Cal.text(V.cal(), V.cal().now) }) }); st.edit = d.id; go('d-' + d.id); },
   sessTab(x) { const [id, k] = x.split(' '); flush(); toTab(id, k); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   fromLast(id) { flush(); S.patch(id, { recap: lastSummary(S.docs.get(id), live('sess')) }); },
-  usePick(id) { flush(); modal('Add pages and fights', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
+  usePick(id) { flush(); modal('Add pages, fights and tables', `<input id="uq" data-live="use" data-x="${id}" type="search" placeholder="Search" aria-label="Search" autocomplete="off"><ul class="pick" id="uses">${V.useRows(id, '')}</ul>`); $('#uq').focus(); },
   useAdd(x) { const [id, to] = x.split(' '), l = S.docs.get(id).use || []; S.patch(id, { use: l.some(u => u.to === to) ? l.filter(u => u.to !== to) : [...l, { id: sid(), to }] }); $('#uses').innerHTML = V.useRows(id, $('#uq').value); $(`[data-act=useAdd][data-x="${x}"]`)?.focus(); },
   async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { micFailed(e); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); Folder.run(); toTab(s, 'during'); go('d-' + s); refresh(); },
@@ -914,7 +937,7 @@ async function ddbUpdate(asked) {
 async function pack(k) {
     const out = [], used = new Set(), trees = new Map(), at = d => { if (!trees.has(d.camp)) trees.set(d.camp, tree(S.docs.get(d.camp)?.folders)); return trees.get(d.camp).path(d.folder).map(f => fileName(f.n)).join('/') || PLURAL[d.type] || 'Notes'; }, y = o => '---\n' + Object.entries(o).filter(([, v]) => v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)).map(([a, v]) => `${JSON.stringify(a)}: ${JSON.stringify(v)}`).join('\n') + '\n---\n\n', uniq = n => { let x = n, i = 2; while (used.has(x.toLowerCase())) x = `${n} (${i++})`; used.add(x.toLowerCase()); return x + '.md'; };
     const all = [...S.docs.values()].filter(d => !d.deleted && d.kind !== 'conf'), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
-    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${at(d)}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
+    for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${at(d)}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'table') { const p = Tab.parse(d.rows, d.dice); out.push({ name: uniq(`${cn(d.camp)}/Tables/${n}`), data: `| ${Tab.diceOf(p)} | Result |\n|---|---|\n` + p.rows.map(r => `| ${Tab.numbers(r)} | ${r.t.replace(/\|/g, '\\|')} |`).join('\n') + '\n' }); } if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
     for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
