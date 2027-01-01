@@ -11,6 +11,7 @@ import * as Ear from './scribe.js';
 import * as Talk from './speak.js';
 import { misheard } from './mentions.js';
 import { steps, pagesFor, linked as named, textOf } from './ask.js';
+import * as Up from './rollup.js';
 import { linked } from './gaps.js';
 import { lookOf } from './looks.js';
 import * as Foes from './foes.js';
@@ -147,6 +148,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.show) { flush(); const d = S.docs.get(t.dataset.show); S.patch(d.id, { show: { ...d.show, [t.dataset.k]: t.checked } }); const id = t.id; dlg.querySelector('.share').outerHTML = V.shareBox(S.docs.get(d.id), ticked(), trail.length > 0); pictures(dlg); alsoCount(); return document.getElementById(id)?.focus(); }
   if (t.dataset.tick) { const [s, k, i, by] = t.dataset.tick.split(' '); return S.patch(s, { [k]: S.docs.get(s)[k].map(x => x.id === i ? { ...x, done: t.checked ? by : '' } : x) }); }
   if (t.dataset.sb) { sb.list[t.dataset.sb].on = t.checked; return statCount(); } if (t.dataset.sbh) { sb.list[t.dataset.sbh].how = t.value; return; }
+  if (t.dataset.ru) return rollSet(t); if (t.dataset.rk) { const w = st.local.ro, k = t.dataset.rk; if (t.checked) { w.on.add(k); rollRow(w, k); } else { w.on.delete(k); delete w.v[k]; } return rollDraw(); }
   if (t.dataset.mix) { const m = st.local.mix; t.checked ? m.off.delete(t.dataset.mix) : m.off.add(t.dataset.mix); return mixDraw(); }
   if (t.name === 'mixb') { st.local.mix.both = t.value === '1'; return mixDraw(); }
   if (t.id === 'mixf' || t.id === 'mixi') { const m = st.local.mix; t.id === 'mixf' ? mixTo(t.value, t.value === m.into ? m.from : m.into) : mixTo(t.value === m.from ? m.into : m.from, t.value); return mixDraw(); }
@@ -272,13 +274,13 @@ function statDraw() {
 function statCount() { const b = $('[data-act=statAdd]'), n = sb.list.filter(x => x.on).length; if (b) { b.textContent = n ? `Add ${n} monster${n > 1 ? 's' : ''}` : 'Nothing chosen'; b.disabled = !n; } }
 // ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
 function begin(type, title = '', folder = null) {
-  const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value === '1'); if (how?.value !== '1') return newEntry(type, title, folder);
-  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '', folder }; askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
+  const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value); if (how?.value === '2' && Up.can(type, '')) return rollUp({ type, name: title, folder }); if (how?.value !== '1') return newEntry(type, title, folder);
+  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '', folder, cult: '', v: {} }; lastCult().then(c => { const w = st.local.ask; if (w && !w.c && c) { w.cult = c; w.c = Up.culture(c); const e = $('#wc'); if (e) e.value = c; } }); askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
 }
 const askSteps = () => steps(TYPES[st.local.ask.type][1]);
 function askDraw() {
   const w = st.local.ask, all = askSteps(), k = all[w.i], d = S.docs.get(w.id); w.val = k === '' ? w.name : k === 'body' ? w.text : k === 'secret' ? w.secret : d.fields?.[k] || '';
-  modal(`New ${TYPES[w.type][0].toLowerCase()}`, V.askBox(w, d, all)); const e = $('#wq'); e.focus(); e.oninput = () => { w.val = e.value; if (w.i && w.i < all.length - 1) $('#wqn').textContent = w.val.trim() ? 'Next' : 'Skip'; };
+  modal(`New ${TYPES[w.type][0].toLowerCase()}`, V.askBox(w, d, all, rollable(w.type).includes(k) || (k === '' && Up.can(w.type, '')))); const e = $('#wq'); e.focus(); e.oninput = () => { w.val = e.value; if (w.i && w.i < all.length - 1) $('#wqn').textContent = w.val.trim() ? 'Next' : 'Skip'; };
 }
 function askKeep() { // false when the page cannot have this name
   const w = st.local.ask, k = askSteps()[w.i], v = w.val.trim(), no = t => { if (dlg.open) { $('#wqe').textContent = t; $('#wq').focus(); } return false; };
@@ -290,7 +292,51 @@ function askKeep() { // false when the page cannot have this name
   if (k === 'body' || k === 'secret') { w[k === 'body' ? 'text' : k] = w.val; const body = textOf(w.text, w.secret); if (body !== d.body) S.patch(w.id, { body }); return true; }
   const to = v && named(v, t => { const p = V.find(t); return p && p.id !== w.id && pagesFor(k).includes(p.kind === 'pc' ? 'pc' : p.type) ? { title: titleOf(p) } : null; }); if (to !== (d.fields?.[k] || '')) S.patch(w.id, { fields: { ...d.fields, [k]: to } }); return true;
 }
-function askDone() { const w = st.local.ask; if (!w || dlg.open) return; if (w.id) askKeep(); st.local.ask = null; if (w.id) { go('d-' + w.id); Sync.schedule(1000); } }
+function askDone() { const w = st.local.ask; if (!w || dlg.open) return; if (w.id) askKeep(); st.local.ask = null; if (w.id && w.used) S.patch(w.id, { culture: w.c.n }); if (w.id) { go('d-' + w.id); Sync.schedule(1000); } }
+// ---- rolled details: a whole page at once, more facts for one that exists, or one answer to a question
+const howAsk = async () => { const a = await S.getKV('ask'); return a === true ? '1' : a || '0'; }; // it used to be yes or no
+const lastCult = async () => { const c = (await S.getKV('cult'))?.[st.camp]; return Up.culture(c) ? c : ''; }, keepCult = async c => S.setKV('cult', { ...await S.getKV('cult'), [st.camp]: c });
+const rollYear = () => V.cal()?.now?.[0] ?? null, rollable = type => Up.facts(type).filter(k => k !== 'Year' || rollYear() !== null);
+// Pages a fact may point to: never hidden ones, and those of the same culture before those of none. Another culture's are left out
+function rollPool(w, k) {
+  const over = k === 'Region' ? new Set(live('entry').map(d => Up.text(d.fields?.Region).trim().toLowerCase())) : null, wide = d => over.has(titleOf(d).toLowerCase()) || /region|kingdom|empire|country|duchy|county|continent|realm|province|republic|island/i.test(d.fields?.Kind || ''); // an inn is not a region
+  const l = live('entry').filter(d => !d.gm && d.id !== w.id && pagesFor(k).includes(d.type) && d.title?.trim() && !/[[\]|]/.test(d.title) && V.find(titleOf(d))?.id === d.id && (k !== 'Region' || wide(d))), own = l.filter(d => d.culture === w.c.n); return (own.length ? own : l.filter(d => !d.culture)).map(titleOf);
+}
+const roller = (w, v) => ({ type: w.type, c: w.c, g: w.g, folk: w.folk || '', name: w.name, v, year: rollYear(), pool: k => rollPool(w, k) });
+const freshName = r => { let n; for (let i = 0; i < 30; i++) { n = Up.roll(r, ''); if (!V.find(n)) break; } return n; };
+const rollNow = w => ({ ...S.docs.get(w.id)?.fields, ...w.v }); // what the page would say
+function rollRow(w, k) { if (k === '') w.name = freshName(roller(w, rollNow(w))); else w.v[k] = Up.roll(roller(w, rollNow(w)), k); }
+function rollFrom(w, k) { const seen = new Set(), go = k => { if (seen.has(k)) return; seen.add(k); rollRow(w, k); for (const x of Up.after(w.type, k)) if (x === '' ? !w.id && !w.typed : w.on.has(x)) go(x); }; go(k); }
+function rollAll(w) {
+  w.c = Up.culture(w.cult) || Up.anyCulture(); w.g = w.sex !== '' ? +w.sex : w.id ? null : Math.random() < .5 ? 0 : 1; w.v = {}; for (const k of rollable(w.type)) if (w.on.has(k)) rollRow(w, k);
+  const near = w.type === 'place' && w.on.has('Climate') && V.climates({ type: 'place', fields: { Region: rollNow(w).Region } })[0][1].match(/^Same as .*\((.+)\)$/); if (near) w.v.Climate = near[1]; // like the place it lies in, until rolled by itself
+  if (!w.id && !w.typed) rollRow(w, '');
+}
+// The culture of the page itself, or else that of the place it belongs to
+function cultOf(d) { const seen = new Set(); while (d && !seen.has(d.id)) { seen.add(d.id); if (Up.culture(d.culture)) return d.culture; const t = ['Region', 'Home', 'Headquarters', 'Where'].map(k => Up.text(d.fields?.[k]).trim()).find(Boolean); d = t && V.find(t); } return ''; }
+async function rollUp({ id = null, type, name = '', folder = null }) {
+  flush(); const last = await lastCult(), d = S.docs.get(id), t = d ? d.type : type, full = k => String(d?.fields?.[k] || '').trim() || (k === 'Climate' && d && V.climates(d)[0][1] !== 'Not set');
+  const w = st.local.ro = { id, type: t, name, typed: !!name, folder, sex: '', folk: '', cult: cultOf(d) || last, v: {}, on: new Set(rollable(t).filter(k => !full(k))) }; rollAll(w); rollDraw();
+}
+function rollDraw() {
+  const w = st.local.ro, d = S.docs.get(w.id), top = dlg.scrollTop, a = document.activeElement?.id; modal(w.id ? `Roll details for ${titleOf(d)}` : `Roll up a new ${Up.text(TYPES[w.type][0]).toLowerCase()}`, V.rollBox(w, d, rollable(w.type))); dlg.scrollTop = top; const e = a && document.getElementById(a); (e || $('#ru-all')).focus({ preventScroll: true });
+  const n = $('#ru-name'); if (n) n.oninput = () => { w.name = n.value; w.typed = !!n.value.trim(); $('#ru-e').textContent = ''; };
+}
+function rollUse() {
+  const w = st.local.ro, v = Object.fromEntries(Object.entries(w.v).filter(([k, x]) => w.on.has(k) && x)), d = S.docs.get(w.id);
+  if (!w.id) {
+    const name = w.name.trim(), has = name && V.find(name); if (!name || has) { $('#ru-e').textContent = name ? taken(has) : 'It needs a name.'; $('#ru-name').focus(); return; }
+    const made = make('entry', { type: w.type, title: name, ...(w.folder && { folder: w.folder }), culture: w.c.n, fields: { ...(w.type === 'quest' && { Status: 'Active' }), ...v }, body: '', tags: [] }); dlg.close(); return go('d-' + made.id);
+  }
+  if (!d || d.deleted || d.type !== w.type) { dlg.close(); return toast('That page has changed in the meantime. Open it again.'); }
+  const was = d.fields || {}, cult = d.culture; S.patch(w.id, { fields: { ...was, ...v }, culture: w.c.n }); dlg.close(); draw(); const n = Object.keys(v).length;
+  toast(`Filled in ${n} detail${n > 1 ? 's' : ''}`, 'Undo', () => { flush(); const now = S.docs.get(w.id); if (!now || now.deleted) return; const f = { ...now.fields }; for (const k in v) if (f[k] === v[k]) was[k] === undefined ? delete f[k] : f[k] = was[k]; S.patch(w.id, { fields: f, culture: cult }); draw(); });
+}
+function rollSet(t) { // one of the lists in the window was changed
+  const k = t.dataset.ru, w = t.id === 'wc' ? st.local.ask : st.local.ro; if (k === 'cult') keepCult(t.value);
+  if (t.id === 'wc') { w.cult = t.value; w.c = Up.culture(t.value) || null; w.v = {}; return; }
+  w[k] = t.value; if (k === 'folk') { const main = w.type === 'npc' ? 'Ancestry' : 'Peoples'; w.on.add(main); rollFrom(w, main); } else rollAll(w); rollDraw();
+}
 // ---- folders
 let moving = null; const keepFolds = () => S.setKV('folds', [...st.folds]);
 const putIn = (l, to) => { for (const d of l) S.put({ ...d, folder: to }, 'local', d.updated); }; // sorting is not an edit, so Recent pages stays as it was
@@ -387,8 +433,14 @@ const A = {
   look(k) { const c = S.docs.get(st.camp); if (c && lookOf(c) !== k) { S.put({ ...c, look: k }); draw(); } },
   pickCamp(id) { pick(id); go('home'); },
   // pages
-  async newMenu() { modal('New page', V.newBox(!!await S.getKV('ask'))); }, askBack() { askKeep(); st.local.ask.i--; askDraw(); }, askEnd() { dlg.close(); },
-  newEntry(x) { const [t, f] = x.split(' '); begin(t, '', f || null); }, async createLinked(t) { modal(`Create “${t}”`, V.newBox(!!await S.getKV('ask'), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
+  async newMenu() { modal('New page', V.newBox(await howAsk())); }, askBack() { askKeep(); st.local.ask.i--; askDraw(); }, askEnd() { dlg.close(); },
+  askRoll() {
+    const w = st.local.ask, k = askSteps()[w.i], e = $('#wq'), d = S.docs.get(w.id); w.c ??= Up.anyCulture(); w.used = true; w.g ??= Math.random() < .5 ? 0 : 1;
+    const v = { ...w.v, ...Object.fromEntries(Object.entries(d?.fields || {}).filter(x => x[1])) }, r = roller(w, v); let x; if (k === '') { r.name = e.value; x = freshName(r); w.v = v; } else if (!e.value && w.v[k]) x = w.v[k]; else { v[k] = e.value; x = Up.roll(r, k); }
+    e.value = w.val = Up.text(x); $('#wqe').textContent = ''; if (w.i && w.i < askSteps().length - 1) $('#wqn').textContent = 'Next';
+  },
+  rollUp(id) { rollUp({ id }); }, rollAll() { const w = st.local.ro; rollAll(w); rollDraw(); }, rollOne(k) { const w = st.local.ro; if (k === '') w.typed = false; else w.on.add(k); rollFrom(w, k); rollDraw(); },
+  newEntry(x) { const [t, f] = x.split(' '); begin(t, '', f || null); }, async createLinked(t) { modal(`Create “${t}”`, V.newBox(await howAsk(), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
   pageTab(k) { flush(); history.replaceState({ page: k }, ''); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
   edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
@@ -397,7 +449,7 @@ const A = {
   foldMenu(id) { const f = V.folders().by.get(id); if (f) modal(f.n, V.foldMenu(f)); },
   foldNew(up) { const f = V.folders().by.get(up); modal(f ? `New folder in ${f.n}` : 'New folder', V.foldForm('new', up)); $('#fnm').focus(); },
   foldName(id) { modal('Rename folder', V.foldForm('name', id, V.folders().by.get(id).n)); $('#fnm').select(); },
-  async foldPage(id) { modal(`New page in ${V.folders().by.get(id).n}`, V.newBox(!!await S.getKV('ask'), '', id)); },
+  async foldPage(id) { modal(`New page in ${V.folders().by.get(id).n}`, V.newBox(await howAsk(), '', id)); },
   foldMove(id) { moving = { fold: id }; modal(`Move ${V.folders().by.get(id).n}`, V.moveBox(moving)); },
   foldFill(id) { dlg.close(); st.local.many = new Set(); st.local.dest = id; draw(); scrollTo(0, 0); main.scrollTop = 0; },
   foldDel(id) { // what was in it moves up to where it stood
@@ -726,6 +778,7 @@ const A = {
       if (V.find(title)) continue; make('entry', { title, type, tags, alias, fields, body: t }); n++; } if (l.length) toast(`Imported ${n} page${n === 1 ? '' : 's'}${n < l.length ? `. ${l.length - n} skipped because that name exists` : ''}`); }
 };
 const FORM = {
+  rolled() { rollUse(); },
   newCamp(f) { const d = S.put({ kind: 'camp', name: f.name.value.trim() }); pick(d.id); go('home'); navigator.storage?.persist?.(); },
   dice(f) { doRoll(f.x.value, '', st.adv); },
   hp(f, x, k) { const n = Math.floor(+f.n.value); if (!(n > 0)) return f.n.focus(); const d = S.docs.get(x), o = hurt(d.hp || 0, d.max || 0, d.temp, k, n); f.n.value = ''; if (o.hp > 0) o.ds = {}; S.patch(x, o); },
