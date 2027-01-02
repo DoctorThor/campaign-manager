@@ -305,7 +305,7 @@ public class MainActivity extends Activity {
             case "installUpdate": if (!Update.install(this)) throw new IOException("not installed"); return null;
             case "fileStart": Files.deleteIfExists(draft().toPath()); return null;
             case "fileAdd": try (FileOutputStream o = new FileOutputStream(draft(), true)) { o.write(Base64.decode(arg, Base64.DEFAULT)); } return null;
-            case "deliver": { JSONObject o = new JSONObject(arg); return Base64.encodeToString(deliver(o.getString("to"), o.getString("id")), Base64.NO_WRAP); }
+            case "deliver": { JSONObject o = new JSONObject(arg); return Base64.encodeToString(deliver(o.getString("to"), o.getString("id"), o.optString("hello")), Base64.NO_WRAP); }
             case "fileEnd": keep(new JSONObject(arg)); return null;
             default: throw new IllegalArgumentException("refused");
         }
@@ -348,15 +348,15 @@ public class MainActivity extends Activity {
         return new JSONObject().put("why", why).toString();
     }
 
-    /** Takes a sealed recording to the computer that keeps them (desktop/post.mjs), which must be on this home network. Only sealed bytes travel. */
-    private byte[] deliver(String to, String id) throws IOException {
-        if (!to.matches("(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.)[\\d.]{3,11}:\\d{2,5}") || !id.matches("[a-z0-9]{4,40}")) throw new IOException("refused");
+    /** Takes a sealed recording to the computer that keeps them (desktop/post.mjs), which must be on this home network. Only sealed bytes travel, behind a sealed greeting that the computer opens first. */
+    private byte[] deliver(String to, String id, String hello) throws IOException {
+        if (!to.matches("(10\\.|192\\.168\\.|172\\.(1[6-9]|2\\d|3[01])\\.)[\\d.]{3,11}:\\d{2,5}") || !id.matches("[a-z0-9]{4,40}") || !hello.matches("[A-Za-z0-9+/]{40,200}={0,2}")) throw new IOException("refused");
         String[] a = to.split(":");
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(a[0], Integer.parseInt(a[1])), 4000);
             s.setSoTimeout(100000);
             OutputStream out = s.getOutputStream();
-            out.write(("POST /rec/" + id + " HTTP/1.1\r\nHost: " + to + "\r\nContent-Length: " + draft().length() + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(("POST /rec/" + id + " HTTP/1.1\r\nHost: " + to + "\r\nContent-Length: " + draft().length() + "\r\nX-Hello: " + hello + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             Files.copy(draft().toPath(), out);
             out.flush();
             ByteArrayOutputStream o = new ByteArrayOutputStream();

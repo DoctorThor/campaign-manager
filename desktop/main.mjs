@@ -53,10 +53,16 @@ handle('secret-set', async v => { if (v === null) return fs.rm(data('token.bin')
 handle('secret-get', () => fs.readFile(data('token.bin')).then(b => safeStorage.decryptString(b)).catch(() => null));
 const backups = () => path.join(TEST || app.getPath('documents'), 'Campaign Manager', 'Backups');
 const tidy = async dir => { for (const f of (await fs.readdir(dir)).filter(f => /^Campaign backup \d{4}-\d\d-\d\d\.zip$/.test(f)).sort().slice(0, -14)) await fs.rm(path.join(dir, f)); };
-handle('backup', async (bytes, also) => { // one a day, the last 14 kept
-  const d = new Date(), name = `Campaign backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`, dir = backups(); await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, name + '.part'), Buffer.from(bytes)); await fs.rename(path.join(dir, name + '.part'), path.join(dir, name)); await tidy(dir);
-  const { dir: own, ok } = also ? await box().state() : {}; if (ok) try { const to = path.join(own, 'Backups'); await fs.mkdir(to, { recursive: true }); await fs.copyFile(path.join(dir, name), path.join(to, name)); await tidy(to); } catch { /* the one in Documents is there */ }
+let draft = null; const PICS = 'Campaign pictures.zip';
+handle('backup', async (op, arg) => { // notes: one a day, the last 14 kept. Pictures: one file beside them. Each comes in pieces and only takes its name once it is whole
+  const dir = backups();
+  if (op === 'has') return fs.access(path.join(dir, PICS)).then(() => true, () => false);
+  if (op === 'start') { const d = new Date(), name = arg === 'pictures' ? PICS : `Campaign backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.zip`; await fs.mkdir(dir, { recursive: true }); await draft?.h.close().catch(() => {}); draft = { name, h: await fs.open(path.join(dir, name + '.part'), 'w') }; return; }
+  if (!draft) throw new Error('refused');
+  if (op === 'add') { await draft.h.write(Buffer.from(arg)); return; }
+  if (op !== 'end') throw new Error('refused');
+  const { name, h } = draft; draft = null; await h.sync(); await h.close(); await fs.rename(path.join(dir, name + '.part'), path.join(dir, name)); await tidy(dir);
+  const { dir: own, ok } = arg ? await box().state() : {}; if (ok) try { const to = path.join(own, 'Backups'); await fs.mkdir(to, { recursive: true }); await fs.copyFile(path.join(dir, name), path.join(to, name)); await tidy(to); } catch { /* the one in Documents is there */ }
   return path.join(dir, name);
 });
 handle('ddb', async id => { // one shared D&D Beyond character; reads only, and sends nothing about you
@@ -74,12 +80,13 @@ handle('scribe', async (op, arg) => { // transcription; the computer stays awake
   try { return await ears()[op](arg); } finally { if (op === 'get') busy.delete('get'); if (!busy.size && dozing !== null) { powerSaveBlocker.stop(dozing); dozing = null; } }
 });
 let boxed, asks = new Map(), asked = 0; const box = () => boxed ??= shelf(data('folder.json'), f => TEST ? fs.rm(f) : shell.trashItem(f));
-const mail = post((id, bytes) => new Promise(ok => { const n = ++asked, t = setTimeout(() => done(null), 90e3), done = a => { clearTimeout(t); asks.delete(n); ok(a); }; if (!win) return done(null); asks.set(n, done); send('post', { n, id, bytes }); })); // the screens hold the key, so they open what arrives
+const ask = (o, ms) => new Promise(ok => { const n = ++asked, t = setTimeout(() => done(null), ms), done = a => { clearTimeout(t); asks.delete(n); ok(a); }; if (!win) return done(null); asks.set(n, done); send('post', { n, ...o }); }); // the screens hold the key, so they open what arrives
+const mail = post((id, bytes) => ask({ id, bytes }, 90e3), (id, hello, size) => ask({ id, hello, size }, 8000));
 handle('answer', (n, a) => { asks.get(n)?.(a); });
 handle('shelf', async (op, arg) => { // the folder that keeps recordings. Only the person can choose it, in the system's own dialog
   if (op === 'state') return { ...await box().state(), name: os.hostname() }; if (op === 'put') return box().put(arg); if (op === 'drop') return box().drop(arg);
   if (op === 'choose') { const { filePaths: [d] } = await dialog.showOpenDialog(win, { title: 'Folder for recordings', defaultPath: await box().dir() || app.getPath('documents'), buttonLabel: 'Keep recordings here', properties: ['openDirectory', 'createDirectory', 'promptToCreate'] }); if (d) { await fs.mkdir(d, { recursive: true }); await box().use(d); } return !!d; }
-  if (op === 'open') return shell.openPath(await box().dir()); if (op === 'listen') return mail.open(); if (op === 'deaf') return mail.close(); if (op === 'deliver') return deliver(arg.to, arg.id, arg.bytes); throw new Error('refused');
+  if (op === 'open') return shell.openPath(await box().dir()); if (op === 'listen') return mail.open(); if (op === 'deaf') return mail.close(); if (op === 'deliver') return deliver(arg.to, arg.id, arg.bytes, arg.hello); throw new Error('refused');
 });
 handle('show-backups', async () => { await fs.mkdir(backups(), { recursive: true }); return shell.openPath(backups()); });
 handle('update', () => { if (!recording && ready) { renew = true; win.close(); } }); // closes the usual way first, so the last changes are saved and synced
@@ -104,6 +111,7 @@ handle('menu', (x, y) => Menu.getApplicationMenu()?.popup({ window: win, x: Math
 app.whenReady().then(async () => {
   const t = await readJson('theme.json'); nativeTheme.themeSource = ['dark', 'light', 'system'].includes(t) ? t : 'dark';
   protocol.handle('app', async r => {
+    if (new URL(r.url).pathname === '/backups/pictures') { const f = path.join(backups(), PICS); return fs.access(f).then(() => net.fetch(pathToFileURL(f).href), () => new Response('Not found', { status: 404 })); } // read when a backup is opened
     const rec = new URL(r.url).pathname.match(/^\/rec\/([a-z0-9]{4,40})$/); if (rec) { const f = await box().file(rec[1]); return f ? net.fetch(pathToFileURL(f).href) : new Response('Not found', { status: 404 }); }
     const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^((index|side)\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(f).href);

@@ -95,6 +95,7 @@ export async function applySynced(id, doc, base, sha, dirty) { // written by syn
 export async function markPushed(id, rev, base, sha) {
   const m = meta.get(id); meta.set(id, { dirty: m.rev !== rev, rev: m.rev, base, sha }); await persist(id);
 }
+export async function forget(id) { docs.delete(id); meta.delete(id); await idbDel('docs', id); emit(id, 'remote'); } // a deletion every device has long had
 export async function markAllDirty() { for (const [id, m] of meta) { meta.set(id, { rev: m.rev + 1, dirty: true }); await persist(id); } }
 
 export const list = (kind, camp) => [...docs.values()].filter(d => d.kind === kind && !d.deleted && (!camp || d.camp === camp));

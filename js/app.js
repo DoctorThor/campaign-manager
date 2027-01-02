@@ -20,7 +20,7 @@ import * as Mix from './combine.js';
 import { HID, GONE, mark, unmark } from './lines.js';
 import { zip, unzip } from './zip.js';
 import { tree } from './tree.js';
-import { same } from './merge.js';
+import { same, spot as confSpot } from './merge.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
 import * as Host from './host.js';
@@ -47,7 +47,7 @@ const up = parent !== self && parent.cm || null, me = up && self.frameElement.id
 const pinned = () => !!up && up.duo.D.pin === me, others = () => up ? [up, up.duo.app(up.duo.other(me))].filter(Boolean) : Duo.apps();
 const hub = self.cm = { st, duo: Duo, own: x => structuredClone(x), typer: null, parts: { store: S, rec: Rec, sync: Sync, scribe: Ear, folder: Folder, rules: Rules, host: Host } };
 if (up) { // one campaign, one set of dice rolls and so on, whichever side is used
-  for (const k of ['camp', 'playerView', 'folds', 'open', 'here', 'usage', 'unsent', 'rolls', 'drawn', 'adv', 'ddb', 'mixed', 'theme', 'install', 'over']) Object.defineProperty(st, k, { get: () => up.st[k], set: v => { up.st[k] = v; } });
+  for (const k of ['camp', 'playerView', 'folds', 'open', 'here', 'sent', 'usage', 'unsent', 'rolls', 'drawn', 'adv', 'ddb', 'mixed', 'theme', 'install', 'over']) Object.defineProperty(st, k, { get: () => up.st[k], set: v => { up.st[k] = v; } });
   Object.defineProperty(st, 'beside', { get: pinned });
 }
 
@@ -279,7 +279,7 @@ function doRoll(x, label, adv = 0, plain) { // `plain` when a 20 is no critical 
 }
 const cameUp = id => [...st.rolls.map(r => r.tab).filter(Boolean), ...Object.values(st.drawn).flat()].find(r => r.id === id); // a result of a random table
 const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 && !r.plain ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
-async function here() { st.here = new Set(await S.blobKeys()); st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
+async function here() { st.here = new Set(await S.blobKeys()); st.sent = await S.getKV('sent') || {}; st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
 async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast(Folder.home() && !Folder.shelf.ok ? 'The folder with your recordings cannot be found.' : Folder.inFolder() ? 'That part is not on this device.' : 'That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
 
 // ---- the search palette and pickers
@@ -578,8 +578,11 @@ const A = {
     const r = ready; ready = null; if (!r || V.pub.busy) return; const say = t => { V.pub.busy = t; if (route === 'players') draw(); }; say('Publishing…'); dlg.close();
     try { await Pub.publish(r.plan, say); const c = S.docs.get(r.id); S.patch(r.id, { site: { ...c.site, at: Date.now() } }); toast('Published. It can take a minute or two to appear.'); } catch (e) { V.pub.err = e.message; } V.pub.busy = ''; if (route === 'players') draw();
   },
-  useConf(x) { const [id, c] = x.split(' '), d = S.docs.get(id), k = d.conflicts.find(y => y.id === c), old = d[k.key]; S.patch(id, { ...(k.key in d ? { [k.key]: k.text } : {}), conflicts: d.conflicts.filter(y => y.id !== c) }); toast('Switched to that version', 'Undo', () => S.patch(id, { [k.key]: old })); },
-  dropConf(x) { const [id, c] = x.split(' '); S.patch(id, { conflicts: S.docs.get(id).conflicts.filter(y => y.id !== c) }); },
+  useConf(x) { // puts the other version where it belongs, inside a list or the side bar too
+    flush(); const [id, c] = x.split(' '), was = S.docs.get(id), d = structuredClone(was), k = d.conflicts?.find(y => y.id === c), p = k && confSpot(d, k); if (!p) return toast('The place this text belonged to is no longer on this page.');
+    const top = (k.path || [k.key])[0]; p.at[p.key] = k.text; S.patch(id, { [top]: d[top], conflicts: d.conflicts.filter(y => y.id !== c) }); toast('Switched to that version', 'Undo', () => S.patch(id, { [top]: was[top], conflicts: was.conflicts }));
+  },
+  dropConf(x) { const [id, c] = x.split(' '), was = S.docs.get(id).conflicts; S.patch(id, { conflicts: was.filter(y => y.id !== c) }); toast('Discarded', 'Undo', () => S.patch(id, { conflicts: was })); },
   del(id) {
     const d = S.docs.get(id); if (rec.on && (rec.sess === id || d.kind === 'camp')) return toast('Stop recording first.');
     if (d.kind === 'camp') { if (!st.open['dc' + id]) { st.open['dc' + id] = 1; setTimeout(() => { delete st.open['dc' + id]; }, 5000); return draw(); } const all = [...S.docs.values()].filter(x => !x.deleted && (x.camp === id || x.id === id)); all.forEach(x => S.remove(x.id)); if (st.camp === id) { st.camp = null; pick(S.list('camp')[0]?.id); } toast(`Deleted ${d.name}`, 'Undo', () => { all.forEach(x => S.put(x)); pick(id); refresh(); }); return refresh(); }
@@ -764,6 +767,12 @@ const A = {
   saveScript(id) { save(`${fileName(titleOf(S.docs.get(id)))} transcript.txt`, new Blob([scriptText(id)], { type: 'text/plain' })); },
   delScript(id) { const d = Ear.script(id); S.remove(d.id); toast('Transcript deleted', 'Undo', () => S.put(d)); },
   async dropModel() { await Talk.stop(); await Ear.dropModel(); toast('Speech model removed'); },
+  freeAsk() { flush(); if (V.freeable().length) modal('Free up space', V.freeBox()); },
+  async freeGo() { // only what another place is known to hold right now
+    dlg.close(); if (Sync.config()) { toast('Checking what is kept elsewhere…'); await Sync.run(); if (Sync.sync.state !== 'ok') return toast('That needs a connection, to be sure every copy is there. Nothing was removed.'); }
+    await here(); const l = V.freeable(); let n = 0; for (const p of l) { if (player.sess && S.docs.get(player.sess)?.audio?.some(x => x.blob === p.blob)) { player.el.pause(); player.el.removeAttribute('src'); player.i = -1; } await S.dropBlob(p.blob); n += p.size || 0; }
+    await here(); refresh(); toast(l.length ? `Freed ${V.bytes(n)} on this device` : 'Nothing could be removed just now');
+  },
   async fetchAudio(id) { toast('Downloading the recording…'); try { for (const p of S.docs.get(id).audio) if (!st.here.has(p.blob) && Sync.available(p.blob)) { await Sync.fetchMedia(p); await here(); } toast('The recording is on this device now'); } catch { toast('The download stopped. Check your connection and try again.'); } refresh(); },
   async saveAudio(id) { const s = S.docs.get(id), l = s.audio.filter(p => st.here.has(p.blob)), ext = t => /mp4/.test(t) ? 'm4a' : /mpeg/.test(t) ? 'mp3' : /ogg/.test(t) ? 'ogg' : /wav/.test(t) ? 'wav' : 'webm', name = fileName(titleOf(s)), get = async p => (await S.getBlob(p.blob)).blob; if (!l.length) return toast('Download the recording to this device first.'); if (l.length === 1) return save(`${name}.${ext(l[0].type)}`, await get(l[0])); toast('Packing the recording…'); save(name + '.zip', await zip(await Promise.all(l.map(async (p, i) => ({ name: `${name} part ${String(i + 1).padStart(2, '0')}.${ext(p.type)}`, data: await get(p) }))))); },
   async delAudio(id) { if (Folder.home() && !Folder.shelf.ok) return toast('Connect the drive with your recordings folder first.'); if (!st.open['da' + id]) { st.open['da' + id] = 1; setTimeout(() => { delete st.open['da' + id]; refresh(); }, 6000); return draw(); } delete st.open['da' + id]; player.el.pause(); player.sess = null; const a = S.docs.get(id).audio; S.patch(id, { audio: [] }); for (const p of a) await S.dropBlob(p.blob, true, true); await here(); toast(Folder.canSend() ? `Recording deleted. Any copy in the folder on ${Folder.conf().name} stays` : 'Recording deleted'); refresh(); },
@@ -828,21 +837,24 @@ const A = {
   folderOpen: () => desk.shelf('open'), async folderAgain() { await Folder.run(true); await here(); draw(); },
   async folderSend() { toast(`Looking for ${Folder.conf().name}…`); await Folder.run(true); await here(); toast(!st.unsent ? 'Every recording is on your computer now' : Folder.line.missed ? 'Your computer did not answer. Check that Campaign Manager is open there and both are on the same Wi-Fi.' : 'Not every recording could be sent yet. It will be tried again.'); draw(); },
   appSettings: () => phone.settings(), checkUpdate: () => desk ? deskUpdate() : lookForUpdate(true), pinWidget: k => phone.pinWidget(k).catch(() => toast('Hold a finger on your home screen, choose Widgets, then Campaign Manager.')),
-  async restore() { // reads the backup and shows what it would change; nothing is taken in yet
-    const [f] = await files('.zip,application/zip'); if (!f) return; try {
-      const z = await unzip(f), j = z.get('restore/data.json'); if (!j) throw new Error('That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
+  async restore() { // reads the backup and shows what it would change; nothing is taken in yet. The pictures file of the automatic backups can be chosen with it
+    const l = await files('.zip,application/zip', true); if (!l.length) return; try {
+      const zs = []; for (const f of l) zs.push(await unzip(f)); const z = zs.find(x => x.has('restore/data.json')), j = z?.get('restore/data.json'); if (!j) throw new Error(zs.some(x => x.has('restore/pictures.json')) ? `That file holds only pictures. Choose a Campaign backup together with it.` : 'That zip is not a Campaign Manager backup.'); const data = JSON.parse(await (await j()).text()), ok = x => /^[a-z0-9]{4,40}$/.test(x);
       const docs = data.docs.filter(d => d && ok(d.id) && !d.deleted && ['camp', 'script', ...Object.keys(KIND)].includes(d.kind)), p = { all: docs.length, at: data.at || Math.max(0, ...docs.map(d => d.updated || 0)), missing: [], newer: [], older: [] };
       for (const d of docs) { const cur = S.docs.get(d.id); if (!cur || cur.deleted) p.missing.push(d); else if (!sameDoc(cur, d)) (cur.updated < d.updated ? p.newer : p.older).push(d); }
-      opened = { z, docs, p }; modal('Open a backup', V.backupPlan(p));
+      opened = { z, more: zs.filter(x => x !== z), docs, p }; modal('Open a backup', V.backupPlan(p));
     } catch (e) { toast(e.message || 'That backup could not be read.'); }
   },
   async restoreGo(how) {
     const o = opened; opened = null; if (!o) return; dlg.close(); flush(); try {
       const take = [...o.p.missing, ...o.p.newer, ...(how === 'all' ? o.p.older : [])], type = new Map(o.docs.flatMap(S.blobRefs).map(r => [r.blob, r.type])), have = new Set(await S.blobKeys());
-      for (const [name, get] of o.z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1])) await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); }
+      const from = async (z, all) => { for (const [name, get] of z) { const m = name.match(/^restore\/media\/([a-z0-9]{4,40})$/); if (m && !have.has(m[1]) && (all || type.has(m[1]))) { await S.saveBlob(await get(), type.get(m[1]) || 'image/jpeg', m[1]); have.add(m[1]); } } };
+      await from(o.z, true); for (const z of o.more) await from(z); const lack = () => [...type].filter(([id, t]) => /^image/.test(t) && !have.has(id)).length;
+      if (desk && lack()) { const r = await fetch('backups/pictures').catch(() => null); if (r?.ok) await from(await unzip(await r.blob())).catch(() => {}); } // the pictures of the automatic backups lie beside them
       for (const d of take) { S.keep(d.id, 'backup'); S.put(d); }
       if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) pick(S.list('camp')[0]?.id); st.edit = null; await here(); go('home');
-      const come = o.p.missing.find(d => d.kind === 'camp' && d.id !== st.camp), said = take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here'; if (come) toast(`${said}. ${come.name} is a campaign of its own.`, 'Combine…', () => A.mix(come.id)); else toast(said);
+      const come = o.p.missing.find(d => d.kind === 'camp' && d.id !== st.camp), n = lack(), said = (take.length ? `Restored ${take.length} item${take.length > 1 ? 's' : ''}` : 'Everything in that backup is already here') + (n && !Sync.config() ? `. ${n} picture${n > 1 ? 's are' : ' is'} not in that file: open it again and choose “${PICS}” with it` : '');
+      if (come) toast(`${said}. ${come.name} is a campaign of its own.`, 'Combine…', () => A.mix(come.id)); else toast(said);
     } catch (e) { toast(e.message || 'That backup could not be read.'); }
   },
   async importMd() {
@@ -1095,12 +1107,20 @@ async function pack(k) {
     const all = [...S.docs.values()].filter(d => !d.deleted && d.kind !== 'conf'), cn = id => fileName(S.docs.get(id)?.name || 'Campaign');
     for (const d of all) { const n = fileName(titleOf(d)); if (d.kind === 'entry') out.push({ name: uniq(`${cn(d.camp)}/${at(d)}/${n}`), data: y({ type: d.type, tags: d.tags, aliases: (d.alias || '').split(',').map(x => x.trim()).filter(Boolean), ...d.fields }) + (d.body || '') }); if (d.kind === 'table') { const p = Tab.parse(d.rows, d.dice); out.push({ name: uniq(`${cn(d.camp)}/Tables/${n}`), data: `| ${Tab.diceOf(p)} | Result |\n|---|---|\n` + p.rows.map(r => `| ${Tab.numbers(r)} | ${r.t.replace(/\|/g, '\\|')} |`).join('\n') + '\n' }); } if (d.kind === 'sess') out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n}`), data: y({ date: d.date, 'in-world date': d.day }) + markdown(d, i => { const x = S.docs.get(i); return x && !x.deleted && titleOf(x); }) + (d.marks?.length ? '\n\n## Marked moments\n\n' + d.marks.map(m => `- ${V.clock(m.t)} ${m.n || ''}`).join('\n') : '') }); if (d.kind === 'sess' && Ear.script(d.id)) out.push({ name: uniq(`${cn(d.camp)}/Sessions/${n} transcript`), data: scriptText(d.id) }); }
     out.push({ name: 'restore/data.json', data: JSON.stringify({ app: 'campaign-manager', v: 1, at: Date.now(), docs: all }) }); const refs = new Set(all.flatMap(S.blobRefs).map(r => r.blob));
-    for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
+    if (k !== 'notes') for (const id of refs) { const b = k === 'all' ? await S.getBlob(id) : await S.idbGet('blobs', id); if (b && (k === 'all' || /^image/.test(b.type))) out.push({ name: 'restore/media/' + id, data: b.blob }); }
     return zip(out);
 }
-async function autoBackup() { // not on the web: a daily copy in Documents
+// The automatic copy, not on the web. Notes are small, so there is one for each day. Pictures never change once they are in, so they
+// are kept once, in a file beside the notes that is only written again when a picture has come or gone. Nothing is held in memory whole
+const PICS = 'Campaign pictures.zip';
+async function pictures1() { const l = (await S.idbAll('blobs')).filter(b => /^image/.test(b.type)).sort((a, b) => a.id < b.id ? -1 : 1); return { key: l.map(b => b.id).join(' '), zip: () => zip([{ name: 'restore/pictures.json', data: JSON.stringify(Object.fromEntries(l.map(b => [b.id, b.type]))) }, ...l.map(b => ({ name: 'restore/media/' + b.id, data: b.blob }))]) }; }
+async function keepCopy(z, pics, also) { if (phone) return phone.backup(z, pics ? PICS : ''); await desk.backup('start', pics ? 'pictures' : ''); for (let i = 0; i < z.size; i += 8e6) await desk.backup('add', await z.slice(i, i + 8e6).arrayBuffer()); return desk.backup('end', also); }
+async function autoBackup() {
   if (!changed || !S.list('camp').length) return; changed = false;
-  try { const z = await pack('small'); await (phone ? phone.backup(z) : desk.backup(await z.arrayBuffer(), Folder.home())); } catch { changed = true; }
+  try {
+    const also = Folder.home(); await keepCopy(await pack('notes'), false, also);
+    const p = await pictures1(); if (p.key && (p.key !== await S.getKV('picsKept') || (desk && !await desk.backup('has')))) { await keepCopy(await p.zip(), true, also); await S.setKV('picsKept', p.key); }
+  } catch { changed = true; }
 }
 
 const follow = () => { ddbUpdate(); addEventListener('online', () => { if (!st.ddb.at || Object.values(st.ddb.bad).includes('offline')) ddbUpdate(); }); };
@@ -1111,7 +1131,7 @@ function desktop() {
   desk.onCommand(async (c, x) => {
     if (c === 'go') return Duo.app(Duo.target()) && D.on ? act('goTo', x) : go(x); if (c === 'scribe') return Ear.progress(x);
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? act(x) : toast('Name your campaign first.');
-    if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
+    if (c === 'post') return desk.answer(x.n, await (x.hello ? Folder.greet(x.id, x.hello, x.size) : Folder.receive(x.id, x.bytes)).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return deskReady(x);
     if (c === 'closing') { for (const c of Duo.apps()) c.flush(); await Promise.race([Promise.all([Talk.stop(), ...Duo.apps().map(c => c.hush())]), new Promise(r => setTimeout(r, 2500))]); flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes

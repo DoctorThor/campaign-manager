@@ -60,13 +60,22 @@ const key = async () => crypto.subtle.importKey('raw', Uint8Array.from(atob(lan(
 async function seal(bytes, label) { const iv = crypto.getRandomValues(new Uint8Array(12)), c = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: text(label) }, await key(), bytes), out = new Uint8Array(12 + c.byteLength); out.set(iv); out.set(new Uint8Array(c), 12); return out; }
 async function unseal(bytes, label) { const b = new Uint8Array(bytes); return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: text(label) }, await key(), b.slice(12)); }
 
+// The greeting that goes ahead of a recording: when it was made and how long the recording is, sealed. The computer reads nothing more
+// until it has opened one that is fresh, fits what follows and has not been shown before
+const b64 = b => btoa(String.fromCharCode(...b)), heard = new Map();
+const hello = async (id, size) => b64(await seal(text(`${Date.now()} ${size}`), 'hello ' + id));
+export async function greet(id, said, size) {
+  if (!home() || !lan() || heard.has(said)) return false; let at, n; try { [at, n] = new TextDecoder().decode(await unseal(Uint8Array.from(atob(said), c => c.charCodeAt(0)), 'hello ' + id)).split(' ').map(Number); } catch { return false; }
+  const now = Date.now(); for (const [k, t] of heard) if (now - t > 30 * 60e3) heard.delete(k);
+  if (!(Math.abs(now - at) < 15 * 60e3) || n !== size) return false; heard.set(said, now); return true;
+}
 async function send() { // this device keeps its own copy; the computer gets another
   const l = await waiting(); line.left = l.length; line.missed = 0; if (!l.length) return; line.busy = true; emit();
   try {
     for (const r of l) {
       if (rec.on) return; const row = await S.idbGet('blobs', r.blob); if (!row || row.size > 290e6) { line.left--; continue; }
       const body = await seal(await row.blob.arrayBuffer(), 'rec ' + r.blob); let said = '';
-      for (const to of [...(lan()?.at || [])].sort((a, b) => (b === line.good) - (a === line.good))) { try { said = new TextDecoder().decode(await unseal(await (desk ? desk.shelf('deliver', { to, id: r.blob, bytes: body }) : phone.deliver(to, r.blob, body)), 'answer ' + r.blob)); line.good = to; break; } catch { /* the next address */ } }
+      for (const to of [...(lan()?.at || [])].sort((a, b) => (b === line.good) - (a === line.good))) { try { said = new TextDecoder().decode(await unseal(await (desk ? desk.shelf('deliver', { to, id: r.blob, bytes: body, hello: await hello(r.blob, body.byteLength) }) : phone.deliver(to, r.blob, body, await hello(r.blob, body.byteLength))), 'answer ' + r.blob)); line.good = to; break; } catch { /* the next address */ } }
       if (!said) { line.missed = Date.now(); next = Date.now() + 5 * 60e3; return; } // not on the same network, or the computer is off
       if (said === 'kept') { sent[r.blob] = conf().pc; await S.setKV('sent', sent); line.left--; } emit();
     }
