@@ -48,7 +48,7 @@ const up = parent !== self && parent.cm || null, me = up && self.frameElement.id
 const pinned = () => !!up && up.duo.D.pin === me, others = () => up ? [up, up.duo.app(up.duo.other(me))].filter(Boolean) : Duo.apps();
 const hub = self.cm = { st, duo: Duo, own: x => structuredClone(x), typer: null, parts: { store: S, rec: Rec, sync: Sync, scribe: Ear, folder: Folder, rules: Rules, host: Host } };
 if (up) { // one campaign, one set of dice rolls and so on, whichever side is used
-  for (const k of ['camp', 'playerView', 'folds', 'open', 'here', 'sent', 'usage', 'unsent', 'rolls', 'drawn', 'adv', 'ddb', 'mixed', 'theme', 'install', 'over']) Object.defineProperty(st, k, { get: () => up.st[k], set: v => { up.st[k] = v; } });
+  for (const k of ['camp', 'playerView', 'folds', 'open', 'here', 'sent', 'usage', 'unsent', 'rolls', 'drawn', 'times', 'adv', 'ddb', 'mixed', 'theme', 'install', 'over']) Object.defineProperty(st, k, { get: () => up.st[k], set: v => { up.st[k] = v; } });
   Object.defineProperty(st, 'beside', { get: pinned });
 }
 
@@ -189,6 +189,7 @@ document.addEventListener('change', async e => {
   const t = e.target, L = t.dataset.live;
   if (L === 'type') { st.type = t.value; return drawList(); } if (L === 'rf') { if (dlg.open) return pickRows(); st.rules.f = t.value; return drawList(); } if (L === 'rs') { if (dlg.open) return pickRows(); st.rules.s = t.value; return drawList(); }
   if (L === 'calm') return calTo([V.calSpot().y, t.value, 1]); if (L === 'caly') { const v = V.calSpot(); return calTo([t.value === '' ? v.y : Cal.year(t.value), v.m.id, 1]); }
+  if (t.dataset.times !== undefined) { st.times = +t.value; if (t.id === 'tn-menu') { modal('Random table', V.tabMenu()); $('#tn-menu').focus(); } return refresh(); }
   if (t.dataset.cal) return calField(t);
   if (t.dataset.f) { if (pend === t) flush(); else setField(t); if (t.dataset.f === 'title' || t.dataset.f === 'name') relink(t.dataset.doc); return refresh(); }
   if (t.dataset.ini) { const [en, c] = t.dataset.ini.split(' '); return comb(en, c, { init: t.value === '' ? null : +t.value }); }
@@ -279,7 +280,7 @@ function doRoll(x, label, adv = 0, plain) { // `plain` when a 20 is no critical 
   return r;
 }
 const cameUp = id => [...st.rolls.map(r => r.tab).filter(Boolean), ...Object.values(st.drawn).flat()].find(r => r.id === id); // a result of a random table
-const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 && !r.plain ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
+const rollLog = () => st.rolls.map(r => r.tab ? `<li><b>${r.tab.all ? '×' + r.tab.all.length : r.tab.n}</b>${V.drawn1(r.tab, 0, true)}</li>` : `<li><b class="${r.nat === 20 && !r.plain ? 'crit' : r.nat === 1 ? 'fumble' : ''}">${r.total}</b><span>${esc(r.label || r.x)}<small>${esc(r.x)}: ${esc(r.detail)}</small></span></li>`).join('') || '<li class="mut">Rolls appear here.</li>';
 async function here() { st.here = new Set(await S.blobKeys()); st.sent = await S.getKV('sent') || {}; st.unsent = Folder.canSend() ? (await Folder.waiting()).length : 0; const e = await navigator.storage?.estimate?.().catch(() => null); st.usage = { ...(e || {}), kept: await navigator.storage?.persisted?.().catch(() => false) }; }
 async function playAt(id, ms) { try { if (await Rec.seek(id, ms) === false) toast(Folder.home() && !Folder.shelf.ok ? 'The folder with your recordings cannot be found.' : Folder.inFolder() ? 'That part is not on this device.' : 'That part is on another device. Download it first.'); } catch (e) { toast(e.message); } refresh(); }
 
@@ -691,17 +692,17 @@ const A = {
   tabNew() { modal('New table', V.tabNew()); },
   tabMake(i) { const [n, , rows, dice] = Tab.STARTERS[i] || ['', '', '']; const d = make('table', { title: n && V.freeName(n, '', V.tables), rows, ...(dice && { dice }), gm: true }); dlg.close(); if (!n) st.edit = d.id; go('d-' + d.id); if (!n) setTimeout(() => $(`#f-${d.id}-title`)?.focus(), 60); },
   tabRoll(id) { // on its own page, in a list, in a note or from the dice
-    flush(); const d = S.docs.get(id), r = d && Tab.draw(d, V.tableIn); if (!r) return toast('This table has no results yet.');
+    flush(); const d = S.docs.get(id), r = d && Tab.drawMany(d, st.times, V.tableIn); if (!r) return toast('This table has no results yet.');
     Object.assign(r, { id: sid(), of: titleOf(d) }); st.drawn[id] = [r, ...(st.drawn[id] || [])].slice(0, 40); st.rolls.unshift({ tab: r }); st.rolls.length = Math.min(st.rolls.length, 40); if (dlg.open && $('#dlog')) { $('#dlog').innerHTML = rollLog(); dlg.scrollTop = 0; refresh(); } else draw();
   },
   tabNote(x) { // writes it into the live notes of a session
-    flush(); const r = cameUp(x), s = V.noteSpot(); if (!r || !s) return; const line = `**${r.of}:** ${r.text}`; r.kept = s.id; S.patch(s.id, { notes: [(s.notes || '').trimEnd(), line].filter(Boolean).join('\n\n') }); if ($('#dlog')) $('#dlog').innerHTML = rollLog(); refresh();
+    flush(); const r = cameUp(x), s = V.noteSpot(); if (!r || !s) return; const line = `**${r.of}:**${r.all ? '\n' : ' '}${r.text}`; r.kept = s.id; S.patch(s.id, { notes: [(s.notes || '').trimEnd(), line].filter(Boolean).join('\n\n') }); if ($('#dlog')) $('#dlog').innerHTML = rollLog(); refresh();
     toast(`Added to the live notes of ${titleOf(s)}`, 'Undo', () => { const n = S.docs.get(s.id)?.notes || '', at = n.lastIndexOf(line); r.kept = null; if (at >= 0) S.patch(s.id, { notes: (n.slice(0, at).trimEnd() + n.slice(at + line.length)).trimStart() }); if ($('#dlog')) $('#dlog').innerHTML = rollLog(); refresh(); });
   },
   async tabCopy(x, el) { await navigator.clipboard.writeText(cameUp(x).text.replace(LINK, (_, t, a) => a || t)); el.textContent = 'Copied'; },
   tabMenu() { if (hold()) modal('Random table', V.tabMenu()); },
-  tabType(id) { // at the cursor, in place of what was selected
-    const r = Tab.draw(S.docs.get(id), V.tableIn), t = document.getElementById(slot?.id); dlg.close(); if (!r || !t) return; if (!r.text) return toast('It came up with nothing. Try again.'); const a = Math.min(slot.a, t.value.length), b = Math.min(slot.b, t.value.length), gap = a && !/[\s(“"'\[]/.test(t.value[a - 1]) ? ' ' : '';
+  tabType(id) { // at the cursor, in place of what was selected. Several become a list of their own
+    const r = Tab.drawMany(S.docs.get(id), st.times, V.tableIn), t = document.getElementById(slot?.id); dlg.close(); if (!r || !t) return; if (!r.text) return toast('It came up with nothing. Try again.'); if (r.all) { slot.a = slot.b; return put(() => ({ text: r.text })); } const a = Math.min(slot.a, t.value.length), b = Math.min(slot.b, t.value.length), gap = a && !/[\s(“"'\[]/.test(t.value[a - 1]) ? ' ' : '';
     t.value = t.value.slice(0, a) + gap + r.text + t.value.slice(b); const at = a + gap.length; t.focus(); t.setSelectionRange(at + r.text.length, at + r.text.length); t.dispatchEvent(new Event('input', { bubbles: true })); flush(); toast(r.how.join('. '));
   },
   // rules
