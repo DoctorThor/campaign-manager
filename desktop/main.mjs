@@ -113,7 +113,7 @@ app.whenReady().then(async () => {
   protocol.handle('app', async r => {
     if (new URL(r.url).pathname === '/backups/pictures') { const f = path.join(backups(), PICS); return fs.access(f).then(() => net.fetch(pathToFileURL(f).href), () => new Response('Not found', { status: 404 })); } // read when a backup is opened
     const rec = new URL(r.url).pathname.match(/^\/rec\/([a-z0-9]{4,40})$/); if (rec) { const f = await box().file(rec[1]); return f ? net.fetch(pathToFileURL(f).href) : new Response('Not found', { status: 404 }); }
-    const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^((index|side)\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
+    const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^((index|side)\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons|ocr)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(f).href);
   });
   const ok = (wc, p, o) => p === 'media' && (wc ? wc.getURL().startsWith(HOME) : o === 'app://campaign/');

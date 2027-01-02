@@ -2,7 +2,7 @@
 // test/e2e.mjs (PLAYWRIGHT=/path/to/playwright). SHOTS=dir also saves screenshots.
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || 'playwright'), root = path.resolve(import.meta.dirname, '..'), shots = process.env.SHOTS, wait = ms => new Promise(r => setTimeout(r, ms));
-const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2' };
+const MIME = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', wasm: 'application/wasm' };
 const srv = http.createServer((q, r) => { let f = new URL(q.url, 'http://x').pathname; if (f.endsWith('/')) f += 'index.html'; f = path.join(root, f); if (!f.startsWith(root) || !fs.existsSync(f)) return r.writeHead(404).end(); r.writeHead(200, { 'content-type': MIME[f.split('.').pop()] || 'text/plain' }).end(fs.readFileSync(f)); }).listen(0);
 await new Promise(r => srv.on('listening', r)); const URL_ = `http://localhost:${srv.address().port}/`, OPEN = { width: 852, height: 840 }, SHUT = { width: 360, height: 800 }, errors = [];
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });

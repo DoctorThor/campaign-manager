@@ -1,7 +1,7 @@
 {
   "name": "campaign-manager",
   "productName": "Campaign Manager",
-  "version": "1.42.0",
+  "version": "1.43.0",
   "description": "Campaign and worldbuilding manager for D&D",
   "author": "DoctorThor",
   "private": true,
@@ -41,6 +41,7 @@
       "data/**",
       "fonts/**",
       "icons/**",
+      "ocr/**",
       "desktop/**"
     ],
     "asarUnpack": [

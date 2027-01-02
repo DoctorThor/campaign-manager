@@ -292,6 +292,20 @@ test('import: spells, items, conditions and tables as websites and books write t
   assert.deepEqual(names([S.ITEMS, ST.OLD, S.TABLES, S.OLD_SPELLS].join('\n\n')), ['items Eelskin Gloves', 'items Bell of the Deep', 'monsters Mire Drake', 'monsters Bog Witch', 'tables Harbor Encounters', 'tables Night Sounds', 'tables Ship Names', 'spells Salt Ward', 'spells Tide Spark']);
   assert.deepEqual(names(S.ITEMS, { kind: 'tables' }), ['tables ']);
 });
+test('photos: what a reader of pictures mistakes is put right, and noise is left out', async () => {
+  const { mend, written, columns, level } = await import('../js/photo.js'), line = (text, sure = 90) => ({ text, sure });
+  for (const [was, is] of [['| GULL STORM', 'Gull Storm'], ['EeLsKIN GLOVES', 'Eelskin Gloves'], ['CHAPTER 3: THE DROWNED COAST', 'Chapter 3: the Drowned Coast'], ['Speed 30 ft.. swim 40 ft', 'Speed 30 ft., swim 40 ft.'], ['Hit: l5 (2dlO + 4) damage', 'Hit: l5 (2d10 + 4) damage'], ['make a DC l2 save', 'make a DC 12 save'], ['Ild be there', 'Ild be there'], ['STR DEX CON', 'STR DEX CON'], ['The DM and the NPC talk.', 'The DM and the NPC talk.'], ['Bell of the Deep', 'Bell of the Deep'], ['01-25 2d4 gulls', '01-25 2d4 gulls']]) assert.equal(mend(was), is);
+  const r = written([line('MIRE DRAKE', 30), line('STR DEX CON INT wis CHA'), line('18(+4) 14(+2) 15(32) 6(-2) 12(+1) B(-1)', 50), line('~~ — ii', 20), line('CMONS', 50), line('Multiattack. Two bites.'), line('FRACTIONS ne', 18), line('Tail Lash. It hits.')]);
+  assert.equal(r.text, 'Mire Drake\nSTR DEX CON INT WIS CHA\n18 (+4) 14 (+2) 15 (+2) 6 (-2) 12 (+1) 8 (-1)\n\nActions\nMultiattack. Two bites.\nReactions\nTail Lash. It hits.'); assert.deepEqual(r.doubt, ['Mire Drake']);
+  assert.equal(written([line('18(+1) 14(+2) 15(+2) 6(-2) 12(+1) 8(-1)')]).doubt.length, 1, 'a modifier that does not fit its score is pointed out');
+  // a title across the page, two columns under it, sloping a little
+  const w = 1600, h = 2000, g = new Uint8ClampedArray(w * h).fill(255), bar = (x0, x1, y, k = 0) => { for (let x = x0; x < x1; x++) if (x % 24 < 15) for (let j = 0; j < 16; j++) g[Math.round(y + j + k * (x - x0)) * w + x] = 0; }; bar(150, 1450, 100); for (let y = 250; y < 1800; y += 40) { bar(120, 740, y, .03); bar(860, 1480, y); }
+  const c = columns({ g, w, h }); assert.equal(c.length, 3, JSON.stringify(c)); assert.ok(c[0].w > 1200 && c[1].x < 200 && c[1].x + c[1].w < 860 && c[2].x > 740); assert.ok(Math.abs(level({ g, w, h }, c[1]).slope - .03) < .004); assert.ok(Math.abs(level({ g, w, h }, c[2]).slope) < .003);
+});
+test('photos: every part of the app knows the files of the reader', async () => {
+  const fs = await import('node:fs'), at = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8'), l = fs.readdirSync(new URL('../ocr/', import.meta.url)).filter(f => !f.endsWith('.md')); assert.equal(l.length, 5);
+  for (const f of l) assert.ok(at('sw.js').includes(`'ocr/${f}'`), f); assert.match(at('package.json'), /"ocr\/\*\*"/); assert.match(at('android/app/build.gradle'), /'ocr\/\*\*'/); assert.match(at('desktop/main.mjs'), /icons\|ocr\)/); assert.match(at('android/app/src/main/java/io/github/doctorthor/campaign/MainActivity.java'), /icons\|ocr\)/);
+});
 test('import: boxes from Obsidian, and plain text that is told what it is', async () => {
   const { read } = await import('../js/paste.js');
   const [o, n] = read('---\ntags: item\n---\n> [!item-rare] Tide Lamp\n> *Wondrous item, rare (requires attunement)*\n>\n> ---\n>\n> It glows at high tide.\n>\n> **Tags:** #Light\n\nThis is about something else.\n\n> [!spell-2nd] Foam Step\n> *2nd Transmutation*\n>\n> **Casting Time:** 1 Action\n> **Range:** Touch\n> **Components:** V,S\n> **Duration:** Concentration up to 1 Hour\n>\n> You walk on foam.\n>\n> **Available For:** Wizard, Cleric (Tide Domain)');

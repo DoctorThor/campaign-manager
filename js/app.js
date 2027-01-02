@@ -2,6 +2,7 @@ import * as S from './store.js';
 import * as Rules from './rules.js';
 import { ONE, blank, toRule, fromRule, fromStat } from './brew.js';
 import { toText as statText } from './stat.js';
+import * as Photo from './photo.js';
 import * as Paste from './paste.js';
 import * as V from './views.js';
 import { esc, LINK } from './md.js';
@@ -238,8 +239,8 @@ addEventListener('keydown', e => {
 // ---- messages and dialogs
 let ttimer; function toast(text, label, fn) { const on = D.on && Duo.app(Duo.target()); if (on) return on.toast(text, label, fn); const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
-dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; askDone(); refresh(); });
-function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; askDone(); snapEnd(); refresh(); });
+function files(accept, multiple = false, camera = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; if (camera) i.capture = 'environment'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
 const readable = async file => await createImageBitmap(file).catch(() => null) || (toast('That file is not a picture this device can read.'), null);
 function redraw(b, max, q) { const k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; const g = c.getContext('2d'); if (!g) return null; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height); return new Promise(ok => c.toBlob(ok, 'image/jpeg', q)); }
 async function shrink(file, max) { // keep pictures small enough to sync
@@ -324,9 +325,31 @@ function statDraw() {
     if (key && seen.has(id)) { x.on = false; x.notes.push('Another one in this import has the same name.'); } else if (own) { if (body(own) === body(x.doc)) { x.on = false; x.notes.push('You already have this one, exactly like this.'); } else { x.old = own.id; x.notes.push(`You already have a ${V.WHAT[tab][0]} with this name.`); } } seen.add(id);
     const w = was.get(id); if (w && w.old === x.old && w.ok) { x.how = w.how; if (x.on) x.on = w.on; } return x;
   });
-  box.innerHTML = V.statList(sb.list, lost); statCount();
+  box.innerHTML = V.doubts((sb.doubt ?? []).filter(w => $('#sbt').value.includes(w)), sb.photo) + V.statList(sb.list, lost); statCount();
 }
 function statCount() { const b = $('[data-act=statAdd]'), l = sb.list.filter(x => x.on); if (b) { b.textContent = l.length ? `Add ${V.tally(l)}` : 'Nothing chosen'; b.disabled = !l.length; } }
+// photos of book pages: one after the other the page is marked by its corners and read, and its text joins the rest. Nothing leaves the device
+let snap = null; const SHOT = 4200;
+async function snapIn(l) { if (!l.length || !$('#sbt')) return; if (snap) { snap.l.push(...l); return snapHead(); } snap = { l, i: -1 }; await snapNext(); }
+function snapEnd() { const on = snap; snap = null; if (on) { on.pic = null; Photo.stop(); } const f = $('#sbf'), p = $('#sbp'); if (f) f.hidden = false; if (p) p.innerHTML = ''; }
+function snapHead() { const h = $('#sbp h3'); if (h) h.textContent = snap.l.length > 1 ? `Photo ${snap.i + 1} of ${snap.l.length}` : 'Mark the page'; }
+async function snapNext() {
+  const s = snap, f = s.l[++s.i]; if (!f) { snapEnd(); statDraw(); $('#sbl')?.scrollIntoView({ block: 'nearest' }); return; }
+  $('#sbf').hidden = true; $('#sbp').innerHTML = '<p class="mut">Opening the photo…</p>'; const b = await readable(f); if (snap !== s) return b?.close(); if (!b) return snapNext();
+  const k = Math.min(1, SHOT / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = b.width * k; c.height = b.height * k; c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height); b.close();
+  const t = 240 / Math.max(c.width, c.height), m = document.createElement('canvas'); m.width = Math.max(8, c.width * t); m.height = Math.max(8, c.height * t); const g = m.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, m.width, m.height); s.pic = c; s.at = Photo.corners(g.getImageData(0, 0, m.width, m.height)); snapDraw();
+}
+function snapDraw() { // a smaller copy is shown, the large one is read
+  const s = snap, box = $('#sbp'), k = Math.min(1, 1400 / Math.max(s.pic.width, s.pic.height)); box.classList.remove('busy'); box.innerHTML = V.snapForm(); snapHead(); const c = box.querySelector('canvas'); c.width = s.pic.width * k; c.height = s.pic.height * k; c.getContext('2d').drawImage(s.pic, 0, 0, c.width, c.height);
+  box.querySelector('.snap').style.setProperty('--r', c.width / c.height); for (const b of box.querySelectorAll('.knob')) snapHold(b); snapMark(); dlg.scrollTop = 0;
+}
+function snapMark() { const l = snap.at; $('#sbp polygon').setAttribute('points', l.map(([x, y]) => `${x * 100},${y * 100}`).join(' ')); document.querySelectorAll('#sbp .knob').forEach((b, i) => { b.style.left = l[i][0] * 100 + '%'; b.style.top = l[i][1] * 100 + '%'; }); }
+function snapHold(b) {
+  const i = +b.dataset.k, box = b.parentNode, set = (x, y) => { if (!snap || snap.busy) return; const at = snap.at.map((p, j) => j === i ? [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))] : p); if (at.every(([x, y], j) => { const [a, b] = at[(j + 1) % 4], [c, d] = at[(j + 2) % 4]; return (a - x) * (d - b) - (b - y) * (c - a) > .004; })) { snap.at = at; snapMark(); } }; // never crossed over or folded in
+  b.onpointerdown = e => { const r = box.getBoundingClientRect(), [x, y] = snap.at[i], dx = x - (e.clientX - r.left) / r.width, dy = y - (e.clientY - r.top) / r.height; b.setPointerCapture(e.pointerId); b.onpointermove = m => set((m.clientX - r.left) / r.width + dx, (m.clientY - r.top) / r.height + dy); };
+  b.onpointerup = b.onpointercancel = () => { b.onpointermove = null; }; b.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { e.preventDefault(); const n = e.shiftKey ? .03 : .005; set(snap.at[i][0] + d[0] * n, snap.at[i][1] + d[1] * n); } };
+}
+dlg.addEventListener('paste', e => { const l = $('#sbt') ? [...e.clipboardData?.files ?? []].filter(f => f.type.startsWith('image/')) : []; if (l.length) { e.preventDefault(); snapIn(l); } });
 // ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
 function begin(type, title = '', folder = null) {
   const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value); if (how?.value === '2' && Up.can(type, '')) return rollUp({ type, name: title, folder }); if (how?.value !== '1') return newEntry(type, title, folder);
@@ -688,7 +711,16 @@ const A = {
   brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && !document.activeElement?.matches('input,textarea,select')) { e.focus(); e.select(); } }, 60); },
   brewNew: tab => A.brewMake({ tab, title: '', ...blank(tab) }),
   brewCopy(x) { const [tab, i] = x.split(' '), r = R[tab].find(y => y.i === i); if (!r) return; if (!r.hb) return A.brewMake({ tab, ...fromRule(tab, r, sid) }); const { id, created, updated, conflicts, ...d } = structuredClone(S.docs.get(r.hb)); A.brewMake({ ...d, title: titleOf(d) + ' (copy)' }); },
-  statIn(hint) { sb = { files: [], list: [], hint }; modal('Import from text', V.statForm(hint)); $('#sbt').focus(); },
+  statIn(hint) { sb = { files: [], list: [], hint }; modal('Import', V.statForm(hint)); if (!$('[data-act=statShot]')) $('#sbt').focus(); },
+  async statShot() { snapIn(await files('image/*', false, true)); }, async statPics() { snapIn(await files('image/*', true)); },
+  snapTurn() { const s = snap, o = s.pic, c = document.createElement('canvas'); c.width = o.height; c.height = o.width; const g = c.getContext('2d', { willReadFrequently: true }); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(o, 0, 0); s.pic = c; const p = s.at.map(([x, y]) => [1 - y, x]); s.at = [p[3], p[0], p[1], p[2]]; snapDraw(); },
+  snapAll() { snap.at = Photo.WHOLE; snapMark(); }, snapSkip() { if (snap.busy) { snap.busy = null; Photo.stop(); } snapNext(); },
+  async snapRead() {
+    const s = snap, mine = s.busy = {}, on = () => snap === s && s.busy === mine, say = (t, n) => { if (!on()) return; $('#sbw').textContent = t; if (n != null) $('#sbp progress').value = n; }; $('#sbp').classList.add('busy'); $('#sbp').querySelectorAll('button:not([data-act=snapSkip])').forEach(b => { b.disabled = true; }); $('#sbp .going').hidden = false; $('#sbp .going').scrollIntoView({ block: 'nearest' }); say('Straightening the page…', 0); await new Promise(ok => setTimeout(ok, 60)); if (!on()) return;
+    let r; try { const p = s.pic, page = Photo.even(Photo.cut(p.getContext('2d').getImageData(0, 0, p.width, p.height), s.at)); say('Reading the page…'); r = await Photo.words(page, n => say('Reading the page…', n)); } catch (e) { if (!on()) return; console.warn(e); s.busy = null; snapDraw(); return toast('That photo could not be read on this device.'); }
+    if (!on()) return; s.busy = null; if (!r.text.trim()) { snapDraw(); return toast('No text was found in that photo. Check the corners and which way up it is, or take it closer and in better light.'); }
+    const t = $('#sbt'), was = t.value.trimEnd(); t.value = was + (was ? /[.!?)]$/.test(was) ? '\n\n' : '\n' : '') + r.text; (sb.doubt ??= []).push(...r.doubt); sb.photo = true; snapNext();
+  },
   statEx() { $('#sbt').value = [$('#sbt').value.trimEnd(), V.EX[$('#sbk').value || sb.hint]].filter(Boolean).join('\n\n'); statDraw(); },
   async statFiles() { const l = await files('.md,.markdown,.txt,.yaml,.yml,text/plain,text/markdown', true); for (const f of l) { if (f.size > 5e6) { toast(`${f.name} is too large.`); continue; } sb.files = [...sb.files.filter(x => x.n !== f.name), { n: f.name, t: await f.text() }]; } statDraw(); },
   statAdd() {

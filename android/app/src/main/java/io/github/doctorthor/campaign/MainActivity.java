@@ -73,13 +73,14 @@ public class MainActivity extends Activity {
     // A name Google reserves for files inside apps. Everything written in the app is stored under it, so it must never change.
     static final String HOST = "appassets.androidplatform.net", HOME = "https://" + HOST + "/index.html";
     static final int NEEDS_WEBVIEW = 123; // the first with every feature the screens use
-    static final Map<String, String> TYPES = Map.of("html", "text/html", "css", "text/css", "js", "text/javascript", "json", "application/json", "svg", "image/svg+xml", "png", "image/png", "woff2", "font/woff2");
+    static final Map<String, String> TYPES = Map.of("html", "text/html", "css", "text/css", "js", "text/javascript", "json", "application/json", "svg", "image/svg+xml", "png", "image/png", "woff2", "font/woff2", "wasm", "application/wasm");
 
     private WebView web;
     private View above, below;
     private final ExecutorService jobs = Executors.newSingleThreadExecutor(), net = Executors.newSingleThreadExecutor();
     private ConnectivityManager.NetworkCallback watch;
     private ValueCallback<Uri[]> choosing;
+    private Uri shot;
     private Runnable afterAsk;
     private final AtomicReference<String> asked = new AtomicReference<>(""); // what a tap on the widget wants, until the screens take it
     static volatile MainActivity shown; // while it is on screen
@@ -202,7 +203,7 @@ public class MainActivity extends Activity {
             String p = String.valueOf(u.getPath()).substring(1);
             try {
                 if (p.matches("rec/[a-z0-9]{4,40}")) return give("audio/ogg", new FileInputStream(Tape.sound(MainActivity.this, p.substring(4))));
-                if (p.matches("(index|side)\\.html|style\\.css|(js|data|fonts|icons)/[\\w.-]+")) return give(TYPES.getOrDefault(p.substring(p.lastIndexOf('.') + 1), "application/octet-stream"), getAssets().open(p));
+                if (p.matches("(index|side)\\.html|style\\.css|(js|data|fonts|icons|ocr)/[\\w.-]+")) return give(TYPES.getOrDefault(p.substring(p.lastIndexOf('.') + 1), "application/octet-stream"), getAssets().open(p));
             } catch (IOException e) { /* not found */ }
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0]));
         }
@@ -233,6 +234,10 @@ public class MainActivity extends Activity {
     private void choose(ValueCallback<Uri[]> cb, WebChromeClient.FileChooserParams f) {
         if (choosing != null) choosing.onReceiveValue(null);
         choosing = cb;
+        if (f.isCaptureEnabled()) { // a photo of a book page, taken with the camera app of the phone
+            shot = Shot.next(this); Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, shot).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION); i.setClipData(ClipData.newRawUri("", shot));
+            try { startActivityForResult(i, 3); return; } catch (ActivityNotFoundException | SecurityException e) { shot = null; } // no camera: choose a picture instead
+        }
         Set<String> types = new LinkedHashSet<>();
         for (String a : f.getAcceptTypes()) for (String t : a.split(",")) {
             t = t.trim();
@@ -244,6 +249,7 @@ public class MainActivity extends Activity {
         try { startActivityForResult(i, 2); } catch (ActivityNotFoundException e) { choosing.onReceiveValue(null); choosing = null; }
     }
     @Override protected void onActivityResult(int code, int result, Intent d) {
+        if (code == 3 && choosing != null) { choosing.onReceiveValue(result == RESULT_OK && shot != null && Shot.taken(this, shot) ? new Uri[] { shot } : null); choosing = null; shot = null; return; }
         if (code != 2 || choosing == null) return;
         List<Uri> l = new ArrayList<>();
         if (result == RESULT_OK && d != null) {
