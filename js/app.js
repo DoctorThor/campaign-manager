@@ -32,6 +32,7 @@ import { settle, reach, spacing, within } from './web.js';
 import * as Cal from './calendar.js';
 import { turn } from './almanac.js';
 import * as Cast from './cast.js';
+import * as Motion from './motion.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
@@ -41,7 +42,7 @@ if (desk) document.documentElement.classList.add('desktop');
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
 const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, images: V.images, tables: V.tabs, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, plans: V.plans, images: V.images, tables: V.tabs, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], table: ['world', V.table], brew: ['rules', V.brew] };
 
 function draw() {
@@ -54,7 +55,7 @@ function draw() {
   } else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
-  if (['graph', 'timeline', 'images', 'tables', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
+  if (['graph', 'timeline', 'images', 'tables', 'plans', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
   $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
@@ -122,7 +123,7 @@ function relink(id) { // once a page has a new name, links to the old one follow
   const fight = V.fights(was).length > 0, other = V.tables(was).length > 0, card = enc || (!fight && (tab || !other)), plain = enc ? !V.find(was) : !tab || (!V.find(was) && !fight); let inTab = false;
   const re = new RegExp('(!?)\\[\\[\\s*' + was.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*(\\|[^\\]]*)?\\]\\]', 'gi'), fix = s => typeof s === 'string' ? s.replace(re, (m, p, a) => (p && /^\|\s*table\s*$/i.test(a || '') ? tab : p ? card : inTab ? tab || (plain && !other) : plain) ? `${p}[[${to}${a || ''}]]` : m) : s;
   if (enc && !/[[\]|]/.test(to) && V.fights(to).length > 1 && ['entry', 'sess', 'image', 'pc'].flatMap(live).some(x => JSON.stringify(x) !== JSON.stringify(x, (_, y) => fix(y)))) { const name = V.freeName(to, id); S.patch(id, { name }); oldTitle[id] = was; toast(`Another fight is called ${to}, so this one is now ${name}`); return relink(id); }
-  for (const x of ['entry', 'pc', 'sess', 'map', 'image', 'table'].flatMap(live)) { inTab = x.kind === 'table'; const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features', 'rows']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
+  for (const x of ['entry', 'pc', 'sess', 'map', 'image', 'table'].flatMap(live)) { inTab = x.kind === 'table'; const o = x.kind === 'sess' ? relinked(x, fix) : {}; for (const k of ['body', 'notes', 'features', 'rows']) if (fix(x[k]) !== x[k]) o[k] = fix(x[k]); if (x.fields) { const f = Object.fromEntries(Object.entries(x.fields).map(([k, y]) => [k, fix(y)])); if (JSON.stringify(f) !== JSON.stringify(x.fields)) o.fields = f; } if (x.plan?.steps) { const l = x.plan.steps.map(y => ({ ...y, t: fix(y.t), ...(y.sign && { sign: fix(y.sign) }) })); if (JSON.stringify(l) !== JSON.stringify(x.plan.steps)) o.plan = { ...x.plan, steps: l }; } if (Object.keys(o).length) { S.patch(x.id, o); n++; } }
   if (n) toast(`Updated links in ${n} page${n > 1 ? 's' : ''}`);
 }
 function flush() { clearTimeout(ptimer); if (pend) { const e = pend; pend = null; delete e.dataset.dirty; setField(e, 'typing'); } }
@@ -390,8 +391,9 @@ async function replan(on = new Set()) { // more was shared from the last look, s
   if (dlg.open && route === 'players') { modal('Before you publish', V.plan(ready.plan, on, lately.map(([i]) => titleOf(S.docs.get(i))))); alsoCount(); $('#sact .go').focus({ preventScroll: true }); }
 }
 const sitePut = x => { const c = S.docs.get(st.camp); S.patch(c.id, { site: { ...c.site, ...x } }); };
+const planPut = (d, plan, text) => { const was = d.plan; S.patch(d.id, { plan }); toast(text, 'Undo', () => S.patch(d.id, { plan: was })); };
 const calRaw = () => structuredClone(S.docs.get(st.camp).cal), calPut = cal => S.patch(st.camp, { cal });
-function calToday(at, words) { const c = V.cal(), was = S.docs.get(st.camp).cal.now, n = Cal.number(c, at), l = Cal.between(c, live('entry').filter(d => d.type === 'event'), n, n + 1).filter(e => e.n === n && !(st.playerView && e.d.gm)).map(e => titleOf(e.d)); calPut({ ...calRaw(), now: at }); calTo(at); toast(`${words} ${Cal.dayText(c, at)}${l.length ? `. ${l.join(', ')}` : ''}`, 'Undo', () => { calPut({ ...calRaw(), now: was }); calTo(was); }); }
+let news = null; function calToday(at, words) { const c = V.cal(), was = S.docs.get(st.camp).cal.now, n = Cal.number(c, at), l = Cal.between(c, live('entry').filter(d => d.type === 'event'), n, n + 1).filter(e => e.n === n && !(st.playerView && e.d.gm)).map(e => titleOf(e.d)); calPut({ ...calRaw(), now: at }); calTo(at); const from = Cal.number(c, c.now); if (!st.playerView && Motion.between(V.cal(), live('entry'), from + 1, n + 1).length) { news = { from, was }; modal(n - from === 1 ? 'While a day passed' : `While ${n - from} days passed`, `<div id="news">${V.planNews(from)}</div>`); return; } toast(`${words} ${Cal.dayText(c, at)}${l.length ? `. ${l.join(', ')}` : ''}`, 'Undo', () => { calPut({ ...calRaw(), now: was }); calTo(was); }); }
 function calDates(fix) { // the words of every date follow a month or an era with a new name
   for (const d of live('entry')) if (d.type === 'event') { const f = { ...d.fields }; for (const k of ['Date', 'Year']) if (f[k]) f[k] = fix(f[k], k); if (JSON.stringify(f) !== JSON.stringify(d.fields)) S.patch(d.id, { fields: f }); }
   for (const s of live('sess')) if (s.day && fix(s.day, 'day') !== s.day) S.patch(s.id, { day: fix(s.day, 'day') });
@@ -759,6 +761,14 @@ const A = {
   calDay(x) { const [y, m, d] = x.split(' '); calTo([+y, m, +d]);  },
   calGo: n => calTo(turn(V.cal(), V.calSpot(), +n)),
   calNow: () => calTo(V.cal().now), calSet: () => calToday(V.calSpot().at, 'Today is now'),
+  // plans
+  planStep(x) { flush(); const [id, s] = x.split(' '), d = S.docs.get(id); modal(s ? 'A step' : Motion.steps(d).length ? 'The next step' : `A plan for ${titleOf(d)}`, V.planForm(d, s)); $('#pst')?.focus(); },
+  planLate(id) { modal('Set the plan back', V.planLate(S.docs.get(id))); $('#pld').select(); },
+  planStop(id) { const d = S.docs.get(id); planPut(d, Motion.stop(V.cal(), d.plan), 'The plan has stopped'); }, planGo(id) { const d = S.docs.get(id); planPut(d, Motion.go(V.cal(), d), 'The plan goes on'); },
+  planRm(id) { const d = S.docs.get(id); planPut(d, null, 'Removed the plan'); }, planDrop(x) { const [id, s] = x.split(' '), d = S.docs.get(id); dlg.close(); planPut(d, Motion.drop(V.cal(), d, s), 'Removed the step'); },
+  planWait(x) { const [id, s] = x.split(' '), d = S.docs.get(id), c = V.cal(), y = Motion.state(c, d).l.find(z => z.id === s); S.patch(id, { plan: Motion.later(d.plan, s, Cal.number(c, c.now) + 7 - y.at) }); $('#news').innerHTML = V.planNews(news.from); },
+  planClue(id) { const c = V.cal(), s = S.docs.get(id), have = new Set((s.clues || []).map(x => x.t)), l = Motion.between(c, live('entry'), news.from + 1, Cal.number(c, c.now) + 1).filter(x => x.sign && !have.has(x.sign)); S.patch(id, { clues: [...(s.clues || []), ...l.map(x => ({ id: sid(), t: x.sign, done: '' }))] }); $('#news').innerHTML = V.planNews(news.from); },
+  planBack() { dlg.close(); calPut({ ...calRaw(), now: news.was }); calTo(V.cal().now); toast(`Today is ${Cal.dayText(V.cal(), V.cal().now)} again`); },
   calPass() { const c = V.cal(); calToday(Cal.date(c, Cal.number(c, c.now) + 1), 'Today is now'); },
   wxRoll(id) { // another roll of today's weather at one place
     const c = V.cal(), k = c.now.join(' '), was = S.docs.get(id).wx?.[k] || 0, put = n => { const d = S.docs.get(id); if (d) S.patch(id, { wx: { ...d.wx, [k]: n } }); }; put(was + 1); draw(); $('[data-act=wxRoll]')?.focus(); toast(`New weather for ${Cal.dayText(c, c.now)}`, 'Undo', () => { put(was); draw(); });
@@ -818,6 +828,13 @@ const FORM = {
     const n = Math.floor(+f.n.value) || 0, other = k === 'other'; if (other && !(n > 0)) return f.n.focus(); const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); f.n.value = ''; st.over = null;
     if (!Foes.falls(y.max, n, other)) { toast(`${n} is less than its ${y.max} hit points, so ${y.n} takes nothing`); return draw(); } fell(en, y, other ? 0 : n - y.max, null);
   },
+  plan(f, x, k) { // a step, new or changed
+    const [id, s] = x.split(' '), d = S.docs.get(id), c = V.cal(), t = f.t.value.trim(), sign = f.sign.value.trim(), days = Motion.daysOf(f.days?.value); if (!t || !d || !c) return;
+    S.patch(id, { plan: s ? { ...d.plan, steps: d.plan.steps.map(y => y.id === s ? { ...y, t, sign, ...(f.days && { days }) } : y) } : Motion.add(c, { ...d, plan: Motion.steps(d).length ? d.plan : Motion.begin(c) }, { id: sid(), t, sign, days }) });
+    if (st.edit === id) st.edit = null; dlg.close(); go('d-' + id); if (k === 'more') setTimeout(() => A.planStep(id), 80); // once the page has opened, which closes dialogs
+  },
+  planLate(f, x) { const [id, s] = x.split(' '), d = S.docs.get(id), n = Motion.daysOf(f.n.value); dlg.close(); planPut(d, Motion.later(d.plan, s, n), `Set back ${n} day${n > 1 ? 's' : ''}`); },
+  planNew(f) { const d = live('entry').find(y => titleOf(y).toLowerCase() === f.n.value.trim().toLowerCase()); d ? A.planStep(d.id) : toast('No World page has that name. Make the page first, then give it a plan.'); },
   custom(f, en) { addFoes(en, [{ id: sid(), n: f.n.value.trim(), ac: +f.ac.value, hp: +f.hp.value || 1, max: +f.hp.value || 1, im: +f.im.value || 0, xp: 0, conds: [], ally: f.ally.checked }]); dlg.close(); },
   async ddb(f, x) {
     const lines = f.l.value.split(/[\n,]+|\s+(?=https?:)/).map(s => s.trim()).filter(Boolean), b = f.querySelector('.go'), left = [], errs = [], label = b.textContent; b.disabled = true; b.textContent = 'Reading D&D Beyond…'; let n = 0;
