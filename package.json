@@ -1,7 +1,7 @@
 {
   "name": "campaign-manager",
   "productName": "Campaign Manager",
-  "version": "1.38.0",
+  "version": "1.39.0",
   "description": "Campaign and worldbuilding manager for D&D",
   "author": "DoctorThor",
   "private": true,
@@ -15,7 +15,7 @@
     "start": "electron .",
     "test": "node --test test/unit.mjs",
     "test:web": "node test/e2e.mjs",
-    "test:desktop": "node test/desktop.mjs && node test/voice.mjs && node test/folder.mjs",
+    "test:desktop": "node test/desktop.mjs && node test/voice.mjs && node test/folder.mjs && node test/plans.mjs",
     "test:site": "node test/site.mjs",
     "test:android": "node test/android.mjs",
     "dist": "electron-builder --win --publish never"

@@ -457,3 +457,15 @@ test('rolled details: every culture fills in every kind of page, and facts fit e
   assert.deepEqual(Up.halves(Up.joined('German', '*faerun')), ['German', '*faerun']); assert.deepEqual(Up.halves('Nowhere'), ['', '']); assert.ok(Up.akin('German', 'Japanese + German') && !Up.akin('German', 'French + Norse') && !Up.akin('', '')); assert.match(set('npc', Up.culture('Sun elf'), { folk: 'elf' }).v.Ancestry, /^Sun elf$/);
   assert.equal(Up.roll({ type: 'event', c: de, v: {}, pool: () => [], year: null }, 'Year'), '', 'no year without a calendar'); assert.equal(Up.can('note', ''), false);
 });
+
+test('plans follow the calendar', async () => {
+  const M = await import('../js/motion.js'), C = await import('../js/calendar.js'); let i = 0; const raw = C.start('harptos', () => 'x' + ++i), at = n => C.ready({ ...raw, now: C.date(C.ready(raw), n) }), t0 = C.number(C.ready(raw), C.ready(raw).now), d = { id: 'd', title: 'Cult', plan: { ...M.begin(at(t0)), steps: [{ id: 'a', t: 'A', days: 5 }, { id: 'b', t: 'B', days: 10 }, { id: 'c', t: 'C', days: 3 }] } };
+  const s = (n, p = d) => M.state(at(t0 + n), p), ats = (n, p) => s(n, p).l.map(x => x.at - t0);
+  assert.deepEqual(ats(0), [5, 15, 18]); assert.equal(s(4).cur.id, 'a'); assert.equal(s(4).left, 1); assert.equal(s(5).cur.id, 'b'); assert.equal(s(10).part, .5); assert.equal(s(18).cur, null); assert.equal(s(4).done, 0);
+  assert.deepEqual(M.between(at(t0 + 20), [d], t0 + 1, t0 + 16).map(x => x.id), ['a', 'b']);
+  const held = { ...d, plan: M.stop(at(t0 + 7), d.plan) }; assert.equal(s(40, held).cur.id, 'b'); assert.ok(s(40, held).held); assert.deepEqual(M.between(at(t0 + 40), [held], t0 + 1, t0 + 41).map(x => x.id), ['a']); assert.equal(M.moving(at(t0 + 40), [held]).length, 0);
+  const on = { ...d, plan: M.go(at(t0 + 40), held) }; assert.deepEqual(ats(40, on), [5, 48, 51]); assert.equal(s(40, on).left, 8); // 8 days were left when it stopped
+  assert.deepEqual(ats(0, { ...d, plan: M.later(d.plan, 'b', 7) }), [5, 22, 25]); assert.deepEqual(ats(6, { ...d, plan: M.drop(at(t0 + 6), d, 'a') }), [15, 18]); assert.deepEqual(ats(0, { ...d, plan: M.drop(at(t0), d, 'a') }), [10, 13]);
+  assert.deepEqual(ats(30, { ...d, plan: M.add(at(t0 + 30), d, { id: 'e', t: 'E', days: 4 }) }), [5, 15, 18, 34]); assert.equal(s(0, { plan: { from: ['?', 'gone', 99], steps: [{ id: 'z', days: 'x' }, null] } }).l.length, 1);
+  const { build } = await import('../js/public.js'), camp = { id: 'w', kind: 'camp', name: 'W' }, out = build([camp, { ...d, kind: 'entry', camp: 'w', type: 'faction', share: true, body: 'Hello', fields: {}, plan: { ...d.plan, steps: [{ id: 'a', t: 'Secretplot', sign: 'Secretsign', days: 1 }] } }], camp); assert.doesNotMatch(JSON.stringify([...out.files]), /Secret/);
+});
