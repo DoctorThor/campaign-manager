@@ -1,7 +1,8 @@
 import * as S from './store.js';
 import * as Rules from './rules.js';
 import { ONE, blank, toRule, fromRule, fromStat } from './brew.js';
-import { read as readStats, toText, EXAMPLE } from './stat.js';
+import { toText as statText } from './stat.js';
+import * as Paste from './paste.js';
 import * as V from './views.js';
 import { esc, LINK } from './md.js';
 import { roll, d as die } from './dice.js';
@@ -306,21 +307,26 @@ function put(make) { // make(selected lines) gives { text, from, to }: a block o
   t.value = (head ? head + '\n\n' : '') + o.text + '\n\n' + tail; const last = o.text.length + (tail ? 0 : 2); t.focus(); t.setSelectionRange(at + (o.from ?? last), at + (o.to ?? last)); t.dispatchEvent(new Event('input', { bubbles: true })); flush();
 }
 const putCard = (name, kind) => /[[\]|]/.test(name) ? toast('A name with [, ] or | cannot be written as a card. Change the name first.') : put(() => ({ text: `![[${name}${kind ? '|' + kind : ''}]]` }));
-// monsters read from pasted text and chosen files, shown before any is saved
+// monsters, spells, magic items, conditions and tables read from pasted text and chosen files, shown before any is saved
 let sb = { files: [], list: [] }, sbTimer;
 function statDraw() {
-  const box = $('#sbl'); if (!box) return; const low = s => s.trim().toLowerCase(), find = n => R.monsters.find(m => m.hb && low(m.n) === low(n)) || R.monsters.find(m => low(m.n) === low(n)), lost = [], seen = new Set(), was = new Map(sb.list.map(x => [x.key, x]));
-  const all = [...sb.files, { t: $('#sbt').value }].flatMap(({ n, t }) => { const l = readStats(t, find, n?.replace(/\.\w+$/, '')); if (!l.length && t.trim()) lost.push(n ? `${n}: no stat block found in it.` : 'No stat block found in this text yet. It needs a name, and under it a line such as “Medium fiend, neutral evil” or “AC 14”.'); return l; });
-  const body = d => JSON.stringify(toRule({ ...d, id: '', gm: true }));
+  const box = $('#sbl'); if (!box) return; const low = s => s.trim().toLowerCase(), find = n => R.monsters.find(m => m.hb && low(m.n) === low(n)) || R.monsters.find(m => low(m.n) === low(n)), lost = [], kind = $('#sbk').value, seen = new Set(), was = new Map(sb.list.map(x => [x.key, x]));
+  const all = [...sb.files, { t: $('#sbt').value }].flatMap(({ n, t }) => { const l = Paste.read(t, { kind, hint: sb.hint, find, file: n?.replace(/\.\w+$/, '') }); if (!l.length && t.trim()) lost.push((n ? `${n}: nothing found in it. ` : 'Nothing found in this text yet. ') + V.missed(kind)); return l; });
+  const body = d => d.kind === 'table' ? JSON.stringify(Tab.parse(d.rows, d.dice)) : JSON.stringify(toRule({ ...d, id: '', gm: true }));
   sb.list = all.map(d => {
-    const key = low(d.title), x = { d, key, ok: !d.only, notes: [...d.notes], on: true, how: 'swap' }; if (d.only) { x.on = false; x.r = { n: d.title }; x.notes.push(d.only === 'steel' ? 'This is for Draw Steel, MCDM’s own game. Its numbers do not fit 5e, so it cannot be added here. Their 5e stat blocks, as in Flee, Mortals!, can.' : d.only === 'here' ? 'This only names a monster that is already in the app, so there is nothing to add.' : 'This only names a monster and holds none of its numbers, so there is nothing to add.'); return x; }
-    const doc = { kind: 'brew', tab: 'monsters', ...fromStat(d, sid) }, own = key && S.list('brew').find(b => b.tab === 'monsters' && low(b.title || '') === key); doc.source ||= $('#sbs').value.trim() || own?.source || ''; x.doc = doc; x.r = toRule({ ...doc, id: 'new' });
-    if (seen.has(key)) { x.on = false; x.notes.push('Another one in this import has the same name.'); } else if (own) { if (body(own) === body(doc)) { x.on = false; x.notes.push('You already have this one, exactly like this.'); } else { x.old = own.id; x.notes.push('You already have a monster with this name.'); } } seen.add(key);
-    const w = was.get(key); if (w && w.old === x.old && w.ok) { x.how = w.how; if (x.on) x.on = w.on; } return x;
+    const tab = d.tab, key = low(d.title), id = `${tab} ${key}`, x = { d, tab, key: id, ok: !d.only, notes: [...d.notes], on: true, how: 'swap' }; if (d.only) { x.on = false; x.r = { n: d.title }; x.notes.push(d.only === 'steel' ? 'This is for Draw Steel, MCDM’s own game. Its numbers do not fit 5e, so it cannot be added here. Their 5e stat blocks, as in Flee, Mortals!, can.' : d.only === 'here' ? 'This only names a monster that is already in the app, so there is nothing to add.' : 'This only names a monster and holds none of its numbers, so there is nothing to add.'); return x; }
+    let own; if (tab === 'tables') {
+      if (!S.docs.get(st.camp)) { x.on = x.ok = false; x.notes.push('Tables belong to a campaign. Start one first.'); } own = key && S.docs.get(st.camp) && V.tables(d.title)[0];
+      x.doc = { kind: 'table', camp: st.camp, title: d.title, rows: d.rows, ...(d.dice && { dice: d.dice }), gm: true }; x.r = { n: d.title || 'Table without a name' }; if (!key) x.notes.push('It has no name. Write one on the line above it, or after adding it.'); x.notes.push(...Tab.parse(d.rows, d.dice).notes);
+    } else {
+      const { notes, only, ...rest } = d, doc = { kind: 'brew', tab, ...(tab === 'monsters' ? fromStat(d, sid) : rest) }; own = key && S.list('brew').find(b => b.tab === tab && low(b.title || '') === key); doc.source ||= $('#sbs').value.trim() || own?.source || ''; x.doc = doc; x.r = toRule({ ...doc, id: 'new' }); if (!key && tab !== 'monsters') x.notes.push('It has no name.');
+    }
+    if (key && seen.has(id)) { x.on = false; x.notes.push('Another one in this import has the same name.'); } else if (own) { if (body(own) === body(x.doc)) { x.on = false; x.notes.push('You already have this one, exactly like this.'); } else { x.old = own.id; x.notes.push(`You already have a ${V.WHAT[tab][0]} with this name.`); } } seen.add(id);
+    const w = was.get(id); if (w && w.old === x.old && w.ok) { x.how = w.how; if (x.on) x.on = w.on; } return x;
   });
   box.innerHTML = V.statList(sb.list, lost); statCount();
 }
-function statCount() { const b = $('[data-act=statAdd]'), n = sb.list.filter(x => x.on).length; if (b) { b.textContent = n ? `Add ${n} monster${n > 1 ? 's' : ''}` : 'Nothing chosen'; b.disabled = !n; } }
+function statCount() { const b = $('[data-act=statAdd]'), l = sb.list.filter(x => x.on); if (b) { b.textContent = l.length ? `Add ${V.tally(l)}` : 'Nothing chosen'; b.disabled = !l.length; } }
 // ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
 function begin(type, title = '', folder = null) {
   const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value); if (how?.value === '2' && Up.can(type, '')) return rollUp({ type, name: title, folder }); if (how?.value !== '1') return newEntry(type, title, folder);
@@ -679,16 +685,16 @@ const A = {
   brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && !document.activeElement?.matches('input,textarea,select')) { e.focus(); e.select(); } }, 60); },
   brewNew: tab => A.brewMake({ tab, title: '', ...blank(tab) }),
   brewCopy(x) { const [tab, i] = x.split(' '), r = R[tab].find(y => y.i === i); if (!r) return; if (!r.hb) return A.brewMake({ tab, ...fromRule(tab, r, sid) }); const { id, created, updated, conflicts, ...d } = structuredClone(S.docs.get(r.hb)); A.brewMake({ ...d, title: titleOf(d) + ' (copy)' }); },
-  statIn() { sb = { files: [], list: [] }; modal('Import monsters', V.statForm()); $('#sbt').focus(); },
-  statEx() { $('#sbt').value = [$('#sbt').value.trimEnd(), EXAMPLE].filter(Boolean).join('\n\n'); statDraw(); },
-  async statFiles() { const l = await files('.md,.markdown,.txt,.yaml,.yml,text/plain,text/markdown', true); for (const f of l) { if (f.size > 5e6) { toast(`${f.name} is too large to be a stat block.`); continue; } sb.files = [...sb.files.filter(x => x.n !== f.name), { n: f.name, t: await f.text() }]; } statDraw(); },
+  statIn(hint) { sb = { files: [], list: [], hint }; modal('Import from text', V.statForm(hint)); $('#sbt').focus(); },
+  statEx() { $('#sbt').value = [$('#sbt').value.trimEnd(), V.EX[$('#sbk').value || sb.hint]].filter(Boolean).join('\n\n'); statDraw(); },
+  async statFiles() { const l = await files('.md,.markdown,.txt,.yaml,.yml,text/plain,text/markdown', true); for (const f of l) { if (f.size > 5e6) { toast(`${f.name} is too large.`); continue; } sb.files = [...sb.files.filter(x => x.n !== f.name), { n: f.name, t: await f.text() }]; } statDraw(); },
   statAdd() {
     clearTimeout(sbTimer); statDraw(); const take = sb.list.filter(x => x.on), back = [], made = []; if (!take.length) return;
-    for (const x of take) { const old = x.old && x.how === 'swap' && S.docs.get(x.old); if (old && !old.deleted) { S.keep(old.id, 'edit'); back.push(old); S.put({ ...x.doc, id: old.id, created: old.created, gm: old.gm }); made.push(old.id); } else made.push(S.put({ ...x.doc, gm: true }).id); }
-    const n = made.length; dlg.close(); st.rules = { ...st.rules, tab: 'monsters', q: '', f: '', s: 'own', open: 'hb-' + made[0] }; go('rules'); refresh();
-    toast(`Added ${n === 1 ? take[0].d.title || 'the monster' : n + ' monsters'}`, 'Undo', () => { const kept = new Set(back.map(d => d.id)); for (const d of back) S.put(d); for (const id of made) if (!kept.has(id)) S.remove(id); refresh(); });
+    for (const x of take) { const old = x.old && x.how === 'swap' && S.docs.get(x.old); if (old && !old.deleted) { S.keep(old.id, 'edit'); back.push(old); S.put({ ...x.doc, id: old.id, created: old.created, gm: old.gm }); made.push(old.id); } else made.push(S.put({ ...x.doc, ...(x.tab === 'monsters' && { gm: true }), ...(x.tab === 'tables' && x.doc.title && { title: V.freeName(x.doc.title, '', V.tables) }) }).id); }
+    const n = made.length, r = take.findIndex(x => x.tab !== 'tables'); dlg.close(); if (r >= 0) { st.rules = { ...st.rules, tab: take[r].tab, q: '', f: '', s: 'own', open: 'hb-' + made[r] }; go('rules'); } else go(n === 1 ? 'd-' + made[0] : 'tables'); refresh();
+    toast(`Added ${n === 1 && take[0].d.title || V.tally(take)}`, 'Undo', () => { const kept = new Set(back.map(d => d.id)); for (const d of back) S.put(d); for (const id of made) if (!kept.has(id)) S.remove(id); refresh(); });
   },
-  async statCopy(i) { const m = R.monsters.find(y => y.i === i); if (!m) return; await navigator.clipboard.writeText(toText(m)); toast(`Copied ${m.n} as text`); },
+  async statCopy(x) { const [tab, i] = x.split(' '), m = R[tab].find(y => y.i === i); if (!m) return; await navigator.clipboard.writeText(tab === 'monsters' ? statText(m) : Paste.toText(tab, m)); toast(`Copied ${m.n} as text`); },
   brewEdit(id) { st.edit = id; go('d-' + id); },
   brewClass(x) { const [id, c] = x.split(' '), l = S.docs.get(id).cl || []; S.patch(id, { cl: l.includes(c) ? l.filter(y => y !== c) : [...l, c].sort() }); },
   brewAdd(x, _, y = {}) { const [id, k] = x.split(' '), l = [...(S.docs.get(id)[k] || []), { id: sid(), n: '', d: '', ...y }]; S.patch(id, { [k]: l }); setTimeout(() => $(`#f-${id}-${k}_${l.length - 1}_n`)?.focus(), 60); },
