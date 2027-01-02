@@ -4,7 +4,8 @@
 //   kinds   kinds of place particular to it, after = the size: h hamlet, v village, t town, c city, r realm
 //   gov     how it is governed > what the one in charge is called > s for a small place, l for a large one
 //   groups  kind of faction > what such a faction is called, with {F} a family, {M} a motif and {P} a place
-// The gods are made up, also for the cultures of our own world.
+// The gods are made up, also for the cultures of our own world. The peoples of Faerûn are in faerun.js.
+import { FAERUN } from './faerun.js';
 const real = (n, lang, x) => ({ n, lang, real: true, folk: 'human', ...x }), other = (n, hint, lang, folk, x) => ({ n, hint, lang, folk, ...x });
 const LIST = [
   real('Arabic', 'Arabic', {
@@ -226,4 +227,5 @@ const LIST = [
   })
 ];
 const split = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, ['m', 'f', 's', 'kinds', 'gov', 'faith', 'goods', 'known', 'roles', 'ranks', 'groups', 'motifs', 'gods', 'gear'].includes(k) ? v ? v.split('|') : [] : k === 'lands' ? v.map(x => x.split('|')) : v]));
-export const CULTURES = LIST.map(split);
+export const CULTURES = [...LIST, ...FAERUN].map(split);
+export const SETS = [['real', 'From our world', c => c.real], ['other', 'From other worlds', c => !c.real && !c.faerun], ['faerun', 'Peoples of Faerûn', c => c.faerun]];
