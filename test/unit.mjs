@@ -451,3 +451,13 @@ test('rolled details: every culture fills in every kind of page, and facts fit e
   for (let i = 0; i < 20; i++) { const r = { type: 'npc', c: Up.culture('Polish'), g: null, folk: '', v: {}, pool: k => k === 'Home' ? Array(99).fill('Saltmere') : [], year: null }; assert.ok(!Up.roll(r, 'Role').includes('/')); assert.equal(Up.text(Up.roll({ ...r, pool: () => Array(1e6).fill('Saltmere') }, 'Home')), 'Saltmere'); }
   assert.equal(Up.roll({ type: 'event', c: de, v: {}, pool: () => [], year: null }, 'Year'), '', 'no year without a calendar'); assert.equal(Up.can('note', ''), false);
 });
+
+test('the player screen gets only what players may see', async () => {
+  const C = await import('../js/cast.js'), c = (id, x) => ({ id, n: id, hp: 10, max: 10, conds: [], ...x }), e = { round: 2, turn: 'lurker' };
+  const turns = [[c('Dov', { pc: 1 })], [c('Ogre', { hp: 5 })], [c('lurker', { veil: true })], [c('g1', { band: 'Goblins' }), c('g2', { band: 'Goblins', hp: 0 }), c('g3', { band: 'Goblins', veil: true })], [c('Ally', { ally: true })]];
+  const a = C.fight(e, turns, { foes: false, hurt: true }); assert.deepEqual(a.list.map(t => [t.n, t.count, t.blood, !!t.cur, !!t.next]), [['Dov', '', false, false, false], ['Foe', '', true, true, false], ['Foes', '1 standing', false, false, true], ['Ally', '', false, false, false]]);
+  assert.doesNotMatch(JSON.stringify(a), /lurker|Ogre|Goblin|"hp"|"ac"/); assert.equal(C.fight(e, turns, { foes: true, hurt: false }).list[2].n, 'Goblins'); assert.deepEqual(C.fight({ round: 0 }, turns, {}).list, []);
+  assert.deepEqual(C.pins({ pins: [{ x: 1, y: 2, to: 'a' }, { x: 1, y: 2, to: 'b' }, { x: 1, y: 2, to: 'gone', n: 'Old name' }] }, id => ({ a: { title: 'Inn' }, b: { title: 'Vault', gm: true } })[id]), [{ x: 1, y: 2, n: 'Inn' }]);
+  assert.deepEqual(C.part({ left: 0, top: 0, right: 100, bottom: 100 }, { left: -100, top: 0, width: 400, height: 200 }), { x: .25, y: 0, w: .25, h: .5 }); assert.equal(C.part({ left: 0, top: 0, right: 100, bottom: 100 }, { left: 0, top: 0, width: 100, height: 80 }), null);
+  assert.equal(C.kindOf({ kind: 'sess', img: {} }), ''); assert.equal(C.kindOf({ kind: 'map', img: {}, deleted: true }), '');
+});

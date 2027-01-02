@@ -1,5 +1,5 @@
 // The desktop program: its own window, menus, shortcuts and update check around the same app files.
-import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, nativeTheme, net, powerSaveBlocker, protocol, safeStorage, screen, session, shell } from 'electron';
 import updater from 'electron-updater'; import fs from 'node:fs/promises'; import path from 'node:path'; import { pathToFileURL } from 'node:url'; import { scribe } from './scribe.mjs'; import { shelf } from './shelf.mjs'; import { post, deliver } from './post.mjs'; import os from 'node:os';
 const ROOT = path.resolve(import.meta.dirname, '..'), HOME = 'app://campaign/', data = f => path.join(app.getPath('userData'), f), TEST = !app.isPackaged && process.env.CM_TEST;
 if (TEST) app.setPath('userData', TEST);
@@ -37,12 +37,20 @@ async function open() {
     if (quitting) return; e.preventDefault();
     if (recording) { const { response } = await dialog.showMessageBox(win, { type: 'question', message: 'A session is still being recorded.', detail: 'Stop and save the recording, then close?', buttons: ['Stop, save and close', 'Keep recording'], defaultId: 1, cancelId: 1 }); if (response) return; }
     const b = win.getNormalBounds(); await fs.writeFile(data('window.json'), JSON.stringify({ ...b, max: win.isMaximized() })).catch(() => {});
-    quitting = true; send('closing'); if (!recording) win.hide(); setTimeout(() => win?.destroy(), recording ? 22000 : 12000); // the app saves and syncs out of sight, then answers "closed"
+    players?.destroy(); quitting = true; send('closing'); if (!recording) win.hide(); setTimeout(() => win?.destroy(), recording ? 22000 : 12000); // the app saves and syncs out of sight, then answers "closed"
   });
-  win.on('closed', () => { win = null; if (renew) updater.autoUpdater.quitAndInstall(); else app.quit(); });
+  win.on('closed', () => { win = null; players?.destroy(); if (renew) updater.autoUpdater.quitAndInstall(); else app.quit(); });
   win.loadURL(HOME + 'index.html');
 }
 
+let players = null, lit = null; // the player screen: a window without the bridge in preload.cjs, on the second display when there is one
+handle('screen', op => {
+  if (op === 'close') return players?.destroy(); if (op !== 'open') throw new Error('refused'); if (players) { if (players.isMinimized()) players.restore(); return players.moveTop(); }
+  const own = screen.getDisplayMatching(win.getBounds()).id, tv = screen.getAllDisplays().find(d => d.id !== own), w = players = new BrowserWindow({ ...(tv ? tv.bounds : { width: 1120, height: 660 }), fullscreen: !!tv, title: 'Player screen', backgroundColor: '#000000', icon: path.join(ROOT, 'icons/icon-512.png'), webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+  w.removeMenu(); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', e => e.preventDefault());
+  w.webContents.on('before-input-event', (e, k) => { if (k.type === 'keyDown' && (k.key === 'F11' || (k.key === 'Escape' && w.isFullScreen()))) { e.preventDefault(); w.setFullScreen(k.key === 'F11' && !w.isFullScreen()); } });
+  w.on('closed', () => { players = null; if (lit !== null) powerSaveBlocker.stop(lit); lit = null; send('screen'); }); lit = powerSaveBlocker.start('prevent-display-sleep'); w.loadURL(HOME + 'js/screen.html'); win.focus();
+});
 handle('closed', () => win?.destroy());
 handle('recording', on => {
   recording = !!on; if (on && awake === null) awake = powerSaveBlocker.start('prevent-app-suspension'); if (!on && awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
@@ -95,7 +103,7 @@ function menu() {
     { label: 'File', submenu: [act('New page', 'newMenu', 'Ctrl+N'), act('Start a session', 'newSess', 'Ctrl+Shift+N'), { type: 'separator' }, act('Save a backup…', 'backup'), act('Open a backup…', 'restore'), act('Import Markdown notes…', 'importMd'), { type: 'separator' }, go('Sync, backup and campaigns', 'options', 'Ctrl+,'), { type: 'separator' }, { role: 'quit', label: 'Exit' }] },
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Voice typing', 'talk', 'Ctrl+Shift+D'), act('Search everything', 'search', 'Ctrl+K')] },
     { label: 'Go', submenu: [act('Back', 'back', 'Alt+Left'), act('Forward', 'forward', 'Alt+Right'), { type: 'separator' }, ...['home', 'world', 'sessions', 'pcs', 'encs', 'maps', 'rules', 'calendar'].map((x, i) => go(['Home', 'World', 'Sessions', 'Party', 'Encounters', 'Maps', 'Rules', 'Calendar'][i], x, 'Ctrl+' + (i + 1)))] },
-    { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
+    { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Player screen', 'castBox', 'Ctrl+Shift+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
     { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Theme', submenu: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Same as Windows']].map(([k, label]) => ({ label, type: 'radio', checked: nativeTheme.themeSource === k, click: () => { nativeTheme.themeSource = k; fs.writeFile(data('theme.json'), JSON.stringify(k)).catch(() => {}); } })) }, { type: 'separator' }, { role: 'togglefullscreen' }] }
   ]));
 }
@@ -109,7 +117,7 @@ app.whenReady().then(async () => {
     return net.fetch(pathToFileURL(f).href);
   });
   const ok = (wc, p, o) => p === 'media' && (wc ? wc.getURL().startsWith(HOME) : o === 'app://campaign/');
-  session.defaultSession.setPermissionRequestHandler((wc, p, cb, d) => cb((ok(wc, p) && !(d.mediaTypes || []).includes('video')) || (p === 'clipboard-sanitized-write')));
+  session.defaultSession.setPermissionRequestHandler((wc, p, cb, d) => cb((ok(wc, p) && !(d.mediaTypes || []).includes('video')) || p === 'clipboard-sanitized-write' || (p === 'fullscreen' && !!players && wc === players.webContents)));
   session.defaultSession.setPermissionCheckHandler((wc, p, o) => ok(wc, p, o));
   menu(); open();
   if (app.isPackaged) { const a = updater.autoUpdater; a.on('update-downloaded', i => { ready = i.version; send('update', ready); }); a.on('error', () => {}); setTimeout(look, 8000); setInterval(look, 4 * 3600e3); }

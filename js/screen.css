@@ -1,0 +1,17 @@
+/* The player screen: read from across a room, so everything scales with the window. Colors come from ../style.css. */
+html{color-scheme:dark;overflow:hidden}body{padding:0!important;margin:0;height:100vh;overflow:hidden;background:var(--bg)}
+#stage{max-width:none;margin:0;padding:0;height:100vh;display:grid;grid-template-rows:minmax(0,1fr) auto}
+#stage>*{animation:in .35s}@keyframes in{from{opacity:0}}@media(prefers-reduced-motion:reduce){#stage>*{animation:none}}
+.idle{display:grid;place-items:center;text-align:center;padding:5vmin;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/6vmin 6vmin,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/6vmin 6vmin}
+.idle h1{font-size:min(9vh,7vw);background:var(--bg);padding:3vmin 5vmin}
+.pic{width:100%;height:100%;object-fit:contain;max-width:none;display:block}
+.name{margin:0;text-align:center;font:600 min(5vh,5vw)/1.2 var(--head);padding:1.6vh 3vw;background:var(--deep);color:#fff}
+.view{position:relative;overflow:hidden;background:var(--bg)}.sheet{position:absolute;max-width:none}.sheet img{display:block;width:100%;max-width:none}
+.dotp{position:absolute;transform:translate(-50%,-50%);width:1.8vmin;height:1.8vmin;border-radius:50%;background:var(--redbg);border:.3vmin solid #fff}.dotp b{position:absolute;left:50%;top:130%;transform:translateX(-50%);white-space:nowrap;font:600 min(2.8vh,2.8vw)/1.2 var(--head);background:#fff;color:#10212a;padding:.2em .5em}
+.turns{padding:3vh 4vw;display:grid;grid-template-rows:auto minmax(0,1fr);--row:min(6.4vh,4.4vw,calc(82vh / var(--n) * .52))}
+.turns h1{font-size:min(4.6vh,5vw);color:var(--mut);margin-bottom:2vh}.turns ol{list-style:none;margin:0;padding:0;overflow:hidden}
+.turns li{display:flex;align-items:baseline;gap:.7em;font:600 var(--row)/1.2 var(--head);padding:.32em .6em;border-bottom:.25vh solid var(--line)}
+.turns li b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.turns li span{margin-left:auto;text-align:right;font:600 .62em "Source Sans 3",sans-serif;color:var(--mut)}.turns li .blood{color:var(--red)}
+.turns .foe b{color:var(--mut)}.turns .down{opacity:.5}.turns .down b{text-decoration:line-through}
+.turns .cur{background:var(--rock);border-color:var(--rock)}.turns .cur b,.turns .cur span{color:#fff}.turns .next span:last-child{margin-left:1em}.turns .next span:last-child::after{content:"Next"}
+#fill{position:fixed;right:20px;bottom:20px}

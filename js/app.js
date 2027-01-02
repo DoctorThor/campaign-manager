@@ -31,6 +31,7 @@ import * as Far from './measure.js';
 import { settle, reach, spacing, within } from './web.js';
 import * as Cal from './calendar.js';
 import { turn } from './almanac.js';
+import * as Cast from './cast.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
 
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
@@ -89,7 +90,7 @@ const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d
 S.onChange((id, why) => {
   if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   if (why === 'typing' && $('#tabp') && route === 'd-' + id) $('#tabp').innerHTML = V.tabSee(S.docs.get(id));
-  V.dirtyIndex(); changed = true; edits++; if (why !== 'remote') Sync.schedule();
+  V.dirtyIndex(); changed = true; edits++; castSoon(); if (why !== 'remote') Sync.schedule();
   if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
   clearTimeout(widgetSoon); widgetSoon = setTimeout(() => { widget(); calWidget(); }, 800);
   if (why === 'typing') return;
@@ -155,6 +156,8 @@ document.addEventListener('change', async e => {
   if (t.dataset.also) return alsoCount();
   if (t.dataset.gap) { const g = st.local.gap; t.checked ? g.on.add(t.dataset.gap) : g.on.delete(t.dataset.gap); return gapDraw(); }
   if (t.dataset.many) { const on = st.local.many; t.checked ? on.add(t.dataset.many) : on.delete(t.dataset.many); return draw(); }
+  if (t.dataset.cast) { const k = t.dataset.cast, c = Cast.cast; if (k in c) { c[k] = t.checked; safe(() => localStorage.setItem('cast', JSON.stringify({ foes: c.foes, hurt: c.hurt }))); } else c.spec[k] = t.checked; return castSend(); }
+  if (t.dataset.veil) { const [en, c] = t.dataset.veil.split(' '), e = S.docs.get(en), m = new Set(V.mates(e, c).map(y => y.id)); return S.patch(en, { list: e.list.map(y => m.has(y.id) ? { ...y, veil: !t.checked } : y) }); }
   if (t.dataset.aura) return S.patch(t.dataset.aura, { aura: t.checked });
   if (t.id === 'scrub') return playAt(t.dataset.x, +t.value);
   if (t.dataset.opt === 'theme') { await S.setKV('theme', t.value); return theme(t.value); }
@@ -217,7 +220,7 @@ function newEntry(type, title = '', folder = null) { const d = make('entry', { t
 const comb = (en, c, x) => S.patch(en, { list: S.docs.get(en).list.map(y => y.id === c ? { ...y, ...x } : y) });
 const newFight = name => make('enc', { name, list: live('pc').filter(p => p.active !== false).map(p => ({ id: sid(), pc: p.id, n: p.name })), round: 0, turn: null });
 const foe = m => ({ id: sid(), i: m.i, n: m.n, ac: m.ac, hp: m.hp, max: m.hp, im: mod(m.ab[1]), xp: m.xp || 0, cr: m.cr, ...(m.ro && { ro: m.ro }), conds: [] });
-function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) { const k = V.band(c), mate = k && l.filter(x => V.band(x) === k && x.init != null).sort((a, b) => (b.hp > 0) - (a.hp > 0))[0]; c.init = mate ? mate.init : die(20) + (c.im || 0); } l.push(c); } S.patch(en, { list: l }); }
+function addFoes(en, list) { const e = S.docs.get(en), l = [...(e.list || [])]; for (const c of list) { const base = c.n, n = l.filter(x => x.n === base || x.base === base); if (n.length) { if (n.length === 1 && !n[0].base && !n[0].pc) l[l.indexOf(n[0])] = { ...n[0], base, n: base + ' 1' }; const top = Math.max(1, ...l.filter(x => x.base === base).map(x => +x.n.slice(base.length) || 1)); c.base = base; c.n = `${base} ${top + 1}`; } if (e.round) { const k = V.band(c), mate = k && l.filter(x => V.band(x) === k && x.init != null).sort((a, b) => (b.hp > 0) - (a.hp > 0))[0]; c.init = mate ? mate.init : die(20) + (c.im || 0); if (Cast.cast.on && Cast.cast.spec?.id === en) c.veil = true; } l.push(c); } S.patch(en, { list: l }); }
 function fell(en, y, left, was) { // `was` is the damage left over that did it
   const hp = y.hp; st.over = left > 0 ? { en, c: was ? was.c : y.id, left } : null; comb(en, y.id, { hp: 0 }); draw(); toast(`${y.n} is down`, 'Undo', () => { st.over = was; comb(en, y.id, { hp }); draw(); });
 }
@@ -423,7 +426,35 @@ function strays() { // what another device sent for a campaign that has been com
   const { list, home } = Mix.strays([...S.docs.values()]); for (const d of list) S.put(d, 'local', d.updated);
   if (S.docs.get(st.camp)?.deleted) { pick(home(st.camp) || S.list('camp')[0]?.id); refresh(); }
 }
+// ---- the player screen: a second window that only ever gets what castNow() makes
+const players = new BroadcastChannel('players'), onTv = () => Cast.cast.on && S.docs.get(Cast.cast.spec?.id); let castTimer, castWas = '', castN = 0;
+safe(() => { const o = JSON.parse(localStorage.getItem('cast')); for (const k of ['foes', 'hurt']) if (typeof o?.[k] === 'boolean') Cast.cast[k] = o[k]; });
+function castNow() {
+  const o = Cast.cast.spec, d = o && S.docs.get(o.id), kind = Cast.kindOf(d), c = S.docs.get(d?.camp || st.camp), base = { look: lookOf(c) };
+  if (kind === 'fight') return { ...base, ...Cast.fight(d, V.turnsOf(d).map(l => l.map(V.resolve).map(x => ({ ...x, band: V.band(x) && V.bandName(x) }))), Cast.cast) };
+  if (kind) return { ...base, kind, img: d.img.blob, name: o.name ? titleOf(d) : '', ...(kind === 'map' && { part: o.part || null, pins: o.pins ? Cast.pins(d, id => S.docs.get(id)) : [] }) };
+  return { ...base, kind: 'none', camp: c?.name || '' };
+}
+async function castSend(again) {
+  const what = castNow(), k = JSON.stringify(what); if (k === castWas && !again) return; castWas = k; const n = ++castN;
+  const blob = what.img && (await S.getBlob(what.img))?.blob; if (n !== castN) return; if (what.img && !blob) toast('That picture has not reached this device yet.'); // something newer was sent meanwhile
+  players.postMessage({ say: 'show', what: what.img && !blob ? { look: what.look, kind: 'none', camp: '' } : { ...what, blob } });
+}
+function castSoon() { clearTimeout(castTimer); castTimer = setTimeout(() => { castSend(); castDraw(); }, 50); }
+function castDraw() { const b = $('#castb'), f = $('#castp'); if (!b) return; const a = document.activeElement, at = b.contains(a) ? Object.entries(a.dataset)[0] : null; b.innerHTML = V.castBox(); f.style.aspectRatio = `${Cast.cast.w}/${Cast.cast.h}`; if (at) b.querySelector(`[data-${at[0]}="${at[1]}"]`)?.focus(); }
+players.onmessage = ({ data: m }) => {
+  const c = Cast.cast; if (m.say === 'peek') return castSend(true); if (!['hello', 'size', 'bye'].includes(m.say)) return;
+  if (m.w && m.h) { c.w = m.w; c.h = m.h; } const was = c.on; c.on = m.say !== 'bye'; if (m.say === 'hello') castSend(true); castDraw(); if (was !== c.on) refresh();
+};
+players.postMessage({ say: 'who' }); // one left open while the app started again
+const castOpen = () => desk ? desk.screen('open') : open('js/screen.html', 'players', 'popup,width=1120,height=660');
 const A = {
+  castBox() { modal('Player screen', '<iframe id="castp" title="What the players see" src="js/screen.html" tabindex="-1"></iframe><div id="castb"></div>'); castDraw(); },
+  castOpen, castClose() { desk ? desk.screen('close') : players.postMessage({ say: 'close' }); },
+  cast(id) { flush(); Cast.cast.spec = { id, name: false, pins: false, part: null }; if (!Cast.cast.on) castOpen(); castSend(); A.castBox(); refresh(); },
+  castClear() { Cast.cast.spec = null; castSend(); castDraw(); refresh(); }, castWhole() { Cast.cast.spec.part = null; castSend(); castDraw(); },
+  castPart(id) { if (onTv()?.id !== id) return; const b = $('#mscroll'), r = b.getBoundingClientRect(); Cast.cast.spec.part = Cast.part({ left: r.left, top: r.top, right: r.left + b.clientWidth, bottom: r.top + b.clientHeight }, $('.msheet').getBoundingClientRect()); castSend(); toast(Cast.cast.spec.part ? 'Your players now see this part' : 'Your players now see the whole map'); },
+  unveil(en) { S.patch(en, { list: S.docs.get(en).list.map(c => c.veil ? { ...c, veil: false } : c) }); },
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
   playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
   roll(x, el) { doRoll(x, el.dataset.l || '', 0, el.dataset.nocrit); },
@@ -1025,7 +1056,7 @@ function desktop() {
     if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
     if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
-    if (c === 'update') return deskReady(x);
+    if (c === 'update') return deskReady(x); if (c === 'screen') { Cast.cast.on = false; castDraw(); return refresh(); }
     if (c === 'closing') { await Promise.race([Talk.stop(), new Promise(r => setTimeout(r, 2500))]); flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
