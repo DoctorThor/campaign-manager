@@ -1,30 +1,44 @@
 // Rolled details for World pages: a name and facts that fit each other and sound like one culture.
-// A roll is { c, g, folk, v, pool, year, used }: the culture (see cultures.js), 0 for a man, 1 for a woman or null when it is not
+// A roll is { c, g, folk, v, pool, year }: the culture (see cultures.js), 0 for a man, 1 for a woman or null when it is not
 // known, the people chosen or '', the facts so far, pool(k) with the names of pages a fact may point to, and the world's current year.
-import { CULTURES } from './cultures.js';
+import { CULTURES, SETS } from './cultures.js';
 import { d } from './dice.js';
 
 const pick = l => l[d(l.length) - 1], odds = n => d(100) <= n, L = s => s.split('|'), low = s => s[0].toLowerCase() + s.slice(1), up = s => s[0].toUpperCase() + s.slice(1), num = n => n.toLocaleString('en');
 const some = (l, n) => { const a = [...l], o = []; while (a.length && o.length < n) o.push(a.splice(d(a.length) - 1, 1)[0]); return o; };
 const about = (a, b) => { const n = a + d(b - a + 1) - 1, r = 10 ** Math.max(0, String(n).length - 2); return Math.round(n / r) * r; };
 const form = (s, g) => { const p = s.split('/'); return p[g ?? d(2) - 1] ?? p[0]; }, plain = (l, g) => g === null ? (x => x.length ? x : l)(l.filter(s => !s.includes('/'))) : l;
-const title = s => s.replace(/(^|[\s-])(?!(?:of|in|and|the)\b)(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
-const an = s => /^(seven|twin|three) |scales$/.test(s) ? up(s) : (/^([aeiou]|hour)/.test(s) ? 'An ' : 'A ') + s;
+const title = s => s.replace(/(^|[\s-])(?!(?:of|in|on|its|and|the)\b)(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+const an = s => /^(seven|twin|three|two|four|crossed|bound) |scales$|^antlers$/.test(s) ? up(s) : (/^([aeiou]|hour)/.test(s) ? 'An ' : 'A ') + s;
 
-export { CULTURES };
-export const culture = n => CULTURES.find(c => c.n === n);
-export const anyCulture = () => pick(CULTURES);
-export const FOLK = { human: ['Human', 'humans'], elf: ['Elf', 'elves', 'Elvish', 7], 'half-elf': ['Half-elf', 'half-elves', 'Elvish', 2], dwarf: ['Dwarf', 'dwarves', 'Dwarvish', 4], halfling: ['Halfling', 'halflings', 'Halfling', 1.6], gnome: ['Gnome', 'gnomes', 'Gnomish', 4], orc: ['Orc', 'orcs', 'Orc', .8], goblin: ['Goblin', 'goblins', 'Goblin', .8], goliath: ['Goliath', 'goliaths', 'Giant'], dragonborn: ['Dragonborn', 'dragonborn', 'Draconic'], tiefling: ['Tiefling', 'tieflings', 'Infernal'], aasimar: ['Aasimar', 'aasimar', 'Celestial', 1.6], triton: ['Triton', 'tritons', 'Aquan', 2], fey: ['Fey', 'fey folk', 'Sylvan', 12], undead: ['Undead', 'undead'] };
+export { CULTURES, SETS };
+// Two cultures in one, named "A + B". Every list takes as much from either, and the parts are kept for what should show both
+function blend(a, b) {
+  const even = (x, y) => { const n = Math.max(x.length, y.length); return [x, y].flatMap(l => l.length ? Array.from({ length: n }, (_, i) => l[i % l.length]) : []); }, c = { ...a, n: `${a.n} + ${b.n}`, parts: [a, b], lang: [...new Set([...a.lang.split(', '), ...b.lang.split(', ')])].join(', '), faerun: a.faerun || b.faerun };
+  for (const k of ['m', 'f', 's', 'kinds', 'gov', 'faith', 'goods', 'known', 'roles', 'ranks', 'groups', 'motifs', 'gods', 'gear']) c[k] = even(a[k], b[k]); c.lands = [0, 1].map(i => even(a.lands[i], b.lands[i])); return c;
+}
+const one = n => CULTURES.find(c => c.n === n), parts = c => c.parts || [c];
+export const culture = n => { const [a, b] = String(n || '').split(' + ').map(one); return a && b && a !== b ? blend(a, b) : a; };
+const among = s => SETS.find(x => '*' + x[0] === s);
+const offered = s => one(s) || among(s) ? s : ''; // one culture, or any from a set
+const from = (s, not) => one(s) || pick(CULTURES.filter(c => c !== not && (among(s)?.[2] || (() => true))(c)));
+export const joined = (a, b) => b ? `${a} + ${b}` : a, halves = s => { const [a = '', b = ''] = String(s || '').split(' + '); return [offered(a), offered(b)]; };
+export const akin = (a, b) => { const l = String(a || '').split(' + '); return !!a && String(b).split(' + ').some(x => l.includes(x)); };
+export function choose(a, b = '') { if (!b) return from(a); const y = one(b), x = from(a, y), z = y || from(b, x); return x === z ? x : blend(x, z); }
+export const FOLK = { human: ['Human', 'humans'], elf: ['Elf', 'elves', 'Elvish', 7], 'half-elf': ['Half-elf', 'half-elves', 'Elvish', 2], dwarf: ['Dwarf', 'dwarves', 'Dwarvish', 4], halfling: ['Halfling', 'halflings', 'Halfling', 1.6], gnome: ['Gnome', 'gnomes', 'Gnomish', 4], orc: ['Orc', 'orcs', 'Orc', .8], drow: ['Drow', 'drow', 'Elvish', 7], genasi: ['Genasi', 'genasi', 'Primordial', 1.2], giant: ['Giant', 'giants', 'Giant', 5], goblin: ['Goblin', 'goblins', 'Goblin', .8], goliath: ['Goliath', 'goliaths', 'Giant'], dragonborn: ['Dragonborn', 'dragonborn', 'Draconic'], tiefling: ['Tiefling', 'tieflings', 'Infernal'], aasimar: ['Aasimar', 'aasimar', 'Celestial', 1.6], triton: ['Triton', 'tritons', 'Aquan', 2], fey: ['Fey', 'fey folk', 'Sylvan', 12], undead: ['Undead', 'undead'] };
 const COMMON = ['human', 'human', 'elf', 'half-elf', 'dwarf', 'halfling', 'gnome', 'orc', 'goblin', 'goliath', 'dragonborn', 'tiefling'];
-const main = r => r.folk || r.c.folk, folkOf = s => Object.values(FOLK).find(f => f[0].toLowerCase() === String(s || '').trim().toLowerCase());
+const main = r => r.folk || pick(parts(r.c)).folk, called = (c, k) => { const l = parts(c).filter(p => p.folk === k); return (l.length && pick(l).as) || FOLK[k]; }; // one of them, and many
+const folkOf = s => { const t = String(s || '').trim().toLowerCase(), l = Object.values(FOLK); return l.find(f => f[0].toLowerCase() === t) || l.find(f => t.split(/[^\p{L}-]+/u).includes(f[0].toLowerCase())); };
 
 // ---- names
 const given = (c, g = d(2) - 1) => pick(g ? c.f : c.m);
 export function person(c, g = null) {
-  g ??= d(2) - 1; const a = given(c, g); if (!c.s.length) return `${a} of ${land(c)}`;
-  const s = form(pick(c.s), g).replace('@', () => given(c, 0)); return c.last ? `${s} ${a}` : `${a} ${s}`;
+  g ??= d(2) - 1; const own = pick(parts(c)), a = given(pick(parts(c)), g); if (!own.s.length) return `${a} of ${land(own)}`; // in a blend the two names may come from either side
+  const s = form(pick(own.s), g).replace('@', () => given(own, 0)); return own.last ? `${s} ${a}` : `${a} ${s}`;
 }
-export function land(c) { let a, b; do { a = pick(c.lands[0]); b = pick(c.lands[1]); } while (a.toLowerCase() === b.trim().toLowerCase()); return a + b; }
+// Names Faerûn has already given away, so that a new village is not called after a famous city
+const TAKEN = /^(suzail|marsember|arabel|hill(s|)dale|ashdale|shadowdale|selgaunt|memnon|calimport|calimshan|sulmir|daggerford|waterdeep|immilmar|mulptan|urlingwood|luskan|mirabar|ruathheim|gundbarg|helgabal|trailsgate|bloodstone|alagh[ôo]n|nonthal|velprintalar|gildenglade|cimbar|airspur|lutcheq|telsflamm|two stars|skuld|djerad|tymanther|ashanther|lantar|blingstone|ched ?nasad|uruth ukrypt|dark arrow|obould|adbarrim|delzoun|earthheart|eastrift|underhome|silverymoon|evermeet|myth ardeep|iumathiel|starwood|greenwood|one stone|akanûl|helsheim|luiren|sshar?math)$/i;
+export function land(c) { let a, b, t; do { a = pick(c.lands[0]); b = pick(c.lands[1]); if (a.endsWith(' ')) b = up(b.trimStart()); t = a + b; } while (a.trim().toLowerCase() === b.trim().toLowerCase() || TAKEN.test(t)); return t; }
 const family = c => { const l = c.s.map(s => s.split('/')[0]).filter(s => !/^(of|the|who|von|ibn|never) |@|^never-/i.test(s)); return l.length ? pick(l) : given(c, 0); };
 const fill = (t, r) => t.replace(/\{([FMPN])\}/g, (_, k) => k === 'F' ? family(r.c) : k === 'M' ? title(pick(r.c.motifs)) : k === 'P' ? land(r.c) : person(r.c));
 
@@ -56,7 +70,7 @@ const BEASTS = { Aberration: 'Gazer|Whisperer|Mindworm', Beast: 'Boar|Wolf|Viper
 const TONGUE = { Aberration: 'Deep Speech, telepathy 60 ft.', Celestial: 'Celestial, Common', Dragon: 'Draconic', Elemental: 'Primordial', Fey: 'Sylvan, Common', Fiend: 'Infernal, Common', Giant: 'Giant', Humanoid: 'Common', Construct: 'Understands its maker, cannot speak', Undead: 'The languages it knew in life' };
 const HABITAT = L('Forest|Marsh|Mountain|Underground|Coast|Grassland|Desert|Old battlefields|Ruins|Sewers|Tundra|Deep water'), SIZES = L('Tiny|Small|Medium|Medium|Large|Large|Huge|Gargantuan');
 const CR = L('1/8|1/4|1/2|1|1|2|2|3|3|4|5|6|7|8|9|10|12|14'), HP = { '1/8': 9, '1/4': 14, '1/2': 22 };
-const CLIMES = { Arabic: 'Desert|Mediterranean|Cold desert', Aztec: 'Subtropical|Rainforest|High mountains', Chinese: 'Subtropical|Temperate|Continental', 'Egyptian, ancient': 'Desert', 'English, medieval': 'Temperate|Rainy coast', French: 'Temperate|Mediterranean|Rainy coast', German: 'Temperate|Continental|High mountains', 'Greek, ancient': 'Mediterranean', Indian: 'Savanna|Subtropical|Rainforest|Desert', Irish: 'Rainy coast', Italian: 'Mediterranean|High mountains', Japanese: 'Temperate|Subtropical|Rainy coast', Korean: 'Continental|Temperate', Malian: 'Savanna|Desert', Mongolian: 'Grassland|Cold desert', Norse: 'Subarctic|Rainy coast|Arctic', Persian: 'Desert|Cold desert|High mountains|Mediterranean', Polish: 'Continental|Temperate', Roman: 'Mediterranean', Spanish: 'Mediterranean|Grassland', 'High elven': 'Temperate|Rainy coast', Dwarven: 'High mountains|Underground', Orcish: 'Grassland|Savanna|Subarctic', Halfling: 'Temperate', Infernal: 'Desert|Underground', 'Deathless court': 'Rainy coast|Subarctic', Tidefolk: 'Rainy coast|Subtropical|Mediterranean' };
+const CLIMES = { Arabic: 'Desert|Mediterranean|Cold desert', Aztec: 'Subtropical|Rainforest|High mountains', Chinese: 'Subtropical|Temperate|Continental', 'Egyptian, ancient': 'Desert', 'English, medieval': 'Temperate|Rainy coast', French: 'Temperate|Mediterranean|Rainy coast', German: 'Temperate|Continental|High mountains', 'Greek, ancient': 'Mediterranean', Indian: 'Savanna|Subtropical|Rainforest|Desert', Irish: 'Rainy coast', Italian: 'Mediterranean|High mountains', Japanese: 'Temperate|Subtropical|Rainy coast', Korean: 'Continental|Temperate', Malian: 'Savanna|Desert', Mongolian: 'Grassland|Cold desert', Norse: 'Subarctic|Rainy coast|Arctic', Persian: 'Desert|Cold desert|High mountains|Mediterranean', Polish: 'Continental|Temperate', Roman: 'Mediterranean', Spanish: 'Mediterranean|Grassland', 'High elven': 'Temperate|Rainy coast', Dwarven: 'High mountains|Underground', Orcish: 'Grassland|Savanna|Subarctic', Halfling: 'Temperate', Infernal: 'Desert|Underground', 'Deathless court': 'Rainy coast|Subarctic', 'Moon elf': 'Temperate|Continental', 'Wood elf': 'Temperate|Continental', Drow: 'Underground', 'Shield dwarf': 'High mountains|Subarctic|Underground', 'Gold dwarf': 'Underground|Savanna', 'Strongheart halfling': 'Subtropical|Temperate', 'Rock gnome': 'Rainy coast|Temperate', 'Deep gnome': 'Underground', 'Orc of the North': 'High mountains|Subarctic', 'Goblin of the hills': 'Temperate|High mountains', 'Dragonborn of Tymanther': 'Savanna|Desert', 'Goliath of the peaks': 'High mountains', Genasi: 'Desert|High mountains', 'Giant of the ordning': 'High mountains|Arctic|Subarctic', 'Uthgardt human': 'Subarctic|Continental', 'Illuskan human': 'Subarctic|Rainy coast', 'Calishite human': 'Desert|Mediterranean', 'Damaran human': 'Continental|Subarctic', 'Mulan human': 'Desert|Savanna', 'Rashemi human': 'Continental|Subarctic', 'Turami human': 'Mediterranean|Subtropical', Tidefolk: 'Rainy coast|Subtropical|Mediterranean' };
 
 // ---- one fact
 const shown = s => String(s || '').replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, a, b) => b || a), is = (a, b) => shown(a).trim().toLowerCase() === b.toLowerCase();
@@ -69,11 +83,11 @@ const styled = (t, n) => !t ? n : /^\p{Lu}[^ ]*( \p{Lu}[^ ]*)*$/u.test(t) ? `${t
 const ago = (r, n) => r.year === null ? `About ${num(n)} years ago` : String(r.year - n);
 const year = () => d(3) > 1 ? 1 + d(60) : 50 + d(450), cr = r => shown(r.v.CR).trim(), crn = r => ({ '1/8': .125, '1/4': .25, '1/2': .5 }[cr(r)] ?? (Number.isFinite(parseFloat(cr(r))) ? Math.min(30, parseFloat(cr(r))) : 1));
 const goal = r => PORT.find(p => is(r.v.Portfolio, p[0])) || pick(PORT), rare = r => RARE.find(x => is(r.v.Rarity, x[0])) || RARE[1];
-const symbol = r => { const m = an(pick(r.c.motifs)); return m + pick(['', '', ' inside a ring', ` on a ${pick(['red', 'black', 'blue', 'green', 'grey', 'white'])} field`, ', drawn in one line']); };
+const symbol = r => { const [x, y] = r.c.parts || [], m = an(pick(r.c.motifs)); if (y && odds(50)) { const a = an(pick(x.motifs)), b = an(pick(y.motifs)); if (a !== b) return `${a} and ${low(b)}`; } return m + pick(['', '', ' inside a ring', ` on a ${pick(['red', 'black', 'blue', 'green', 'grey', 'white'])} field`, ', drawn in one line']); };
 
 const MAKE = {
   npc: {
-    Ancestry: r => FOLK[r.folk || (odds(70) ? r.c.folk : pick(COMMON))][0],
+    Ancestry: r => called(r.c, r.folk || (odds(70) ? main(r) : pick(COMMON)))[0],
     Titles: r => form(pick(plain(r.c.ranks, r.g)), r.g),
     Role: r => form(pick(plain(two(r) ? r.c.roles : ROLES, r.g)), r.g),
     Age: r => { const f = folkOf(r.v.Ancestry) || FOLK.human, n = 16 + d(d(2) > 1 ? 30 : 60); return f === FOLK.undead ? `Died at ${n}, some time ago` : `About ${num(Math.round(n * (f[3] || 1)))}`; },
@@ -82,19 +96,19 @@ const MAKE = {
     Faction: r => known(r, 'Faction', () => fill(pick(r.c.groups).split('>')[1], r)),
     Family: r => { const g = d(2) - 1; return `${pick(g ? ['Daughter', 'Sister', 'Mother', 'Wife'] : ['Son', 'Brother', 'Father', 'Husband'])}: ${person(r.c, g)}${odds(40) ? `. ${pick(['Three children', 'A twin nobody mentions', 'An uncle with money', 'A grandmother who decides everything', 'Parents unknown', 'Two former spouses'])}` : ''}`; },
     Deity: r => known(r, 'Deity', () => pick(r.c.gods)),
-    Languages: r => [...new Set(['Common', r.c.lang, folkOf(r.v.Ancestry)?.[2]])].filter(Boolean).join(', '),
+    Languages: r => [...new Set(['Common', ...r.c.lang.split(', '), folkOf(r.v.Ancestry)?.[2]])].filter(Boolean).join(', '),
     Wants: () => pick(WANTS), 'Voice and manner': () => pick(VOICE)
   },
   place: {
     Kind: r => pick(odds(60) ? r.c.kinds : KINDS).split('=')[0],
     Region: r => known(r, 'Region', () => land(r.c)),
-    Climate: r => pick(L(CLIMES[r.c.n] || 'Temperate|Continental|Mediterranean|Grassland|Rainy coast|High mountains')),
+    Climate: r => pick(L(CLIMES[pick(parts(r.c)).n] || 'Temperate|Continental|Mediterranean|Grassland|Rainy coast|High mountains')),
     Government: r => { const z = size(r); if (z === 'x') return pick(WILD); const s = 'hv'.includes(z) || (z === 't' && odds(20)), own = r.c.gov.filter(g => g.endsWith(s ? '>s' : '>l')); return pick(s && odds(45) ? SMALL : own).split('>')[0]; },
     Ruler: r => { const own = r.c.gov.find(g => is(r.v.Government, g.split('>')[0])) || govs().find(g => is(r.v.Government, g.split('>')[0])), g = d(2) - 1; if (!own) return size(r) === 'x' ? pick(['Nobody', 'Whatever lives there', `${person(r.c, g)}, who lives there alone`]) : person(r.c, g); const t = own.split('>')[1]; return t ? styled(form(t, g), person(r.c, g)) : 'Nobody'; },
     Population: r => ({ h: () => `About ${about(12, 90)}`, v: () => `About ${num(about(110, 950))}`, t: () => `About ${num(about(1000, 9000))}`, c: () => `About ${num(about(11000, 95000))}`, r: () => `About ${num(about(150000, 3000000))}`, x: () => pick(['None that anyone admits to', 'A handful', 'Nobody stays long']) })[size(r)](),
-    Peoples: r => { const a = main(r), l = some([...new Set(COMMON)].filter(x => x !== a), 2).map(x => FOLK[x][1]), m = FOLK[a][1]; if (size(r) === 'x') return `A few ${m}, passing through`; return pick([`Mostly ${m}, some ${l[0]}`, `Mostly ${m}, with ${l[0]} and ${l[1]}`, `Almost only ${m}`, `${up(m)} and ${l[0]}, about even`, `${up(m)}, and a quarter where ${l[0]} live`]); },
-    Religion: r => { const l = r.pool('Religion'); return l.length && odds(50) ? `[[${pick(l)}]]` : pick(r.c.faith); },
-    Trade: r => { const [a, b] = some(r.c.goods, 2), c = pick(GOODS.filter(x => x !== a && x !== b)); return size(r) === 'x' ? `Nothing but ${a}, now and then` : `${up(a)} and ${b} out, ${c} in`; },
+    Peoples: r => { const [x, y] = some(parts(r.c), 2), a = r.folk || x.folk, both = y && !r.folk && (x.folk !== y.folk || x.as || y.as), m = both ? (x.as || FOLK[x.folk])[1] : called(r.c, a)[1], l = some([...new Set(COMMON)].filter(k => k !== a && k !== y?.folk), 2).map(k => FOLK[k][1]); if (both) l.unshift((y.as || FOLK[y.folk])[1]); if (size(r) === 'x') return `A few ${m}, passing through`; return pick([`Mostly ${m}, some ${l[0]}`, `Mostly ${m}, with ${l[0]} and ${l[1]}`, ...(both ? [] : [`Almost only ${m}`]), `${up(m)} and ${l[0]}, about even`, `${up(m)}, and a quarter where ${l[0]} live`]); },
+    Religion: r => { const l = r.pool('Religion'); return l.length && odds(50) ? `[[${pick(l)}]]` : r.c.parts ? r.c.parts.map(p => pick(p.faith)).join('. ') : pick(r.c.faith); },
+    Trade: r => { const [a, b] = r.c.parts && odds(80) ? some(r.c.parts, 2).reduce((l, p) => [...l, pick(p.goods.filter(g => g !== l[0]))], []) : some([...new Set(r.c.goods)], 2), c = pick(GOODS.filter(x => x !== a && x !== b)); return size(r) === 'x' ? `Nothing but ${a}, now and then` : `${up(a)} and ${b} out, ${c} in`; },
     'Known for': r => up(pick(two(r) && size(r) !== 'x' ? r.c.known : KNOWN))
   },
   faction: {
@@ -127,7 +141,7 @@ const FITS = { faction: r => [...r.c.groups, ...GROUPS], event: () => EVENTS.map
 const NAME = {
   npc: r => person(r.c, r.g), place: r => land(r.c),
   faction: r => named(r, 'Kind'), event: r => named(r, 'Kind'), lore: r => named(r, 'Subject'),
-  deity: r => odds(60) ? pick(r.c.gods) : `${given(r.c)} of the ${goal(r)[3]}`,
+  deity: r => !r.c.faerun && odds(60) ? pick(r.c.gods) : `${given(r.c)} of the ${goal(r)[3]}`,
   quest: r => fill(pick(QUESTS), r).replace('{0}', () => title(pick(ROLES))),
   item: r => { const k = title(shown(r.v.Kind).split(',')[0].trim() || (r.v.Kind = pick(r.c.gear))); return fill(pick(ITEMS), r).replace('{0}', () => k).replace('{1}', () => given(r.c)); },
   creature: r => { const t = Object.keys(BEASTS).find(x => is(r.v['Creature type'], x)) || (r.v['Creature type'] = pick(Object.keys(BEASTS))); return `${odds(50) ? land(r.c) : title(pick(L('ash|pale|black|hollow|salt|thorn|frost|blind|red|grave')))} ${pick(L(BEASTS[t]))}`; }
