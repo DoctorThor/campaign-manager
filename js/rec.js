@@ -4,7 +4,7 @@ import * as S from './store.js';
 import { phone } from './host.js';
 const PART = 10 * 60e3, SLICE = 4000;
 export const rec = { on: false, paused: false, sess: null, level: 0, warn: '' };
-const subs = new Set(); export const onRec = f => subs.add(f); const emit = () => subs.forEach(f => f());
+const subs = new Set(); export const onRec = f => { subs.add(f); return () => subs.delete(f); }; const emit = () => subs.forEach(f => f());
 let stream, mr, seg, ctx, an, wake, base = 0, activeMs = 0, since = 0, freeLock, timer, opts, finishing = [];
 
 export const now = () => phone ? phone.state().ms : base + activeMs + (since ? Date.now() - since : 0); // ms on the session's own timeline

@@ -8,7 +8,7 @@ import { rec } from './rec.js';
 const ID = 'settings', sound = r => /^audio|^video/.test(r.type), EXT = [[/mp4/, 'm4a'], [/mpeg/, 'mp3'], [/ogg/, 'ogg'], [/wav/, 'wav']];
 export const shelf = { dir: null, ok: false, files: [], old: [], err: '' }; // the folder as last read, on the computer that has it
 export const line = { on: false, err: '', left: 0, busy: false, missed: 0 }; // sending or receiving over Wi-Fi
-const subs = new Set(); export const onFolder = f => subs.add(f); const emit = () => subs.forEach(f => f());
+const subs = new Set(); export const onFolder = f => { subs.add(f); return () => subs.delete(f); }; const emit = () => subs.forEach(f => f());
 let me = '', sent = {}, next = 0;
 
 export const conf = () => S.docs.get(ID) || {};

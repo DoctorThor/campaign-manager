@@ -5,7 +5,7 @@ import { merge, same } from './merge.js';
 import { host } from './host.js';
 import { inFolder, home, shelf } from './folder.js';
 export const sync = { state: 'off', msg: '', at: 0, left: 0 };
-const subs = new Set(); export const onSync = f => subs.add(f);
+const subs = new Set(); export const onSync = f => { subs.add(f); return () => subs.delete(f); };
 const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
 // the Windows and Android apps keep the token in the system's own encrypted storage

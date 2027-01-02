@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en" class="half">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Campaign Manager</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-frsoiJASOFXXpcXA+gfgk+Ko2Z+avZdmEQ7Y9TimCRw='; connect-src 'self' https://api.github.com https://*.githubusercontent.com; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
+<link rel="stylesheet" href="style.css">
+<!-- One side of two pages side by side (js/duo.js). What both sides share comes from the window around them. The hash above is of the next line. -->
+<script type="importmap">{"imports":{"./js/store.js":"./js/side-store.js","./js/rec.js":"./js/side-rec.js","./js/sync.js":"./js/side-sync.js","./js/scribe.js":"./js/side-scribe.js","./js/folder.js":"./js/side-folder.js","./js/rules.js":"./js/side-rules.js","./js/host.js":"./js/side-host.js"}}</script>
+</head>
+<body>
+<nav id="nav" aria-label="Sections"></nav>
+<header id="top"></header>
+<main id="main" tabindex="-1"></main>
+<section id="bar" aria-label="Recording" hidden></section>
+<section id="talk" aria-label="Voice typing" hidden></section>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
