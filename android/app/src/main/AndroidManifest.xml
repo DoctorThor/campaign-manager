@@ -21,6 +21,8 @@
     </activity>
     <!-- The same screen under a name that only this app can open, so another app cannot start a recording -->
     <activity-alias android:name=".FromWidget" android:targetActivity=".MainActivity" android:exported="false" />
+    <!-- Takes in the photo of a book page from the camera app -->
+    <provider android:name=".Shot" android:authorities="${applicationId}.shot" android:exported="false" android:grantUriPermissions="true" />
     <receiver android:name=".Widget" android:exported="false" android:label="Session">
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />

@@ -1,6 +1,12 @@
 # Importing from text
 
-**Import from text**, under Rules and under World > Tables, reads monsters, spells, magic items, conditions and random tables from pasted text or from `.md`, `.txt` and `.yaml` files. They can be mixed in one text. It shows what it understood before anything is saved. The reader is `js/paste.js`, with `js/stat.js` for monsters.
+**Import**, under Rules and under World > Tables, reads monsters, spells, magic items, conditions and random tables from pasted text or from `.md`, `.txt` and `.yaml` files. They can be mixed in one text. It shows what it understood before anything is saved. The reader is `js/paste.js`, with `js/stat.js` for monsters.
+
+## Photos of book pages
+
+Take a photo on a phone or tablet, choose pictures, or paste one into the window. The app looks for the page in it, and its corners can be dragged to the edges of the page or around one part of it. The text it reads joins what is already in the box, to be corrected and looked over like any other text. Lines that were hard to read are listed. Photos are read on the device and are not kept.
+
+`js/photo.js` straightens the page, takes out shadows, finds the columns and levels each one, reads them with Tesseract (`ocr/`, English only, with its [notices](ocr/NOTICE.md)) and mends what is often misread in game text, such as small capitals, dice and ability scores. `test/book-page.jpg` is a made-up page, photographed by a script.
 
 ## Spells
 
