@@ -11,8 +11,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, the exact copy the 1.40.0 builds used
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
         env: { PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' }
@@ -32,7 +32,7 @@ jobs:
         run: |
           npx electron-builder --win --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=newer
           node test/update.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with: { name: windows, path: "shots/*\ndist/*.exe\ndist/*.blockmap\ndist/latest.yml" }
       - name: Publish the release

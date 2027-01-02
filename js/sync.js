@@ -10,6 +10,7 @@ const set = o => { Object.assign(sync, o); subs.forEach(f => f()); };
 let cfg = null, timer, flush = () => {}, media = {};
 // the Windows and Android apps keep the token in the system's own encrypted storage
 const store = async () => { if (host && cfg) { await host.setSecret(cfg.token); const { token, ...rest } = cfg; return S.setKV('sync', rest); } if (host) await host.setSecret(null); return S.setKV('sync', cfg); };
+const GONE = 'data/gone.json', OLD = 90 * 864e5;
 const KINDS = ['camp', 'entry', 'pc', 'enc', 'sess', 'map', 'image', 'table', 'script', 'brew', 'conf'];
 
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -43,7 +44,7 @@ export async function connect(repo, token) {
 }
 export async function setOpt(o) { cfg = { ...cfg, ...o }; await store(); schedule(500); }
 export async function disconnect() { cfg = null; await store(); set({ state: 'off', msg: '' }); }
-export const schedule = (ms = 15000) => { if (!cfg) return; clearTimeout(timer); timer = setTimeout(run, ms); };
+export const schedule = (ms = 60000) => { if (!cfg) return; clearTimeout(timer); timer = setTimeout(run, ms); };
 
 let running = null, again = false;
 export function run() {
@@ -96,16 +97,30 @@ async function once() {
   });
 
   // Save this device's changes
+  // The marker a deleted item leaves is cleared after OLD, and its id goes on a list in the repository. A device that was
+  // away then knows the file was cleared and not lost, so it does not send its old copy back. Markers that say where a
+  // combined campaign went stay, because late changes from another device follow them
+  const gf = files.get(GONE), kept = await S.getKV('gone') || {}; let cleared = new Set(kept.sha === gf?.sha ? kept.ids : []), listed = false; const drop = [];
+  if (gf && kept.sha !== gf.sha) { try { cleared = new Set(JSON.parse(await (await api(`/git/blobs/${gf.sha}`, { raw: true })).text()).filter(x => typeof x === 'string')); } catch { cleared = new Set(); } await S.setKV('gone', { sha: gf.sha, ids: [...cleared] }); }
   flush(); const path = d => `data/${d.kind}/${d.id}.json`, up = [], tree = [];
-  for (const [id, m] of S.meta) {
-    const d = S.docs.get(id); if (!m.dirty && files.has(path(d))) continue;
+  for (const [id, m] of [...S.meta]) {
+    const d = S.docs.get(id), has = files.has(path(d)), old = !!d.deleted && Date.now() - (d.updated || 0) > OLD;
+    if (!has && cleared.has(id) && (!m.dirty || d.deleted)) { // cleared by another device: it goes here too, through the trash if it was still a page
+      if (!d.deleted) await S.applySynced(id, { id, kind: d.kind, camp: d.camp, created: d.created, deleted: true, updated: Date.now() }, null, null, false); else if (old) await S.forget(id);
+      continue;
+    }
+    if (!has && cleared.has(id)) { cleared.delete(id); listed = true; } // changed here since then, and an edit beats a delete
+    if (old && has && !m.dirty && !d.into && d.kind !== 'camp') { tree.push({ path: path(d), mode: '100644', type: 'blob', sha: null }); cleared.add(id); listed = true; drop.push(id); continue; }
+    if (!m.dirty && has) continue;
     const text = JSON.stringify(d, null, 1), sha = await gitSha(text); up.push({ id, d, rev: m.rev, sha });
     if (files.get(path(d))?.sha !== sha) tree.push({ path: path(d), mode: '100644', type: 'blob', content: text });
   }
   const gone = (await S.getKV('mediaDel') || []);
   for (const id of gone) if (media[id]) { tree.push({ path: `media/${id}`, mode: '100644', type: 'blob', sha: null }); delete media[id]; }
+  const list = JSON.stringify([...cleared].sort()); if (listed) tree.push({ path: GONE, mode: '100644', type: 'blob', content: list });
   if (tree.length) at = await commit(at.head, await post('/git/trees', { base_tree: at.tree, tree }));
   for (const u of up) await S.markPushed(u.id, u.rev, u.d, u.sha);
+  for (const id of drop) await S.forget(id); if (listed) await S.setKV('gone', { sha: await gitSha(list), ids: [...cleared] });
   await S.setKV('media', media);
   if (gone.length) await S.setKV('mediaDel', (await S.getKV('mediaDel') || []).filter(x => !gone.includes(x)));
 

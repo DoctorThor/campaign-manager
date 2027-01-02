@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'; import test from 'node:test';
-import { merge } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
+import { merge, lines, spot as place } from '../js/merge.js'; import { render, links, inline, plain, strip } from '../js/md.js'; import { address, build, notice } from '../js/public.js'; import { GONE, HID, listed, mark, open, unmark, waits } from '../js/lines.js'; import { roll } from '../js/dice.js'; import { scaleFrom, length, say, from } from '../js/measure.js'; import * as Cal from '../js/calendar.js'; import { CLIMATES, climateOf, weather } from '../js/weather.js'; import { zip, unzip } from '../js/zip.js';
 import { months } from '../js/glance.js'; import * as Mix from '../js/combine.js'; import { tree } from '../js/tree.js'; import { settle, within } from '../js/web.js';
 const b = { id: 'a', kind: 'entry', title: 'T', body: 'base', updated: 1, l: [{ id: 'x', v: 1 }, { id: 'y', v: 1 }], o: { p: 1, q: 1 } };
 import { steps, question, linked, textOf } from '../js/ask.js';
@@ -468,4 +468,22 @@ test('plans follow the calendar', async () => {
   assert.deepEqual(ats(0, { ...d, plan: M.later(d.plan, 'b', 7) }), [5, 22, 25]); assert.deepEqual(ats(6, { ...d, plan: M.drop(at(t0 + 6), d, 'a') }), [15, 18]); assert.deepEqual(ats(0, { ...d, plan: M.drop(at(t0), d, 'a') }), [10, 13]);
   assert.deepEqual(ats(30, { ...d, plan: M.add(at(t0 + 30), d, { id: 'e', t: 'E', days: 4 }) }), [5, 15, 18, 34]); assert.equal(s(0, { plan: { from: ['?', 'gone', 99], steps: [{ id: 'z', days: 'x' }, null] } }).l.length, 1);
   const { build } = await import('../js/public.js'), camp = { id: 'w', kind: 'camp', name: 'W' }, out = build([camp, { ...d, kind: 'entry', camp: 'w', type: 'faction', share: true, body: 'Hello', fields: {}, plan: { ...d.plan, steps: [{ id: 'a', t: 'Secretplot', sign: 'Secretsign', days: 1 }] } }], camp); assert.doesNotMatch(JSON.stringify([...out.files]), /Secret/);
+});
+
+test('merge: two edits to different lines of one text both stay', () => {
+  assert.equal(lines('a\nb\nc', 'a\nB\nc', 'a\nb\nc\nd'), 'a\nB\nc\nd'); assert.equal(lines('a\n\nb\n\nc', 'a2\n\nb\n\nc', 'a\n\nb\n\nc2'), 'a2\n\nb\n\nc2'); assert.equal(lines('a\nb\nc', 'b\nc', 'a\nb'), 'b');
+  for (const [b, m, t] of [['a\nb\nc', 'a\nB\nc', 'a\nX\nc'], ['', 'x', 'y'], ['a\nb', 'a\nnew1\nb', 'a\nnew2\nb']]) assert.equal(lines(b, m, t), null, 'the same place changed twice is still a clash');
+  const long = s => s + ' ' + 'x'.repeat(50), base = { id: 'a', kind: 'entry', body: 'one\ntwo\nthree', fields: { Wants: 'gold' }, l: [{ id: 'i1', body: 'q' }], updated: 1 };
+  const r = merge(base, { ...base, body: 'ONE\ntwo\nthree', fields: { Wants: long('mine') }, l: [{ id: 'i1', body: long('m') }], updated: 3 }, { ...base, body: 'one\ntwo\nTHREE', fields: { Wants: long('theirs') }, l: [{ id: 'i1', body: long('t') }], updated: 2 });
+  assert.equal(r.body, 'ONE\ntwo\nTHREE'); assert.equal(r.conflicts.length, 2); assert.deepEqual(r.conflicts.map(c => c.text), [long('theirs'), long('t')]);
+});
+test('merge: a clash remembers where its text belongs', () => {
+  const long = s => s + ' ' + 'x'.repeat(50), base = { id: 'a', kind: 'entry', fields: { Wants: 'gold' }, l: [{ id: 'i0', body: 'first' }, { id: 'i1', body: 'q' }], updated: 1 };
+  const r = merge(base, { ...base, fields: { Wants: long('mine') }, l: [base.l[0], { id: 'i1', body: long('m') }], updated: 3 }, { ...base, fields: { Wants: long('theirs') }, l: [base.l[0], { id: 'i1', body: long('t') }], updated: 2 }), [f, i] = r.conflicts.map(c => place(r, c));
+  assert.equal(f.at, r.fields); assert.equal(f.key, 'Wants'); assert.equal(i.at, r.l[1]); assert.equal(i.key, 'body');
+  assert.equal(place({ ...r, l: [r.l[0]] }, r.conflicts[1]), null, 'the item was removed since'); assert.equal(place(r, { key: 'Wants', text: 'x' }), null, 'an older notice only knows the name'); assert.ok(place({ body: 'x' }, { key: 'body', text: 'y' }));
+});
+test('zip: a backup past 4 GB keeps its list of files', async () => {
+  const files = [{ name: 'a.txt', data: 'hello' }, { name: 'dir/b é.txt', data: 'x'.repeat(5000) }, { name: 'c.bin', data: new Blob([new Uint8Array(3000).fill(7)]) }, { name: 'd.txt', data: 'last' }];
+  for (const big of [4000, 0]) { const m = await unzip(await zip(files, big)); assert.deepEqual([...m.keys()], files.map(x => x.name)); assert.equal(await (await m.get('d.txt')()).text(), 'last'); assert.equal((await m.get('c.bin')()).size, 3000); assert.equal(await (await m.get('a.txt')()).text(), 'hello'); } // `big` stands in for 4 GB
 });

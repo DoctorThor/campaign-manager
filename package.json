@@ -43,7 +43,10 @@
       "icons/**",
       "desktop/**"
     ],
-    "asarUnpack": ["node_modules/sherpa-onnx-*/**", "desktop/vad.onnx"],
+    "asarUnpack": [
+      "node_modules/sherpa-onnx-*/**",
+      "desktop/vad.onnx"
+    ],
     "win": {
       "target": [
         {
@@ -69,5 +72,10 @@
         "repo": "campaign-manager"
       }
     ]
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    }
   }
 }
