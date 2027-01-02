@@ -16,7 +16,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **Android widgets**: the latest session on the home screen, with buttons to record it, to add to its notes and to add to the world. A second one shows the campaign's calendar month by month, and adds events to it
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel or two fingers zoom, further the larger the picture is, and dragging with the middle button moves the map. Large pictures keep their detail up to 12,000 pixels across
 - **Images**: a gallery inside World for pictures that are not maps, each with a description and the pages it is shown on, next to the main pictures of pages
-- **History and trash**: every page, session, character, encounter, image and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
+- **History and trash**: every page, session, character, encounter, image and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was. When two devices change the same text, different lines of it are combined, and a real clash keeps the other version on the page to switch to
 - **Two pages side by side**: on an unfolded phone, a tablet or a computer, a list beside a page, or a fight beside a stat block. Either side can be pinned. It then stays put, and what is tapped on it opens on the other side. Folding the phone shows one side at a time and keeps the place and anything being typed
 - **Combining campaigns**: everything in one campaign moves into another. Pages, characters and maps that are in both become one, or stay separate, as chosen from a list, and it can be undone
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
@@ -38,6 +38,16 @@ The same files also run as a web version on GitHub Pages, served from the root o
     npm run test:site     # publishes the players' website and opens it
     npm run test:android  # drives the test build of the Android app on a running emulator
 
+## Sync, backups and space
+
+`js/merge.js` combines what two devices did since they last agreed. Texts are combined line by line (`lines`). Where the same lines changed twice, the newer text stays and the other is kept on the document as a clash with the path to its place (`conflicts`, found again by `spot`), so "Use this version" can put it back wherever it sits, also inside side bar facts and list items.
+
+A deleted document leaves a marker so that other devices delete it too. After 90 days the marker's file is removed from the data repository and its id is added to `data/gone.json`, which tells a device that was away that long that its copy was deleted, not new. A copy changed since then still wins and comes back. Typing is sent a minute after the last change, and at once when the app is closed or "Sync now" is pressed.
+
+The automatic backup is two files: the notes every day (14 kept), and "Campaign pictures.zip", which is only written again when a picture was added or removed. Opening a notes backup on the same computer finds the pictures by itself; elsewhere, choose both files together. Recordings are only in "Export a backup". `js/zip.js` writes the zip64 form when a backup passes 4 GB or 65,535 files.
+
+A recording that cannot be sent (more than 70 MB for GitHub, 290 MB for the folder over Wi-Fi, or sync not connected) is marked "Only on this device" on its session and listed in Options, and Options > Storage on this device can free the recordings that are safely on GitHub or in the folder. They download again when played.
+
 ## Android
 
 `MainActivity.java` shows the screens in a WebView from files packed in the app, so nothing is loaded from the internet. `RecService.java` records: it is a foreground service, so it carries on with the screen off or the app swiped away, and its notification can mark a moment, pause and stop. `Ogg.java` writes Opus sound a second at a time, so a flat battery loses seconds. `Tape.java` holds finished parts until `js/rec.js` takes them in. `Widget.java` is the home screen widget. It shows the newest session, or the one being recorded, as `js/app.js` last described it, and its buttons record, add a note to that session's live notes or to a page of the world, mark a moment, pause and stop. There are no libraries. Android 10 is the oldest supported.
@@ -52,7 +62,7 @@ Voice typing uses the same model. `js/mic.js` hands over the microphone's sound,
 
 ## Recordings in a folder
 
-Sync, backup and campaigns > Where recordings are kept switches between GitHub and a folder on a Windows computer. The choice is a synced document (kind `conf`), so every device follows it. Notes, maps, pictures and transcripts sync through GitHub either way.
+Sync, backup and campaigns > Where recordings are kept switches between GitHub and a folder on a Windows computer. The choice is a synced document (kind `conf`), so every device follows it. Notes, maps, pictures and transcripts sync through GitHub either way. Before the computer takes in a recording over Wi-Fi, the sender proves it has the key with a short sealed greeting (`x-hello`, checked by `greet` in `js/folder.js`); without it nothing is read. Both sides need version 1.42.0 or newer.
 
 `js/folder.js` decides what goes where. A recording is always made inside the app first, and leaves it only after the file in the folder has been read back and matches, so an unplugged drive loses nothing. Recordings already on GitHub are copied down and not removed there. `desktop/shelf.mjs` reads and writes the files, which are named after the session and end with the recording's id in brackets. They can be moved to other subfolders, as long as the id stays. The app deletes one only through Delete recording, and then to the Recycle Bin.
 
