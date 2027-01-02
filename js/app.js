@@ -275,7 +275,7 @@ function statCount() { const b = $('[data-act=statAdd]'), n = sb.list.filter(x =
 // ---- a new page by questions. The page is made once it has a name and keeps every answer, so closing the window early loses nothing
 function begin(type, title = '', folder = null) {
   const how = $('#dlg input[name=how]:checked'); if (how) S.setKV('ask', how.value); if (how?.value === '2' && Up.can(type, '')) return rollUp({ type, name: title, folder }); if (how?.value !== '1') return newEntry(type, title, folder);
-  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '', folder, cult: '', v: {} }; lastCult().then(c => { const w = st.local.ask; if (w && !w.c && c) { w.cult = c; w.c = Up.culture(c); const e = $('#wc'); if (e) e.value = c; } }); askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
+  st.local.ask = { type, id: null, i: 0, name: title, val: title, text: '', secret: '', folder, cult: '', cult2: '', v: {} }; lastCult().then(c => { const w = st.local.ask; if (!w || w.c || w.cult || w.cult2) return; [w.cult, w.cult2] = Up.halves(c); if ($('#wc')) { $('#wc').value = w.cult; $('#wc2').value = w.cult2; } }); askDraw(); if (title && askKeep()) { st.local.ask.i = 1; askDraw(); }
 }
 const askSteps = () => steps(TYPES[st.local.ask.type][1]);
 function askDraw() {
@@ -295,12 +295,12 @@ function askKeep() { // false when the page cannot have this name
 function askDone() { const w = st.local.ask; if (!w || dlg.open) return; if (w.id) askKeep(); st.local.ask = null; if (w.id && w.used) S.patch(w.id, { culture: w.c.n }); if (w.id) { go('d-' + w.id); Sync.schedule(1000); } }
 // ---- rolled details: a whole page at once, more facts for one that exists, or one answer to a question
 const howAsk = async () => { const a = await S.getKV('ask'); return a === true ? '1' : a || '0'; }; // it used to be yes or no
-const lastCult = async () => { const c = (await S.getKV('cult'))?.[st.camp]; return Up.culture(c) ? c : ''; }, keepCult = async c => S.setKV('cult', { ...await S.getKV('cult'), [st.camp]: c });
+const lastCult = async () => (await S.getKV('cult'))?.[st.camp] || '', keepCult = async w => S.setKV('cult', { ...await S.getKV('cult'), [st.camp]: Up.joined(w.cult, w.cult2) });
 const rollYear = () => V.cal()?.now?.[0] ?? null, rollable = type => Up.facts(type).filter(k => k !== 'Year' || rollYear() !== null);
 // Pages a fact may point to: never hidden ones, and those of the same culture before those of none. Another culture's are left out
 function rollPool(w, k) {
   const over = k === 'Region' ? new Set(live('entry').map(d => Up.text(d.fields?.Region).trim().toLowerCase())) : null, wide = d => over.has(titleOf(d).toLowerCase()) || /region|kingdom|empire|country|duchy|county|continent|realm|province|republic|island/i.test(d.fields?.Kind || ''); // an inn is not a region
-  const l = live('entry').filter(d => !d.gm && d.id !== w.id && pagesFor(k).includes(d.type) && d.title?.trim() && !/[[\]|]/.test(d.title) && V.find(titleOf(d))?.id === d.id && (k !== 'Region' || wide(d))), own = l.filter(d => d.culture === w.c.n); return (own.length ? own : l.filter(d => !d.culture)).map(titleOf);
+  const l = live('entry').filter(d => !d.gm && d.id !== w.id && pagesFor(k).includes(d.type) && d.title?.trim() && !/[[\]|]/.test(d.title) && V.find(titleOf(d))?.id === d.id && (k !== 'Region' || wide(d))), own = l.filter(d => Up.akin(d.culture, w.c.n)); return (own.length ? own : l.filter(d => !d.culture)).map(titleOf);
 }
 const roller = (w, v) => ({ type: w.type, c: w.c, g: w.g, folk: w.folk || '', name: w.name, v, year: rollYear(), pool: k => rollPool(w, k) });
 const freshName = r => { let n; for (let i = 0; i < 30; i++) { n = Up.roll(r, ''); if (!V.find(n)) break; } return n; };
@@ -308,7 +308,7 @@ const rollNow = w => ({ ...S.docs.get(w.id)?.fields, ...w.v }); // what the page
 function rollRow(w, k) { if (k === '') w.name = freshName(roller(w, rollNow(w))); else w.v[k] = Up.roll(roller(w, rollNow(w)), k); }
 function rollFrom(w, k) { const seen = new Set(), go = k => { if (seen.has(k)) return; seen.add(k); rollRow(w, k); for (const x of Up.after(w.type, k)) if (x === '' ? !w.id && !w.typed : w.on.has(x)) go(x); }; go(k); }
 function rollAll(w) {
-  w.c = Up.culture(w.cult) || Up.anyCulture(); w.g = w.sex !== '' ? +w.sex : w.id ? null : Math.random() < .5 ? 0 : 1; w.v = {}; for (const k of rollable(w.type)) if (w.on.has(k)) rollRow(w, k);
+  w.c = Up.choose(w.cult, w.cult2); w.g = w.sex !== '' ? +w.sex : w.id ? null : Math.random() < .5 ? 0 : 1; w.v = {}; for (const k of rollable(w.type)) if (w.on.has(k)) rollRow(w, k);
   const near = w.type === 'place' && w.on.has('Climate') && V.climates({ type: 'place', fields: { Region: rollNow(w).Region } })[0][1].match(/^Same as .*\((.+)\)$/); if (near) w.v.Climate = near[1]; // like the place it lies in, until rolled by itself
   if (!w.id && !w.typed) rollRow(w, '');
 }
@@ -316,7 +316,7 @@ function rollAll(w) {
 function cultOf(d) { const seen = new Set(); while (d && !seen.has(d.id)) { seen.add(d.id); if (Up.culture(d.culture)) return d.culture; const t = ['Region', 'Home', 'Headquarters', 'Where'].map(k => Up.text(d.fields?.[k]).trim()).find(Boolean); d = t && V.find(t); } return ''; }
 async function rollUp({ id = null, type, name = '', folder = null }) {
   flush(); const last = await lastCult(), d = S.docs.get(id), t = d ? d.type : type, full = k => String(d?.fields?.[k] || '').trim() || (k === 'Climate' && d && V.climates(d)[0][1] !== 'Not set');
-  const w = st.local.ro = { id, type: t, name, typed: !!name, folder, sex: '', folk: '', cult: cultOf(d) || last, v: {}, on: new Set(rollable(t).filter(k => !full(k))) }; rollAll(w); rollDraw();
+  const w = st.local.ro = { id, type: t, name, typed: !!name, folder, sex: '', folk: '', ...(([cult, cult2]) => ({ cult, cult2 }))(Up.halves(cultOf(d) || last)), v: {}, on: new Set(rollable(t).filter(k => !full(k))) }; rollAll(w); rollDraw();
 }
 function rollDraw() {
   const w = st.local.ro, d = S.docs.get(w.id), top = dlg.scrollTop, a = document.activeElement?.id; modal(w.id ? `Roll details for ${titleOf(d)}` : `Roll up a new ${Up.text(TYPES[w.type][0]).toLowerCase()}`, V.rollBox(w, d, rollable(w.type))); dlg.scrollTop = top; const e = a && document.getElementById(a); (e || $('#ru-all')).focus({ preventScroll: true });
@@ -333,9 +333,9 @@ function rollUse() {
   toast(`Filled in ${n} detail${n > 1 ? 's' : ''}`, 'Undo', () => { flush(); const now = S.docs.get(w.id); if (!now || now.deleted) return; const f = { ...now.fields }; for (const k in v) if (f[k] === v[k]) was[k] === undefined ? delete f[k] : f[k] = was[k]; S.patch(w.id, { fields: f, culture: cult }); draw(); });
 }
 function rollSet(t) { // one of the lists in the window was changed
-  const k = t.dataset.ru, w = t.id === 'wc' ? st.local.ask : st.local.ro; if (k === 'cult') keepCult(t.value);
-  if (t.id === 'wc') { w.cult = t.value; w.c = Up.culture(t.value) || null; w.v = {}; return; }
-  w[k] = t.value; if (k === 'folk') { const main = w.type === 'npc' ? 'Ancestry' : 'Peoples'; w.on.add(main); rollFrom(w, main); } else rollAll(w); rollDraw();
+  const k = t.dataset.ru, asks = t.id.startsWith('wc'), w = asks ? st.local.ask : st.local.ro; w[k] = t.value; if (k.startsWith('cult')) keepCult(w);
+  if (asks) { w.c = null; w.v = {}; return; }
+  if (k === 'folk') { const main = w.type === 'npc' ? 'Ancestry' : 'Peoples'; w.on.add(main); rollFrom(w, main); } else rollAll(w); rollDraw();
 }
 // ---- folders
 let moving = null; const keepFolds = () => S.setKV('folds', [...st.folds]);
@@ -435,7 +435,7 @@ const A = {
   // pages
   async newMenu() { modal('New page', V.newBox(await howAsk())); }, askBack() { askKeep(); st.local.ask.i--; askDraw(); }, askEnd() { dlg.close(); },
   askRoll() {
-    const w = st.local.ask, k = askSteps()[w.i], e = $('#wq'), d = S.docs.get(w.id); w.c ??= Up.anyCulture(); w.used = true; w.g ??= Math.random() < .5 ? 0 : 1;
+    const w = st.local.ask, k = askSteps()[w.i], e = $('#wq'), d = S.docs.get(w.id); w.c ??= Up.choose(w.cult, w.cult2); w.used = true; w.g ??= Math.random() < .5 ? 0 : 1;
     const v = { ...w.v, ...Object.fromEntries(Object.entries(d?.fields || {}).filter(x => x[1])) }, r = roller(w, v); let x; if (k === '') { r.name = e.value; x = freshName(r); w.v = v; } else if (!e.value && w.v[k]) x = w.v[k]; else { v[k] = e.value; x = Up.roll(r, k); }
     e.value = w.val = Up.text(x); $('#wqe').textContent = ''; if (w.i && w.i < askSteps().length - 1) $('#wqn').textContent = 'Next';
   },
