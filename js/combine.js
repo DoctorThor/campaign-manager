@@ -54,7 +54,7 @@ function join(a, b, { title, both, ids, uid }) {
     const extra = []; o.fields = { ...a.fields };
     for (const [k, v] of Object.entries(b.fields || {})) { if (empty(v)) continue; const own = Object.keys(o.fields).find(x => low(x) === low(k)) ?? k, was = o.fields[own]; if (low(was) === low(v)) continue; if (empty(was) && (!hide || WEATHER.test(k))) o.fields[own] = v; else if (!WEATHER.test(k)) extra.push(`- **${k.trim()}:** ${v}`); }
     o.tags = [...new Set([...(a.tags || []), ...(b.tags || [])])]; if (both) o.body = text(a.body, b.body, extra, title, hide);
-    if (b.wx && !a.wx) o.wx = b.wx; if (!a.folder && b.folder) o.folder = b.folder;
+    if (b.wx && !a.wx) o.wx = b.wx; if (b.plan && !a.plan) o.plan = b.plan; if (!a.folder && b.folder) o.folder = b.folder;
     if (b.img && b.img.blob !== a.img?.blob) { if (a.img || hide) made.push({ id: uid(), kind: 'image', camp: a.camp, title: `${nameOf(a) || 'Picture'}, from ${title}`, img: b.img, gm: !!(b.gm || hide), body: '', on: [{ id: a.id }] }); else { o.img = b.img; if (b.alt) o.alt = b.alt; } }
   }
   if (a.kind !== 'pc') { const seen = new Set([low(nameOf(a))]), l = [...names(a), ...(nameOf(b).includes(',') ? [] : [nameOf(b)]), ...names(b)].filter(n => !empty(n) && !seen.has(low(n)) && seen.add(low(n))); if (l.length || a.alias) o.alias = l.join(', '); }

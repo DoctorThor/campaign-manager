@@ -5,6 +5,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **World**: Markdown pages with `[[links]]`, a tab on each page listing where it is mentioned, a side bar of facts with lists filled in from other pages (who lives in a place, what lies in it, who belongs to a faction), a link graph, a timeline, templates per page type, new pages made by hand or by answering questions, secrets hidden in player view, colored boxes written the way Obsidian writes them, and a formatting guide in the editor. Names typed without a link can be found and linked, on one page or on all of them
 - **Rolled details**: a name and facts for any kind of page, in the style of a culture, or of two blended together. There are 58: 20 from our world, 27 peoples of Faerûn and 11 from other worlds. It fills in how a place is governed and by whom, its peoples, faith and trade, or what a character wants. Roll a whole new page, the empty facts of one you have, or a single answer. Facts point to your own pages where they can
 - **Calendar**: the world's own months, weekdays, festivals, leap years, seasons and moons, starting from a simple year, one like our own or the Calendar of Harptos. Events and sessions show on their days, and the campaign has a today
+- **Plans**: what a villain, a faction or anyone else does while the party is elsewhere, written as steps that take a number of days. They happen by themselves as the calendar moves on, and the app says what happened and what the party may notice. A plan can be set back or stopped. Players never see them
 - **Weather**: a place with a climate shows today's weather and temperatures, worked out from its climate, the season and the calendar's current day, with the rules for extreme cold, heat, wind and rain. Places inside another one follow it
 - **Party and encounters**: character sheets, dice, a monster and spell reference (SRD 5.2.1), your own monsters, spells, magic items and conditions beside the built-in ones, monsters imported from [text and Obsidian notes](STATBLOCKS.md), each with the source it is from to filter by, difficulty, initiative, hit points and temporary hit points. Monsters with the Minion role act as a band on one initiative, attack together with one roll, fall to any hit, and pass the damage left over to the next one
 - **Balance**: a fight is also checked by the encounter advice of *Flee, Mortals!*, by CR and by the mix of roles its monsters have
@@ -59,6 +60,10 @@ When it is turned on, `desktop/post.mjs` listens on the home network (port 47615
 ## Folders in World
 
 A campaign keeps its folders in one list (`folders` on the campaign) and each page names its own (`folder`). `js/tree.js` turns the list into a tree that stays whole whatever two devices did to it: a page whose folder is gone is in none, and a folder that would lie inside itself stands at the top. Moving a page is not an edit, so its date stays. Deleting a folder moves what is in it up a level. Folders are for the GM only: player view and the players' website never show them. The Markdown files in a backup are sorted the same way.
+
+## Plans
+
+A plan is kept on its World page (`plan`, explained at the top of `js/motion.js`): the date it began, and steps with the days each one takes. What has happened is never stored, because it follows from the calendar's today. So going back a day undoes a step, and two devices agree without syncing anything more. Setting a plan back adds days to the step it is on. Moving today forward (`calToday` in `js/app.js`) lists the steps that fell in between.
 
 ## Rolled details
 
