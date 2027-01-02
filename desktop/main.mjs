@@ -96,7 +96,7 @@ function menu() {
     { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, act('Voice typing', 'talk', 'Ctrl+Shift+D'), act('Search everything', 'search', 'Ctrl+K')] },
     { label: 'Go', submenu: [act('Back', 'back', 'Alt+Left'), act('Forward', 'forward', 'Alt+Right'), { type: 'separator' }, ...['home', 'world', 'sessions', 'pcs', 'encs', 'maps', 'rules', 'calendar'].map((x, i) => go(['Home', 'World', 'Sessions', 'Party', 'Encounters', 'Maps', 'Rules', 'Calendar'][i], x, 'Ctrl+' + (i + 1)))] },
     { label: 'Table', submenu: [act('Dice', 'diceBox', 'Ctrl+D'), act('Player view', 'playerView', 'Ctrl+P'), act('Mark this moment', 'mark', 'Ctrl+M')] },
-    { label: 'View', submenu: [{ role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Theme', submenu: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Same as Windows']].map(([k, label]) => ({ label, type: 'radio', checked: nativeTheme.themeSource === k, click: () => { nativeTheme.themeSource = k; fs.writeFile(data('theme.json'), JSON.stringify(k)).catch(() => {}); } })) }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+    { label: 'View', submenu: [act('Two pages side by side', 'duo', 'Ctrl+\\'), { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomIn', accelerator: 'Ctrl+=', visible: false }, { role: 'zoomOut' }, { type: 'separator' }, { label: 'Theme', submenu: [['dark', 'Dark'], ['light', 'Light'], ['system', 'Same as Windows']].map(([k, label]) => ({ label, type: 'radio', checked: nativeTheme.themeSource === k, click: () => { nativeTheme.themeSource = k; fs.writeFile(data('theme.json'), JSON.stringify(k)).catch(() => {}); } })) }, { type: 'separator' }, { role: 'togglefullscreen' }] }
   ]));
 }
 handle('menu', (x, y) => Menu.getApplicationMenu()?.popup({ window: win, x: Math.round(x), y: Math.round(y) }));
@@ -105,7 +105,7 @@ app.whenReady().then(async () => {
   const t = await readJson('theme.json'); nativeTheme.themeSource = ['dark', 'light', 'system'].includes(t) ? t : 'dark';
   protocol.handle('app', async r => {
     const rec = new URL(r.url).pathname.match(/^\/rec\/([a-z0-9]{4,40})$/); if (rec) { const f = await box().file(rec[1]); return f ? net.fetch(pathToFileURL(f).href) : new Response('Not found', { status: 404 }); }
-    const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^(index\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
+    const u = new URL(r.url), f = path.normalize(path.join(ROOT, decodeURIComponent(u.pathname))); if (u.host !== 'campaign' || !/^((index|side)\.html|style\.css|manifest\.webmanifest|(js|data|fonts|icons)[\\/][\w.-]+)$/.test(path.relative(ROOT, f))) return new Response('Not found', { status: 404 });
     return net.fetch(pathToFileURL(f).href);
   });
   const ok = (wc, p, o) => p === 'media' && (wc ? wc.getURL().startsWith(HOME) : o === 'app://campaign/');

@@ -7,7 +7,7 @@ def version = findProperty('as') ?: pkg.version // -Pas=99.0.0 makes a newer cop
 def (major, minor, fix) = version.tokenize('.')*.toInteger()
 
 def web = tasks.register('web', Sync) { // the same files the web and Windows versions use
-  from(root) { include 'index.html', 'style.css', 'js/**', 'data/**', 'fonts/**', 'icons/**' }
+  from(root) { include 'index.html', 'side.html', 'style.css', 'js/**', 'data/**', 'fonts/**', 'icons/**' }
   into layout.buildDirectory.dir('web')
 }
 tasks.named('preBuild') { dependsOn web }

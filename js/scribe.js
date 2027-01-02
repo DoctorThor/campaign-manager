@@ -6,7 +6,7 @@ import { desk } from './host.js';
 import { listed } from './lines.js';
 const RATE = 16000, MINUTE = RATE * 60;
 export const job = { ready: false, total: 0, getting: null, sess: null, done: 0, paused: false, talking: false }; let cancel = false;
-const subs = new Set(); export const onScribe = f => subs.add(f); const emit = soft => subs.forEach(f => f(soft));
+const subs = new Set(); export const onScribe = f => { subs.add(f); return () => subs.delete(f); }; const emit = soft => subs.forEach(f => f(soft));
 
 export const scriptId = sess => 's' + sess;
 export const script = sess => { const d = S.docs.get(scriptId(sess)); return d && !d.deleted ? d : null; };

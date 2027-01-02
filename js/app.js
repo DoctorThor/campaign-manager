@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { R, TYPES, PLURAL, XP, CLASSES, loadRules, addOwn, mod, slotsFor } from './rules.js';
+import * as Rules from './rules.js';
 import { ONE, blank, toRule, fromRule, fromStat } from './brew.js';
 import { read as readStats, toText, EXAMPLE } from './stat.js';
 import * as V from './views.js';
@@ -22,7 +22,7 @@ import { tree } from './tree.js';
 import { same } from './merge.js';
 import { sample } from './sample.js';
 import { ddbId, fromDdb, updates } from './ddb.js';
-import { desk, phone, host } from './host.js';
+import * as Host from './host.js';
 import * as Pub from './publish.js';
 import * as Tab from './tables.js';
 import { broken, isShared } from './public.js';
@@ -33,29 +33,53 @@ import * as Cal from './calendar.js';
 import { turn } from './almanac.js';
 import * as Motion from './motion.js';
 import { TEXTS, lastSummary, markdown, relinked, writing } from './plan.js';
+import * as Duo from './duo.js';
 
+const { R, TYPES, PLURAL, XP, CLASSES, loadRules, addOwn, mod, slotsFor } = Rules, { desk, phone, host } = Host;
 const { st, live, titleOf } = V, $ = s => document.querySelector(s), main = $('#main'), dlg = $('#dlg');
 const { rec, player } = Rec, sid = S.uid;
 if (desk) document.documentElement.classList.add('desktop');
 
+// ---- two pages side by side. These screens then run three times: once in the window, and once in a frame for each side.
+// `up` is the window around a side, and nothing anywhere else. What one screen needs of another goes through its `cm`.
+const up = parent !== self && parent.cm || null, me = up && self.frameElement.id.slice(5), D = Duo.D, offs = [], gone = new AbortController();
+const pinned = () => !!up && up.duo.D.pin === me, others = () => up ? [up, up.duo.app(up.duo.other(me))].filter(Boolean) : Duo.apps();
+const hub = self.cm = { st, duo: Duo, own: x => structuredClone(x), typer: null, parts: { store: S, rec: Rec, sync: Sync, scribe: Ear, folder: Folder, rules: Rules, host: Host } };
+if (up) { // one campaign, one set of dice rolls and so on, whichever side is used
+  for (const k of ['camp', 'playerView', 'folds', 'open', 'here', 'usage', 'unsent', 'rolls', 'drawn', 'adv', 'ddb', 'mixed', 'theme', 'install', 'over']) Object.defineProperty(st, k, { get: () => up.st[k], set: v => { up.st[k] = v; } });
+  Object.defineProperty(st, 'beside', { get: pinned });
+}
+
 // ---- routing and drawing
 let route = '', down = false, stale = false, lastRoute = null;
-const go = h => { if (location.hash === '#' + h) draw(); else location.hash = h; };
-const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, plans: V.plans, images: V.images, tables: V.tabs, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options };
+const lost = () => { const d = route.startsWith('d-') && S.docs.get(route.slice(2)); return !!d && !!d.deleted; }; // the page that was open here has just been deleted
+const beside = (h, c = {}) => { const e = st.edit && h === 'd-' + st.edit; if (e) st.edit = null; const t = st.local['tab' + h.slice(2)], x = said; said = ''; up.duo.nav(up.duo.other(me), h, { ...c, edit: e, said: x, cal: st.cal, ...(t && { tab: t }), ...(h === 'world' && { filter: st.filter, type: st.type }), ...(h === 'rules' && { rules: { ...st.rules } }) }); };
+const go = h => {
+  if (D.on) return Duo.nav(Duo.target(), h); if (up) return pinned() && h !== 'home' && h !== route && !lost() ? beside(h) : up.duo.nav(me, h);
+  if (location.hash === '#' + h) draw(); else location.hash = h;
+};
+function load(h, c) { // opens a page on this side, with what came along from the other one
+  flush(); if (c.cal) st.cal = c.cal; if ('filter' in c) { st.filter = c.filter; st.type = c.type; } if (c.rules) st.rules = { ...c.rules }; if (c.said) said = c.said; if (c.tab) toTab(h.slice(2), c.tab); if (c.edit) st.edit = h.slice(2);
+  history.replaceState(c.page ? { page: c.page } : null, '', '#' + h); arrive(); if (c.place) { putAt(c.place); Promise.all([...document.fonts].map(f => f.load())).then(() => { if (route === h) putAt(c.place); }, () => {}); } // once more when the fonts are in, which break the lines elsewhere
+  if (c.edit && !c.place) $(`#f-${st.edit}-title, #f-${st.edit}-name`)?.focus();
+}
+const VIEWS = { home: V.home, world: V.world, graph: V.graph, timeline: V.timeline, plans: V.plans, images: V.images, tables: V.tabs, players: V.players, pcs: V.pcs, encs: V.encs, sessions: V.sessList, maps: V.maps, rules: V.rules, calendar: V.calendar, calset: V.calset, options: V.options, side: V.blank };
 const KIND = { entry: ['world', V.entry], pc: ['pcs', V.pc], enc: ['encs', V.enc], sess: ['sessions', V.sess], map: ['maps', V.map], image: ['world', V.image], table: ['world', V.table], brew: ['rules', V.brew] };
 
 function draw() {
+  if (D.on) { stale = false; V.fresh(); return around(); }
   V.fresh(); stale = false; route = location.hash.slice(1) || 'home'; if (route !== lastRoute) st.peek = new Set();
   let html, tab = route;
   if (route.startsWith('d-')) {
     const d = S.docs.get(route.slice(2)), k = d && !d.deleted && KIND[d.kind];
     if (k && d.camp !== st.camp) pick(d.camp); if (k && d.kind === 'entry' && route !== lastRoute) st.peek = new Set(V.folders().path(d.folder).map(f => f.id)); // the folders around it stand open
     tab = k ? k[0] : 'home'; html = k ? k[1](d) : '<p class="empty">This page was deleted. <a href="#home">Go home</a></p>';
-  } else if (route === 'options') html = V.options();
+  } else if (/^r-/.test(route)) { const [, k, i] = route.match(/^r-([a-z]+)-(.+)$/) || []; tab = 'rules'; html = V.ruleAt(k, i); }
+  else if (route === 'options') html = V.options();
   else if (!S.docs.get(st.camp)) html = V.welcome();
   else html = (VIEWS[route] || V.home)();
   if (['graph', 'timeline', 'images', 'tables', 'plans', 'players'].includes(tab)) tab = 'world'; if (tab === 'calset') tab = 'calendar';
-  $('#nav').innerHTML = V.nav(tab); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top();
+  if (!up) bars(tab, route);
   const a = document.activeElement, id = a && a.id, sel = a && 'selectionStart' in a ? safe(() => [a.selectionStart, a.selectionEnd]) : null, same = lastRoute === route;
   const keep = same ? ['#main', '#mscroll', '.side', '.pick', '.pane', '.brewp', '#script'].map(q => { const e = $(q); return e && [q, e.scrollTop, e.scrollLeft]; }).filter(Boolean) : [];
   const typed = same ? [...main.querySelectorAll('input[id]:not([data-f],[data-live],[data-ini],[data-mark],[type=range],[type=checkbox])')].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]) : []; // half-filled forms survive a redraw
@@ -66,9 +90,28 @@ function draw() {
   keep.forEach(([q, t, l]) => { const e = $(q); if (e) { e.scrollTop = t; e.scrollLeft = l; } });
   if (id && same) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus({ preventScroll: true }); if (sel && sel[0] !== null) safe(() => e.setSelectionRange(...sel)); else if (e.type === 'number') e.select(); } } // number boxes cannot report a selection, so typing after Tab must still replace
   if (!same) { main.scrollTop = 0; scrollTo(0, 0); lastRoute = route; if (!route.startsWith('d-') || !st.edit) main.focus({ preventScroll: true }); }
-  document.title = (route.startsWith('d-') ? titleOf(S.docs.get(route.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager');
-  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); dress(lookOf(S.docs.get(st.camp))); widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800); if (Talk.lost()) Talk.stop();
+  if (!up) naming(route);
+  pictures(); if (route === 'graph') graph(); gaugeDraw(); pinchable(); dress(lookOf(S.docs.get(st.camp))); if (!up) widgets(); if (Talk.lost()) Talk.stop(); inner.clear(); seeSoon();
+  if (up) up.duo.drawn(me, { tab, title: V.nameOf(route) });
 }
+const bars = (tab, r) => { $('#nav').innerHTML = V.nav(tab, r); $('#nav').hidden = !S.docs.get(st.camp); $('#top').innerHTML = V.top(D.on); };
+const naming = r => { document.title = (r.startsWith('d-') ? titleOf(S.docs.get(r.slice(2))) + ' – ' : '') + (S.docs.get(st.camp)?.name || 'Campaign Manager'); };
+const widgets = () => { widget(); clearTimeout(widgetSoon); widgetSoon = setTimeout(calWidget, 800); };
+function around() { const r = D[Duo.target()].h; bars(Duo.tab(), r); naming(r); dress(lookOf(S.docs.get(st.camp))); widgets(); } // the window around two pages
+// ---- keeping the place when the width changes, as it does when a phone is folded or turned: the lines break elsewhere, so
+// what was at the top of the screen is put back there. The same goes for boxes that scroll by themselves
+let at1 = null, seeing; const inner = new Map(), PARTS = 'h1,h2,h3,h4,p,li,tr,dt,textarea,.fld,.room,.pcard,img', box1 = () => getComputedStyle(main).overflowY === 'auto' ? main : document.scrollingElement;
+const edge = () => Math.max(0, main.getBoundingClientRect().top, up ? 0 : $('#top').getBoundingClientRect().bottom);
+function see() { const y = edge(); at1 = null; if (box1().scrollTop < 8) return; for (const e of main.querySelectorAll(PARTS)) { const r = e.getBoundingClientRect(); if (r.height && r.bottom > y + 2) { at1 = { e, f: r.top < y ? (y - r.top) / r.height : 0, off: Math.max(0, r.top - y) }; return; } } }
+const seeSoon = () => { clearTimeout(seeing); seeing = setTimeout(see, 120); };
+function settleAt(p) { if (!p?.e?.isConnected) return; const r = p.e.getBoundingClientRect(); box1().scrollTop += r.top - (edge() + p.off - p.f * r.height); }
+const where = () => at1 && { i: [...main.querySelectorAll(PARTS)].indexOf(at1.e), f: at1.f, off: at1.off }, putAt = p => { if (p) settleAt({ ...p, e: main.querySelectorAll(PARTS)[p.i] }); see(); };
+addEventListener('scroll', e => { const t = e.target; if (t === document || t === main) seeSoon(); else if (main.contains(t)) inner.set(t, [(t.scrollLeft + t.clientWidth / 2) / t.scrollWidth, (t.scrollTop + t.clientHeight / 2) / t.scrollHeight]); }, { capture: true, passive: true });
+let wide = innerWidth; addEventListener('resize', () => {
+  if (D.on) { Duo.paint(); frame(); } if (innerWidth === wide) return; wide = innerWidth; clearTimeout(seeing); settleAt(at1);
+  for (const [e, [x, y]] of inner) if (e.isConnected) { e.scrollLeft = x * e.scrollWidth - e.clientWidth / 2; e.scrollTop = y * e.scrollHeight - e.clientHeight / 2; }
+  const t = document.activeElement; if (t?.tagName === 'TEXTAREA' && t.scrollHeight > t.clientHeight) { const y = t.selectionEnd / (t.value.length || 1) * t.scrollHeight; if (y < t.scrollTop || y > t.scrollTop + t.clientHeight - 30) t.scrollTop = y - t.clientHeight / 2; } // about where the cursor is
+});
 const safe = f => { try { return f(); } catch { return null; } };
 // Wait for a tap or a keystroke to finish before replacing what is under it
 function refresh() { stale = true; setTimeout(tryDraw); } // after the keypress, so Tab has already moved on
@@ -82,30 +125,34 @@ addEventListener('pointerdown', () => { down = true; }, true);
 for (const e of ['pointerup', 'pointercancel']) addEventListener(e, () => setTimeout(() => { down = false; tryDraw(); }, 30), true);
 const toTab = (id, k) => { st.local['tab' + id] = k; };
 let said = ''; // a search that was found in a transcript opens it already filtered
-addEventListener('hashchange', () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = st.local.dest = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); });
+const arrive = () => { flush(); st.local.pin = st.local.gauge = st.local.cut = st.local.many = st.local.dest = null; st.tq = said; said = ''; if (st.tq) toTab(location.hash.slice(3), 'during'); if (location.hash.slice(1) !== 'd-' + st.edit) st.edit = null; draw(); if (dlg.open) dlg.close(); };
+addEventListener('hashchange', () => { if (!D.on && !up) arrive(); });
+addEventListener('popstate', e => { if (up) return; const x = e.state?.duo; if (x) { if (!D.on) { flush(); st.edit = null; main.innerHTML = ''; route = ''; } Duo.back(x); } else if (D.on) { Duo.stop(); arrive(); } });
 function drawList() { stale = false; const im = $('#ilist'); if (im) { im.innerHTML = V.imageList(); pictures(im); } const c = $('#script'), tq = $('#tq'); if (c && tq) c.innerHTML = V.scriptRows(tq.dataset.x); const l = $('#plist'); if (l) l.innerHTML = V.pageList(route.startsWith('d-') ? route.slice(2) : null); const r = $('#rrows'); if (r) r.innerHTML = V.ruleRows(st.rules.tab, st.rules.q, st.rules.f, 'openRule', '', st.rules.s); }
 async function pictures(root = document) { for (const e of root.querySelectorAll('img[data-blob]:not([src])')) { const u = await S.blobUrl(e.dataset.blob); if (u) e.src = u; else e.alt = 'This picture has not reached this device yet.'; } }
 
 const ownRules = () => { const l = {}; for (const d of S.list('brew')) if (ONE[d.tab]) (l[d.tab] ??= []).push(toRule(d)); addOwn(l); };
-S.onChange((id, why) => {
-  if (S.docs.get(id)?.kind === 'brew') { ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
+offs.push(S.onChange((id, why) => {
+  const afar = why === 'typing' && (up || hub).typer !== self; // typed on the other side
+  if (S.docs.get(id)?.kind === 'brew') { if (!up) ownRules(); const p = $('#brewp'); if (p && why === 'typing' && route === 'd-' + id) p.innerHTML = V.brewView(S.docs.get(id)); }
   if (why === 'typing' && $('#tabp') && route === 'd-' + id) $('#tabp').innerHTML = V.tabSee(S.docs.get(id));
-  V.dirtyIndex(); changed = true; edits++; if (why !== 'remote') Sync.schedule();
+  V.dirtyIndex(); changed = true; edits++; if (why !== 'remote' && !up) Sync.schedule();
   if (S.docs.get(id)?.kind === 'conf') here().then(refresh); // what still has to be copied depends on where recordings are kept
-  clearTimeout(widgetSoon); widgetSoon = setTimeout(() => { widget(); calWidget(); }, 800);
-  if (why === 'typing') return;
+  if (!up) { clearTimeout(widgetSoon); widgetSoon = setTimeout(() => { widget(); calWidget(); }, 800); }
+  if (up && route === 'd-' + id) up.duo.named(me, V.nameOf(route));
+  if (why === 'typing' && !afar) return;
   const a = document.activeElement; // text being edited here takes in what another device sent
-  if (why === 'remote' && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
+  if ((why === 'remote' || afar) && a?.dataset.doc === id && a.dataset.f && !a.dataset.dirty) { const v = a.dataset.f.split('.').reduce((o, k) => o?.[k], S.docs.get(id)); if (typeof v === 'string' && v !== a.value) { const p = a.selectionStart; a.value = v; safe(() => a.setSelectionRange(p, p)); } }
   refresh();
-});
-S.onFail(e => toast(e?.name === 'QuotaExceededError' ? 'This device is out of storage, so that change was not saved.' : 'That change could not be saved on this device.'));
+}));
+if (!up) S.onFail(e => toast(e?.name === 'QuotaExceededError' ? 'This device is out of storage, so that change was not saved.' : 'That change could not be saved on this device.'));
 
 let changed = false; // since the last automatic backup
 // ---- fields: every change goes straight to the device
 let pend = null, ptimer;
 function setField(el, why) {
   const { doc, f, t } = el.dataset, d = S.docs.get(doc); if (!d || d.deleted) return;
-  let v = el.value; if (t === 'n') v = v === '' ? null : +v;
+  (up || hub).typer = self; let v = el.value; if (t === 'n') v = v === '' ? null : +v;
   if (f === 'tagText') return S.patch(doc, { tags: [...new Set(v.split(',').map(x => x.trim().replace(/^#/, '')).filter(Boolean))] }, why);
   if (f === 'active') v = v === 'true';
   if (f === 'title' && ['entry', 'brew', 'table'].includes(d.kind) || f === 'name' && d.kind === 'enc') return rename(d, v, why, f);
@@ -181,13 +228,14 @@ addEventListener('keydown', e => {
   if (box && !box.hidden && box.parentNode === e.target.closest?.('.ta')) { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); acI = (acI + (e.key === 'ArrowDown' ? 1 : acList.length - 1)) % acList.length; return acShow(); } if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return acPick(acI); } if (e.key === 'Escape') { box.hidden = true; return; } }
   if (e.target.classList?.contains('day') && !e.ctrlKey && !e.altKey && !e.metaKey) { const l = [...document.querySelectorAll('.day')], k = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: V.cal().week.length, ArrowUp: -V.cal().week.length }[e.key], to = k && l[l.indexOf(e.target) + k]; if (to) { e.preventDefault(); return to.focus(); } }
   if (st.local.gauge && !dlg.open && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) && gaugeKey(e)) return e.preventDefault();
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); A.search(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); A.mark(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); act('search'); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm' && rec.on) { e.preventDefault(); act('mark'); }
+  if (e.ctrlKey && e.key === '\\') { e.preventDefault(); up ? up.act('duo') : A.duo(); }
   if (e.target.id === 'pal' && e.key === 'Enter') { e.preventDefault(); dlg.querySelector('.pick a, .pick button')?.click(); }
 });
 
 // ---- messages and dialogs
-let ttimer; function toast(text, label, fn) { const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
+let ttimer; function toast(text, label, fn) { const on = D.on && Duo.app(Duo.target()); if (on) return on.toast(text, label, fn); const t = $('#toast'); t.innerHTML = `<span>${esc(text)}</span>${label ? `<button>${esc(label)}</button>` : ''}`; t.className = 'on'; if (label) t.querySelector('button').onclick = () => { t.className = ''; fn(); }; clearTimeout(ttimer); ttimer = setTimeout(() => { t.className = ''; }, label ? 9000 : 3500); }
 function modal(title, html) { dlg.innerHTML = `<div class="dh"><h2>${esc(title)}</h2><button class="x" data-act="close" aria-label="Close">×</button></div>${html}`; if (!dlg.open) dlg.showModal(); pictures(dlg); }
 dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlg.innerHTML = ''; /* it may be open again by now */ if (st.local.gauge?.mode === 'scale') st.local.gauge.pts = []; askDone(); refresh(); });
 function files(accept, multiple = false) { return new Promise(ok => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => ok([...i.files]); i.oncancel = () => ok([]); i.click(); }); }
@@ -210,7 +258,7 @@ async function save(name, blob) {
 const fileName = s => (s || 'Untitled').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Untitled';
 
 // ---- helpers
-function pick(id) { if (!id) return; st.camp = id; V.dirtyIndex(); S.setKV('camp', id); }
+function pick(id) { if (!id) return; const was = st.camp; st.camp = id; V.dirtyIndex(); S.setKV('camp', id); if (was !== id) for (const c of others()) c.moved(); }
 const taken = d => `${titleOf(d)} is already the name of something else (${V.kindName(d).toLowerCase()}). Choose another name.`;
 const firstWords = s => { const l = s.split('\n')[0].replace(/[[\]#*>|]/g, '').trim(), c = l.slice(0, 50); return (l.length > 50 ? c.replace(/\s+\S*$/, '') + '…' : c) || 'Note'; };
 const make = (kind, x) => S.put({ kind, camp: st.camp, ...x });
@@ -427,7 +475,7 @@ function strays() { // what another device sent for a campaign that has been com
 }
 const A = {
   close: () => dlg.close(), search() { modal('Search', '<input id="pal" data-live="pal" type="search" placeholder="Pages, sessions, monsters, spells…" aria-label="Search everything" autocomplete="off"><ul class="pick" id="palr"></ul>'); $('#pal').focus(); palette(''); },
-  playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); },
+  playerView() { flush(); st.playerView = !st.playerView; st.local.gauge = null; toast(st.playerView ? 'Player view: secrets are hidden' : 'GM view'); draw(); others().forEach(c => c.again()); },
   roll(x, el) { doRoll(x, el.dataset.l || '', 0, el.dataset.nocrit); },
   diceBox() { modal('Dice', `<div class="dq">${[4, 6, 8, 10, 12, 20, 100].map(n => `<button data-act="dq" data-x="${n}">d${n}</button>`).join('')}</div><div class="tabs adv">${[[-1, 'Disadvantage'], [0, 'Normal'], [1, 'Advantage']].map(([v, t]) => `<button data-act="adv" data-x="${v}" class="${st.adv === v ? 'on' : ''}">${t}</button>`).join('')}</div><form data-form="dice" class="inline"><input id="dx" name="x" placeholder="2d6+3" aria-label="Dice to roll" autocomplete="off" autocapitalize="none"><button class="go">Roll</button></form>${V.tabDice()}<ul id="dlog" class="dlog">${rollLog()}</ul>`); },
   dq: n => doRoll('1d' + n, '', st.adv), adv(v) { st.adv = +v; A.diceBox(); },
@@ -443,8 +491,8 @@ const A = {
   },
   rollUp(id) { rollUp({ id }); }, rollAll() { const w = st.local.ro; rollAll(w); rollDraw(); }, rollOne(k) { const w = st.local.ro; if (k === '') w.typed = false; else w.on.add(k); rollFrom(w, k); rollDraw(); },
   newEntry(x) { const [t, f] = x.split(' '); begin(t, '', f || null); }, async createLinked(t) { modal(`Create “${t}”`, V.newBox(await howAsk(), t)); }, createAs(x) { const i = x.indexOf(' '); begin(x.slice(0, i), x.slice(i + 1)); },
-  pageTab(k) { flush(); history.replaceState({ page: k }, ''); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
-  edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
+  pageTab(k) { flush(); history.replaceState({ page: k }, ''); if (up) up.duo.page(me, k); draw(); $('#tab-' + k)?.focus({ preventScroll: true }); },
+  edit(x) { const [id, k] = x.split(' '); flush(); history.replaceState(null, ''); if (up) up.duo.page(me); st.edit = id; draw(); const e = k ? $(`#f-${id}-${k}`) : $(`#f-${id}-body, #f-${id}-notes, .part textarea`); e?.focus({ preventScroll: !k }); }, doneEdit(id) { flush(); relink(id); st.edit = null; draw(); },
   tag(t) { st.filter = '#' + t; go('world'); },
   // folders
   fold(id) { if (V.unfolded(id)) { st.folds.delete(id); st.peek.delete(id); } else st.folds.add(id); keepFolds(); drawList(); $('#fo-' + id)?.focus({ preventScroll: true }); },
@@ -598,7 +646,7 @@ const A = {
   startEnc(en) { const e = S.docs.get(en); if (!e.list?.length) return toast('Add someone to fight first.'); const one = new Map(e.list.filter(c => c.init != null).map(c => [V.band(c), c.init])), roll1 = c => { const k = V.band(c); if (k && one.has(k)) return one.get(k); const r = die(20) + (c.pc ? V.initOf(S.docs.get(c.pc) || {}) : c.im || 0); if (k) one.set(k, r); return r; }, list = e.list.map(c => ({ ...c, init: c.init ?? roll1(c) })), n = { ...e, list }; S.patch(en, { list, round: 1, turn: V.order(n)[0].id }); toast('Initiative rolled. Type over any number to change it.'); },
   turn(x) { const [en, s] = x.split(' '), e = S.docs.get(en), l = V.turnsOf(e); if (!l.length) return; let i = l.findIndex(t => t.some(c => c.id === e.turn)), r = e.round; const alive = t => t.some(c => c.pc || c.hp > 0); st.over = null; for (let n = 0; n < l.length; n++) { i += +s; if (i >= l.length) { i = 0; r++; } if (i < 0) { if (r <= 1) return; i = l.length - 1; r--; } if (alive(l[i])) break; } S.patch(en, { turn: (l[i].find(c => c.pc || c.hp > 0) || l[i][0]).id, round: r }); setTimeout(() => $('.fight .cur')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60); },
   endEnc(en) { const e = S.docs.get(en); st.over = null; S.patch(en, { round: 0, turn: null, list: e.list.map(c => ({ ...c, init: null, ...(c.pc ? {} : { hp: c.max, temp: 0, conds: [] }) })) }); toast('Fight ended and foes reset', 'Undo', () => S.patch(en, { round: e.round, turn: e.turn, list: e.list })); },
-  openC(k) { st.open[k] = !st.open[k]; draw(); },
+  openC(k, el) { st.open[k] = !st.open[k]; draw(); if (st.open[k] && el?.dataset.side && pinned()) beside(el.dataset.side); }, sideTo: h => beside(h),
   cCond(x) { const [en, c, ...n] = x.split(' '), name = n.join(' '), y = V.resolve(S.docs.get(en).list.find(z => z.id === c)), l = y.conds || [], next = l.includes(name) ? l.filter(z => z !== name) : [...l, name]; y.pc ? S.patch(y.pc, { conds: next }) : comb(en, c, { conds: next }); },
   dupC(x) { const [en, c] = x.split(' '), y = S.docs.get(en).list.find(z => z.id === c); addFoes(en, [{ ...y, id: sid(), n: y.base || y.n, base: undefined, hp: y.max, temp: 0, conds: [], init: null }]); },
   gangN(x) { const i = x.lastIndexOf(' '); st.local['n' + x.slice(0, i)] = +x.slice(i + 1); draw(); },
@@ -625,8 +673,8 @@ const A = {
     t.value = t.value.slice(0, a) + gap + r.text + t.value.slice(b); const at = a + gap.length; t.focus(); t.setSelectionRange(at + r.text.length, at + r.text.length); t.dispatchEvent(new Event('input', { bubbles: true })); flush(); toast(r.how.join('. '));
   },
   // rules
-  rtab(k) { st.rules = { tab: k, q: '', f: '', s: '' }; draw(); }, openRule(x) { st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
-  rule(x) { const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
+  rtab(k) { st.rules = { tab: k, q: '', f: '', s: '' }; draw(); }, openRule(x) { if (pinned()) return beside('r-' + x.replace(' ', '-')); st.rules.open = x.split(' ')[1]; draw(); if (innerWidth < 900) scrollTo(0, 0); else $('.pane').scrollTop = 0; }, closeRule() { st.rules.open = null; draw(); },
+  rule(x) { if (pinned() && !dlg.open) return beside('r-' + x.replace(' ', '-')); const [t, i] = x.split(' '), r = R[t].find(y => y.i === i); if (r) modal(r.n, V.rule(t, r) + (r.hb ? `<div class="acts"><a class="btn" href="#d-${r.hb}">Open to edit</a></div>` : '')); },
   // homebrew: kept outside any one campaign, so it can be used in all of them
   brewMake(x) { const d = S.put({ kind: 'brew', ...x }); st.edit = d.id; if (dlg.open) dlg.close(); go('d-' + d.id); setTimeout(() => { const e = $(`#f-${d.id}-title`); if (e && !document.activeElement?.matches('input,textarea,select')) { e.focus(); e.select(); } }, 60); },
   brewNew: tab => A.brewMake({ tab, title: '', ...blank(tab) }),
@@ -655,6 +703,15 @@ const A = {
   useAdd(x) { const [id, to] = x.split(' '), l = S.docs.get(id).use || []; S.patch(id, { use: l.some(u => u.to === to) ? l.filter(u => u.to !== to) : [...l, { id: sid(), to }] }); $('#uses').innerHTML = V.useRows(id, $('#uq').value); $(`[data-act=useAdd][data-x="${x}"]`)?.focus(); },
   async recStart(id) { flush(); if (!Rec.supported()) return toast(desk ? 'Audio recording is not available on this computer.' : 'This browser cannot record audio. Try Chrome, Edge, Firefox or Safari.'); player.el.pause(); try { const o = await S.getKV('mic') || {}; await Rec.start(id, o); toTab(id, 'during'); navigator.storage?.persist?.(); } catch (e) { micFailed(e); } draw(); },
   recPause: () => Rec.pause(), async recStop() { const s = rec.sess; await Rec.stop(); await here(); toast('Recording saved on this device'); Sync.schedule(1000); Folder.run(); toTab(s, 'during'); go('d-' + s); refresh(); },
+  duo() { // opens the second page, or goes back to one
+    if (D.on) return A.duoClose(Duo.other(D.pin || D.at)); if (!S.docs.get(st.camp) || innerWidth < Duo.NARROW) return; flush(); see(); const edit = st.edit === route.slice(2), carry = { edit, cal: st.cal, said: st.tq, tab: st.local['tab' + route.slice(2)], filter: st.filter, type: st.type, rules: st.rules, page: history.state?.page, place: where() }, h = route; if (dlg.open) dlg.close();
+    main.innerHTML = ''; route = ''; st.edit = null; if (Talk.talk.on) Talk.stop(); Duo.start({ a: { h }, b: { h: 'side' }, pin: 'a', at: 'a' }, true, carry); draw();
+  },
+  duoPin: s => Duo.pin(s), duoFlip: () => Duo.touch(Duo.other(D.at)),
+  duoClose(s) { // the other page stays, as it is
+    const to = Duo.other(s), c = Duo.app(to), x = c?.leave() || {}, h = D[to].h === 'side' ? 'home' : D[to].h; Duo.stop(); history.pushState(x.page ? { page: x.page } : null, '', '#' + h);
+    if (x.st) Object.assign(st, x.st); if (x.local) Object.assign(st.local, x.local); said = x.said || ''; lastRoute = null; arrive(); if (x.place) putAt(x.place);
+  },
   back: () => history.back(), forward: () => history.forward(), appMenu(_, el) { const r = el.getBoundingClientRect(); desk.menu(r.left, r.bottom); }, showBackups: () => desk.showBackups(),
   async quickRec() { if (!S.docs.get(st.camp)) return toast('Name your campaign first.'); const s = V.sessions().find(x => x.date === Rec.localDate()); if (s) go('d-' + s.id); else A.newSess(); await A.recStart(s?.id || st.edit); },
   note() { // a quick one, from the widget
@@ -681,7 +738,7 @@ const A = {
     try { why = await Ear.run(id, st.here); if (!why) toast('The transcript is ready', 'Read it', () => { toTab(id, 'during'); go('d-' + id); }); Sync.schedule(1000); } catch (e) { modal('The recording was not transcribed', `<p>${e.name === 'EncodingError' ? 'The app could not read this audio file.' : e.name === 'RangeError' || /memory|allocat/i.test(e.message) ? 'This audio file is too long to read in one go. Split it into files of about two hours and add those.' : esc(e.message)}</p><p>Anything already transcribed has been kept.</p>`); } refresh();
   },
   async talk() { // voice typing, on or off
-    if (Talk.talk.on) return Talk.stop(); if (!desk) return; if (dlg.open) return toast('Close this window first, then start voice typing.');
+    if (Talk.talk.on) return Talk.stop(); if (!desk) return; await Promise.all(others().map(c => c.hush())); if (dlg.open) return toast('Close this window first, then start voice typing.');
     const a = document.activeElement, t = a?.matches('#main input[type=text][data-f], #main [data-form=addLine] input') ? a : box(); if (!t) return toast('Click in the text you want to add to, then start voice typing.');
     if (Ear.job.getting) return toast('The speech model is still downloading.'); if (!Ear.job.ready) return modal('Voice typing', `<p>Speak, and the app types your words where the cursor is. It needs an English speech model, which downloads once (${V.bytes(Ear.job.total)}) and also makes transcripts. After that it works offline, and what you say never leaves this computer.</p>${V.btn('talkGet', 'Download the speech model', '', 'go')}`);
     if (document.activeElement !== t) { const n = t.id === area ? null : t.value.length; t.focus(); if (n !== null) t.setSelectionRange(n, n); } player.el.pause();
@@ -787,6 +844,9 @@ const A = {
       if (m) { t = t.slice(m[0].length); let key = null; for (const line of m[1].split('\n')) { const it = line.match(/^\s+-\s+(.*)$/), kv = line.match(/^"?([^":]+)"?:\s*(.*)$/), cl = v => v.trim().replace(/^["']|["']$/g, ''); if (it && key) { if (key === 'tags') tags.push(cl(it[1])); if (key === 'aliases') alias += (alias ? ', ' : '') + cl(it[1]); } else if (kv) { key = kv[1].trim(); const v = kv[2].trim(), arr = v.startsWith('[') && !v.startsWith('[[') ? v.slice(1, -1).split(',').map(cl).filter(Boolean) : null; if (key === 'type' && TYPES[cl(v)]) type = cl(v); else if (key === 'tags') tags = arr || (v ? [cl(v)] : []); else if (key === 'aliases') alias = (arr || [cl(v)]).join(', '); else if (v) fields[key] = cl(v); } } }
       if (V.find(title)) continue; make('entry', { title, type, tags, alias, fields, body: t }); n++; } if (l.length) toast(`Imported ${n} page${n === 1 ? '' : 's'}${n < l.length ? `. ${l.length - n} skipped because that name exists` : ''}`); }
 };
+// In the window around two pages, what is pressed in the top bar or the menu happens on a side. These few stay with the window
+const HERE = new Set(['appMenu', 'back', 'forward', 'showBackups', 'playerView', 'recPause', 'duo', 'duoPin', 'duoFlip', 'duoClose']);
+const act = (k, x, el) => D.on && !HERE.has(k) ? Duo.use(Duo.target(), c => c.act(k, x, el)) : A[k]?.(x, el);
 const FORM = {
   rolled() { rollUse(); },
   newCamp(f) { const d = S.put({ kind: 'camp', name: f.name.value.trim() }); pick(d.id); go('home'); navigator.storage?.persist?.(); },
@@ -857,7 +917,10 @@ document.addEventListener('click', e => {
   const sh = e.target.closest('.msheet.adding'); if (sh && !e.target.closest('.pin')) return addPin(sh, e);
   const gs = e.target.closest('.msheet.gauging'); if (gs) return gaugeTap(e);
   if (e.target.dataset?.cut) return choose(e.target, e.shiftKey);
-  const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return A[b.dataset.act]?.(b.dataset.x, b); }
+  const b = e.target.closest('[data-act]'); if (b) { if (b.tagName === 'A') e.preventDefault(); return act(b.dataset.act, b.dataset.x, b); }
+  const l = (up || D.on) && e.target.closest('a[href^="#"]'); if (l) { // the sides are steered from here, since the browser's own history belongs to the window
+    e.preventDefault(); const h = l.getAttribute('href').slice(1), far = up && h !== route && (pinned() ? !l.closest('.tabs') : e.ctrlKey); said = l.dataset.said || ''; if (dlg.open) dlg.close(); return far ? beside(h) : Duo.D.on ? go(h) : up.duo.nav(me, h);
+  }
   const a = e.target.closest('dialog a[href^="#"]'); if (a) { if (a.dataset.said) { said = a.dataset.said; if (a.hash === location.hash) { st.tq = said; said = ''; draw(); } } dlg.close(); }
 });
 // As far as three screen pixels for each one in the picture, so a larger picture can be zoomed further
@@ -970,20 +1033,21 @@ function graph() {
 }
 
 // ---- recording bar and playback clock
-let barKey = ''; Rec.onRec(() => {
+let barKey = ''; offs.push(Rec.onRec(() => {
+  if (up) { const k = `${rec.on}${rec.paused}${rec.sess}`; if (k !== barKey) { barKey = k; refresh(); } return; }
   const b = $('#bar'), k = rec.on ? `${rec.paused}${rec.warn}${rec.sess}` : ''; b.hidden = !rec.on; document.body.classList.toggle('taping', rec.on);
   if (k !== barKey) { if (!!barKey !== rec.on) { desk?.recording(rec.on); if (!rec.on && phone) { if (rec.warn) toast(rec.warn); here().then(refresh); } } barKey = k; b.innerHTML = V.recBar(); refresh(); widget(); } if (rec.on) { const t = $('#rtime'); if (t) t.textContent = V.clock(Rec.now()); const l = $('#rlv'); if (l) l.style.transform = `scaleX(${rec.paused ? 0 : rec.level})`; }
-});
-player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } });
+}));
+player.el.addEventListener('timeupdate', () => { const t = $('#ptime'), s = $('#scrub'); if (t && s?.dataset.x === player.sess) { t.textContent = V.clock(Rec.position()); if (document.activeElement !== s || !down) s.value = Rec.position(); } }, { signal: gone.signal });
 player.el.addEventListener('timeupdate', () => { // the line being heard
   const c = $('#script'); if (!c || route !== 'd-' + player.sess) return; const t = Rec.position() + 50; let on = null; for (const e of c.children) if (e.dataset.t) { if (+e.dataset.t > t) break; on = e; }
   const was = c.querySelector('.now'); if (was === on) return; was?.classList.remove('now'); on?.classList.add('now'); if (on && !player.el.paused && !c.matches(':hover,:focus-within')) c.scrollTop = on.offsetTop - c.clientHeight / 3;
-});
+}, { signal: gone.signal });
 // ---- voice typing: the strip at the bottom, and what happens around it
 const getting = () => Ear.job.getting && !st.local.hearNext; let talkKey = '';
 function talkDraw() {
   const b = $('#talk'), t = Talk.talk, load = getting(), k = t.on ? V.talkBar() : load ? 'load' : ''; b.hidden = !k; document.body.classList.toggle('talking', !!k); if (t.on && k === talkKey) return; talkKey = k;
-  b.innerHTML = t.on ? k : load ? `<p>${V.heard()}</p><div class="meter"><i style="width:${V.heardBar()}%"></i></div>${V.btn('hearStop', 'Stop')}` : ''; for (const e of document.querySelectorAll('.ic[data-act=talk], .mdt [data-act=talk]')) e.classList.toggle('on', t.on);
+  b.innerHTML = t.on ? k : load ? `<p>${V.heard()}</p><div class="meter"><i style="width:${V.heardBar()}%"></i></div>${V.btn('hearStop', 'Stop')}` : ''; for (const e of [...document.querySelectorAll('.ic[data-act=talk], .mdt [data-act=talk]'), ...(up ? parent.document.querySelectorAll('.ic[data-act=talk]') : [])]) e.classList.toggle('on', t.on);
 }
 Talk.setup({
   tell(what, x) {
@@ -994,8 +1058,9 @@ Talk.setup({
   field(doc, f, change) { flush(); const d = S.docs.get(doc), v = f.split('.').reduce((o, k) => Array.isArray(o) ? o.find(x => x.id === k) || o[k] : o?.[k], d); if (d && !d.deleted && (v === undefined || typeof v === 'string')) setField({ value: change(v || ''), dataset: { doc, f } }); }
 });
 document.addEventListener('mousedown', e => { if (e.target.closest('#talk, [data-act=talk]')) e.preventDefault(); }); // the cursor stays in the text
-Ear.onScribe(soft => { if (getting() || talkKey === 'load') talkDraw(); const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; });
-for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh());
+offs.push(Ear.onScribe(soft => {
+  if (!up && D.on) return; if (getting() || talkKey === 'load') talkDraw(); const h = $('#heard'); if (!soft || !h) return refresh(); h.textContent = V.heard(); $('#heardb').style.width = V.heardBar() + '%'; }));
+for (const k of ['pause', 'play']) player.el.addEventListener(k, () => route === 'd-' + player.sess && refresh(), { signal: gone.signal });
 addEventListener('beforeunload', e => { flush(); if (rec.on && !host) e.preventDefault(); });
 
 // ---- characters that follow D&D Beyond (not on the web: a page may not read that site)
@@ -1038,23 +1103,23 @@ const follow = () => { ddbUpdate(); addEventListener('online', () => { if (!st.d
 function desktop() {
   setInterval(autoBackup, 20 * 60e3); Ear.init(); follow();
   desk.onCommand(async (c, x) => {
-    if (c === 'go') return go(x); if (c === 'scribe') return Ear.progress(x);
-    if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? A[x]?.() : toast('Name your campaign first.');
+    if (c === 'go') return Duo.app(Duo.target()) && D.on ? act('goTo', x) : go(x); if (c === 'scribe') return Ear.progress(x);
+    if (c === 'act') return S.docs.get(st.camp) || ['restore', 'back', 'forward'].includes(x) ? act(x) : toast('Name your campaign first.');
     if (c === 'post') return desk.answer(x.n, await Folder.receive(x.id, x.bytes).catch(() => null));
     if (c === 'mark' && rec.on) { const s = S.docs.get(rec.sess), t = Math.round(Rec.now()); S.patch(s.id, { marks: [...(s.marks || []), { id: sid(), t, n: '' }] }); return toast(`Marked at ${V.clock(t)}`); }
     if (c === 'update') return deskReady(x);
-    if (c === 'closing') { await Promise.race([Talk.stop(), new Promise(r => setTimeout(r, 2500))]); flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
+    if (c === 'closing') { for (const c of Duo.apps()) c.flush(); await Promise.race([Promise.all([Talk.stop(), ...Duo.apps().map(c => c.hush())]), new Promise(r => setTimeout(r, 2500))]); flush(); try { if (rec.on) await Rec.stop(); await autoBackup(); await Promise.race([Folder.run().then(() => Sync.run()).then(() => Sync.run()), new Promise(r => setTimeout(r, 4500))]); await S.settled(); } finally { desk.closed(); } } // the last changes reach the other devices before the window goes
   });
 }
 
 // ---- the Android app's theme, back button and updates
-function theme(k) { st.theme = k; document.documentElement.style.colorScheme = k === 'system' ? 'light dark' : k; frame(); }
+function theme(k) { st.theme = k; document.documentElement.style.colorScheme = k === 'system' ? 'light dark' : k; frame(); others().forEach(c => c.toned()); }
 function dress(k) { document.documentElement.dataset.look = k; safe(() => localStorage.setItem('look', k)); frame(); } // the open campaign's colors, remembered here so the next start opens in them
 safe(() => { const k = localStorage.getItem('look'); if (k) document.documentElement.dataset.look = lookOf({ look: k }); });
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', () => frame()); // also when the desktop app's theme is switched
-let framed = ''; function frame() { // the system bars take the colours beside them
+let framed = ''; function frame() { if (up) return; // the system bars take the colours beside them
   const tint = $('meta[name=theme-color]'); tint.style.color = 'var(--frame)'; const g = document.createElement('canvas').getContext('2d'); g.fillStyle = getComputedStyle(tint).color; tint.content = g.fillStyle; desk?.tint?.(g.fillStyle);
-  if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex(innerWidth < 700 && $('#nav').offsetHeight ? '#nav' : 'body')].join(' ');
+  if (!phone) return; const c = document.createElement('canvas').getContext('2d'), hex = q => { c.fillStyle = getComputedStyle($(q)).backgroundColor; return c.fillStyle; }, k = [hex('body'), hex($('#nav').offsetWidth === innerWidth ? '#nav' : 'body')].join(' ');
   if (k !== framed && !/rgba/.test(k)) { framed = k; phone.bars(...k.split(' ')); }
 }
 // The home screen widget shows the newest session, or the one being recorded. It is told only when that changes.
@@ -1068,7 +1133,9 @@ let edits = 0, glanced = '', glanceWas = ''; function calWidget() { // the calen
   const k = JSON.stringify(c && !c.deleted ? { camp: c.name || 'Campaign', id: c.id, ...V.glance() } : {}); if (k !== glanceWas) { glanceWas = k; phone.calWidget(k).catch(() => { glanced = glanceWas = ''; }); }
 }
 function asked() { // a tap on a widget
-  const k = phone.asked(); if (!k) return; flush(); if (dlg.open) dlg.close();
+  const k = phone.asked(); if (!k) return; if (D.on) return Duo.use(Duo.target(), c => c.wanted(k)); wanted(k); }
+function wanted(k) {
+  flush(); if (dlg.open) dlg.close();
   if (k === 'record') return rec.on ? go('d-' + rec.sess) : A.quickRec(); if (['search', 'note', 'worldNote'].includes(k)) { A[k](); return phone.keyboard(); }
   const [w, n] = k.split(' '); if (w === 'cal' || w === 'evt') { // a day on the calendar widget, by its number
     const c = V.cal(); if (!c) return go('calendar'); st.cal = { camp: st.camp, at: Cal.date(c, +n) }; if (w === 'cal') return go('calendar'); A.calEvt(); return phone.keyboard();
@@ -1094,7 +1161,7 @@ let looking = false; async function lookForUpdate(asked) { // downloads a new ve
 }
 const updateSoon = () => S.getKV('looked').then(t => { if (navigator.onLine && !rec.on && Date.now() - (t || 0) > 4 * 3600e3) lookForUpdate(); });
 function android() {
-  self.goingBack = () => { if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
+  self.goingBack = () => { if (D.on) { const l = D.at === 'a' ? ['a', 'b'] : ['b', 'a']; return l.some(s => Duo.app(s)?.shut()) ? 'done' : D.n ? 'back' : 'leave'; } if (dlg.open) { dlg.close(); return 'done'; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return 'done'; } return route === 'home' ? 'leave' : 'back'; };
   let last = Date.now(); const daily = () => { if (changed && Date.now() - last > 10 * 60e3) { last = Date.now(); autoBackup(); } };
   setInterval(daily, 5 * 60e3); document.addEventListener('visibilitychange', () => { if (document.hidden) { flush(); widget(); calWidget(); daily(); } else updateSoon(); });
   addEventListener('resize', frame); follow(); self.asked = asked; asked();
@@ -1108,16 +1175,16 @@ async function tidy() { // only when this device has just agreed with the others
   try { await S.prune(); if (await S.sweep()) { await here(); Sync.schedule(2000); refresh(); } } catch { swept = 0; }
 }
 // ---- recordings kept in a folder on one computer
-let foldWas = ''; Folder.onFolder(async () => { await here(); const k = JSON.stringify([Folder.shelf, Folder.line, st.unsent]); if (k === foldWas) return; foldWas = k; if (route === 'options' || route.startsWith('d-')) refresh(); });
+let foldWas = ''; offs.push(Folder.onFolder(async () => { await here(); const k = JSON.stringify([Folder.shelf, Folder.line, st.unsent]); if (k === foldWas) return; foldWas = k; if (route === 'options' || route.startsWith('d-')) refresh(); }));
 // ---- start
-let syncWas = ''; Sync.onSync(async why => { if (why === 'media') { await Folder.run(); await here(); return refresh(); } $('#top').innerHTML = V.top(); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') { strays(); tidy(); Folder.run(); } await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } });
+let syncWas = ''; offs.push(Sync.onSync(async why => { if (up) { if (why === 'media' || Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (/^(options|home|d-.*)$/.test(route)) refresh(); } return; } if (why === 'media') { await Folder.run(); await here(); return refresh(); } $('#top').innerHTML = V.top(D.on); if (Sync.sync.state !== syncWas) { syncWas = Sync.sync.state; if (syncWas === 'ok') { strays(); tidy(); Folder.run(); } await here(); if (!S.docs.get(st.camp) && S.list('camp').length) pick(S.list('camp')[0].id); if (route === 'options' || route.startsWith('d-') || route === 'home') refresh(); } }));
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); st.install = e; if (route === 'options') refresh(); else if (S.docs.get(st.camp)) toast('You can install this as an app', 'Install', () => A.install()); });
 async function boot() {
-  if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
+  if (up) return half(); if (phone) { document.documentElement.classList.add('phone'); theme('dark'); }
   try { await S.open(); if (phone) theme(await S.getKV('theme') || 'dark'); } catch { main.innerHTML = `<p class="empty">${desk ? 'Your campaign files could not be opened. Close any other copy of Campaign Manager and try again.' : 'This browser will not let the app store anything, so it cannot run here. Private windows often cause this.'}</p>`; return; }
   await loadRules(); ownRules(); st.camp = await S.getKV('camp'); st.folds = new Set(await S.getKV('folds') || []); st.mixed = await S.getKV('mixed') || null; if (st.mixed?.at < Date.now() - S.KEEP * 864e5) { st.mixed = null; S.setKV('mixed', null); } if (!S.docs.get(st.camp) || S.docs.get(st.camp).deleted) st.camp = S.list('camp')[0]?.id || null;
   await Folder.init();
-  const n = await Rec.recover().catch(() => 0); await here(); draw(); if (n) toast('A recording that was cut off has been saved');
+  const n = await Rec.recover().catch(() => 0); await here(); const two = await S.getKV('duo'); if (two?.a && two.b && S.docs.get(st.camp)) Duo.start({ ...two, n: history.state?.duo?.n || 0 }); draw(); if (n) toast('A recording that was cut off has been saved');
   await Sync.init(flush); if (!Sync.config()) tidy(); setInterval(tidy, 3600e3); Folder.run(); setInterval(() => Folder.run(), 5 * 60e3);
   if (desk) return desktop(); if (phone) return android();
   if ('serviceWorker' in navigator) {
@@ -1127,4 +1194,18 @@ async function boot() {
     offer(r.waiting); r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => w.state === 'installed' && offer(w)); });
   }
 }
+// ---- one side of two pages
+Object.assign(hub, {
+  act: (k, x, el) => k === 'goTo' ? up.duo.nav(me, x) : A[k]?.(x, el), load: (h, c) => load(h, c), toast: (...a) => toast(...a), again: () => { st.local.gauge = null; flush(); draw(); }, flush: () => flush(), wanted: k => wanted(k), hush: () => Talk.stop(), toned: () => { document.documentElement.style.colorScheme = parent.document.documentElement.style.colorScheme; },
+  moved() { V.dirtyIndex(); if (!up) return refresh(); const d = route.startsWith('d-') && S.docs.get(route.slice(2)); d && d.camp && d.camp !== st.camp ? up.duo.nav(me, 'home') : refresh(); },
+  shut() { if (dlg.open) { dlg.close(); return true; } const b = $('#ac'); if (b && !b.hidden) { b.hidden = true; return true; } return false; },
+  end() { flush(); Talk.stop(); gone.abort(); offs.forEach(f => f()); },
+  leave() { flush(); see(); return { page: history.state?.page, place: where(), said: st.tq, st: { edit: st.edit, cal: st.cal, filter: st.filter, type: st.type, rules: { ...st.rules }, tab: st.tab }, local: Object.fromEntries(Object.entries(st.local).filter(([k]) => /^(tab|z)./.test(k))) }; }
+});
+function half() {
+  if (phone) document.documentElement.classList.add('phone'); hub.toned(); addEventListener('blur', flush); st.cal = up.st.cal; draw(); hub.ready = true; up.duo.ready(me);
+  for (const e of ['pointerdown', 'focusin']) addEventListener(e, () => up.duo.touch(me), true);
+}
+Duo.setup({ keep: x => { S.setKV('duo', x).catch(() => {}); }, nav: () => { if (D.on) { const r = D[Duo.target()].h; bars(Duo.tab(), r); naming(r); frame(); } } });
+new ResizeObserver(() => document.documentElement.style.setProperty('--rec', $('#bar').offsetHeight + 'px')).observe($('#bar'));
 boot();

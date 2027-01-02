@@ -17,6 +17,7 @@ A Windows program and an Android app for running and writing D&D campaigns. They
 - **Maps**: images with pins that open pages, a scale, and tools that measure a straight line or a path. A pinned page lists how far it is from the other places on the same map. Ctrl + mouse wheel or two fingers zoom, further the larger the picture is, and dragging with the middle button moves the map. Large pictures keep their detail up to 12,000 pixels across
 - **Images**: a gallery inside World for pictures that are not maps, each with a description and the pages it is shown on, next to the main pictures of pages
 - **History and trash**: every page, session, character, encounter, image and map keeps its earlier versions for 60 days, and deleted items wait in a trash for as long. Opening a backup shows what it would change, and can put everything back as it was
+- **Two pages side by side**: on an unfolded phone, a tablet or a computer, a list beside a page, or a fight beside a stat block. Either side can be pinned. It then stays put, and what is tapped on it opens on the other side. Folding the phone shows one side at a time and keeps the place and anything being typed
 - **Combining campaigns**: everything in one campaign moves into another. Pages, characters and maps that are in both become one, or stay separate, as chosen from a list, and it can be undone
 - **Sync**: through a private GitHub repository. No campaign data is ever stored in this one
 - **Recordings**: kept on GitHub with everything else, or in a folder on one Windows computer, which phones and tablets can send theirs to over Wi-Fi
@@ -56,6 +57,10 @@ Sync, backup and campaigns > Where recordings are kept switches between GitHub a
 `js/folder.js` decides what goes where. A recording is always made inside the app first, and leaves it only after the file in the folder has been read back and matches, so an unplugged drive loses nothing. Recordings already on GitHub are copied down and not removed there. `desktop/shelf.mjs` reads and writes the files, which are named after the session and end with the recording's id in brackets. They can be moved to other subfolders, as long as the id stays. The app deletes one only through Delete recording, and then to the Recycle Bin.
 
 When it is turned on, `desktop/post.mjs` listens on the home network (port 47615) while the app is open. Its addresses and a random key reach the other devices through the private data repository. Every recording and every answer is sealed with that key (AES-128-GCM). Only recordings of a session the computer already knows are accepted, and nothing can be read back out. The sending device keeps its own copy. The web version cannot send.
+
+## Two pages side by side
+
+Each side is the app's own screens in a frame (`side.html`), so a side lays itself out by its own width and has its own dialogs. The window around them keeps the sections, the top bar, recording, sync and the history that Back walks through (`js/duo.js`). Parts that hold something exist once: in a frame, the import map in `side.html` swaps `store.js`, `rec.js`, `sync.js`, `scribe.js`, `folder.js`, `rules.js` and `host.js` for `js/side-*.js`, which pass on the window's own. After adding an export to one of those, add it to its `side-` file too (`test/duo.mjs` checks). After changing the import map, renew its hash in the line above it. The gap between the sides is in the middle of the screen up to 959 pixels wide, where a phone folds.
 
 ## Folders in World
 

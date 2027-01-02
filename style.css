@@ -238,3 +238,23 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 .plans,.news{list-style:none;padding:0;margin:0}.plans li{display:flex;gap:14px;align-items:center;padding:12px 4px;border-bottom:2px solid var(--line)}.plans li>div{flex:1}.plans p{margin:0}.plans b{font:600 19px var(--head)}.plans a{text-decoration:none}.planadd{max-width:560px;margin-top:20px}.plans button{flex:none}
 .news li{display:flex;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}.news li>small{flex:0 0 96px;padding-top:2px}.news p{margin:0 0 2px}.evs.plist li{flex-wrap:nowrap;align-items:start;gap:10px}.plist .pclock{width:34px;height:34px;margin-top:3px}.plist span a{display:block}.plist small{display:block}.day .ev.plan{background:none;color:var(--ink);box-shadow:inset 0 0 0 1px var(--red)}
 #dlg form:is([data-form=plan],[data-form=planLate]){display:block}#dlg form:is([data-form=plan],[data-form=planLate]) .fld{margin-bottom:14px}#dlg .fld.in input{width:90px}.plan p a,.news p a{padding:0;margin:0;min-height:0;display:inline}.news .lk{padding-inline:0}
+
+/* two pages side by side (js/duo.js): the window around them, and with .half each side */
+.duob{display:none}@media(min-width:560px){.duob{display:inline-flex}}
+.duo body{height:100dvh;overflow:hidden}.duo #main{display:none}
+#duo{position:fixed;top:calc(58px + env(safe-area-inset-top));left:0;right:0;bottom:calc(var(--foot) + var(--rec,0px));display:grid;grid-template-columns:1fr 1fr;background:var(--bg)}
+.sd{display:flex;flex-direction:column;position:relative}.sd iframe{flex:1;width:100%;border:0;background:var(--bg);min-height:0}.sd:first-child{padding-right:9px}.sd+.sd{padding-left:9px}.sd+.sd::before{content:"";position:absolute;left:-1px;top:0;bottom:0;width:2px;background:var(--line)}
+.sdh{display:flex;align-items:center;gap:4px;min-height:48px;padding:0 4px 0 16px;background:var(--wash);border-bottom:2px solid var(--line)}.sd.to .sdh{border-color:var(--blue)}.sdh h2{flex:1;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sdh button{flex:none;min-height:40px}.sdh .stay{border:0;background:none;padding:4px 10px;color:var(--mut)}.sdh .stay.on{background:var(--rock);color:var(--on)}.sdh svg{width:20px;height:20px}.sdh .flip{display:none}
+.one #duo{display:block}.one .sd{position:absolute;inset:0;padding:0}.one .sd:not(.at){visibility:hidden}.one .sd::before{display:none}.one .sdh{padding-left:8px}.one .sdh .flip{display:flex;border:0;background:none;padding:4px 8px;flex:0 1 auto;max-width:45%}.one .flip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.one .stay span{display:none}
+.desktop #duo{top:var(--bar);left:var(--side)}.desktop .sdh{min-height:42px}.desktop .sdh button{min-height:34px}
+.duo #toast{left:25%;max-width:calc(50vw - 24px)}
+@media(min-width:960px){.duo:not(.desktop) #duo{left:96px}}
+/* between a phone and a tablet the sections stay at the bottom, so the gap between the pages lies on the fold */
+@media(min-width:700px) and (max-width:959px){
+  .duo:not(.desktop){--foot:calc(60px + env(safe-area-inset-bottom))}.duo:not(.desktop) body{padding-left:0!important}.duo:not(.desktop) #bar{left:0!important}
+  .duo:not(.desktop) #nav{top:auto;left:0;right:0;bottom:0;width:auto;flex-direction:row;padding:0 0 env(safe-area-inset-bottom);overflow:visible}.duo:not(.desktop) #nav a{flex:1;justify-content:center;font-size:13px;height:60px;gap:2px;padding:0}.duo:not(.desktop) .brand{display:none}
+  @media(max-height:540px){.duo.phone{--foot:0px}.duo.phone #nav{display:none}}
+}
+.half{--bar:0px!important;--side:0px!important;--foot:0px!important}.half body,.half.desktop body{padding:0!important}.half :is(#nav,#top,#bar){display:none!important}.half body.taping main{padding-bottom:40px}
+.half .map{min-height:100dvh}.half:not(.desktop) :is(.sticky,.long){top:0}.half:not(.desktop) :is(.side,.brewp){top:20px;max-height:calc(100dvh - 40px)}.half .mscroll{height:calc(100dvh - 180px)}.half body.taping #toast{bottom:20px}.half .taping #talk{bottom:18px}
+.blank{max-width:520px}.blank h1{font-size:26px;margin-bottom:8px}.blank h2{margin-top:24px}.rule1{max-width:760px}

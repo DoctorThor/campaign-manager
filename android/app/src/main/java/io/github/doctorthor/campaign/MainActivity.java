@@ -202,7 +202,7 @@ public class MainActivity extends Activity {
             String p = String.valueOf(u.getPath()).substring(1);
             try {
                 if (p.matches("rec/[a-z0-9]{4,40}")) return give("audio/ogg", new FileInputStream(Tape.sound(MainActivity.this, p.substring(4))));
-                if (p.matches("index\\.html|style\\.css|(js|data|fonts|icons)/[\\w.-]+")) return give(TYPES.getOrDefault(p.substring(p.lastIndexOf('.') + 1), "application/octet-stream"), getAssets().open(p));
+                if (p.matches("(index|side)\\.html|style\\.css|(js|data|fonts|icons)/[\\w.-]+")) return give(TYPES.getOrDefault(p.substring(p.lastIndexOf('.') + 1), "application/octet-stream"), getAssets().open(p));
             } catch (IOException e) { /* not found */ }
             return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Map.of(), new ByteArrayInputStream(new byte[0]));
         }
