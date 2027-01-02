@@ -41,8 +41,8 @@ const LISTS = /^(?:pact magic|powers|psionics|psionic powers|spells|utility spel
 const LAST = new RegExp(`^(?:CR\\s*([\\d/½¼⅛]+(?:[\\s,|]+${ROLE})*)|(companion|retainer))$`, 'i'), TIMES = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 }; // the line MCDM ends a stat block with, and how it counts a companion's hit points
 const TURN = '(?:(?:(?:Villain )?Action|Round) \\d|\\d+(?:st|nd|rd|th) Level): ?';
 
-const plain = s => String(s ?? '').replace(/&colon;/g, ':').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\u00a0/g, ' ');
-const bare = s => plain(s).replace(/\*+|(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1').trim(), name = s => bare(s).replace(/[.:]+$/, '').trim();
+export const plain = s => String(s ?? '').replace(/&colon;/g, ':').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\u00a0/g, ' ');
+export const bare = s => plain(s).replace(/\*+|(^|[^\w])_+|_+(?=[^\w]|$)/g, '$1').trim(), name = s => bare(s).replace(/[.:]+$/, '').trim();
 const low = s => bare(s).replace(/[−–]/g, '-').toLowerCase(), cap = s => s && s[0].toUpperCase() + s.slice(1).toLowerCase(), dice = s => s.replace(/[−–]/g, '-').replace(/\s*([+-])\s*/g, ' $1 ').trim();
 const abil = s => AB.find(a => String(s).trim().toLowerCase().startsWith(a));
 
@@ -112,10 +112,10 @@ function scores(lines) {
   else names.forEach((n, i) => { const s = t.slice(n.index + n[0].length, names[i + 1]?.index), a = abil(n[0]), v = s.match(/(?<![\w+-])\d+/), more = v ? [...s.slice(v.index + v[0].length).matchAll(/[+-]\s?\d+/g)].map(x => +x[0].replace(/\s/g, '')) : []; if (v) ab[a] = +v[0]; if (more.length === 2 && more[1] !== more[0]) sv[a] = more[1]; });
   return { ab, sv };
 }
-const titled = s => { const w = s.replace(/\([^)]*\)/g, '').trim().split(/\s+/); return /^[A-Z\d“"'‘]/.test(s) && w.length < 9 && w.every((x, i) => /^[^a-z]/.test(x) || i && small.test(x)); };
-const label = l => { const t = bare(l); return t.length < 60 && /[a-z]/i.test(t) && !/[.,:;!?]$|[:;,]/.test(t) && titled(t); }; // a name or a heading, on a line of its own
+export const titled = s => { const w = s.replace(/\([^)]*\)/g, '').trim().split(/\s+/); return /^[A-Z\d“"'‘]/.test(s) && w.length < 9 && w.every((x, i) => /^[^a-z]/.test(x) || i && small.test(x)); };
+export const label = l => { const t = bare(l); return t.length < 60 && /[a-z]/i.test(t) && !/[.,:;!?]$|[:;,]/.test(t) && titled(t); }; // a name or a heading, on a line of its own
 const next = (l, i) => { for (i++; i < l.length && (!l[i].trim() || rule(l[i])); i++); return l[i]; };
-function starts(l) { // where each monster begins: a name with its type line, or its AC, under it. One without a name begins at its type line
+export function starts(l) { // where each monster begins: a name with its type line, or its AC, under it. One without a name begins at its type line
   const at = [], numbers = i => { for (let n = 0; n < 4 && ++i < l.length;) { if (!l[i].trim() || rule(l[i])) continue; n++; if (['ac', 'hp'].includes(key(l[i])?.[0]) && /\d/.test(l[i])) return true; } return false; }; let last = -1;
   for (let i = 0; i < l.length; i++) {
     if (!l[i].trim() || rule(l[i])) continue; const n = next(l, i), before = last, fresh = last < 0 || heading(l[i]) || rule(l.slice(last + 1, i).find(x => rule(x)) || '') || label(l[i]); last = i;
@@ -232,7 +232,7 @@ function unfold(text) {
 }
 const gone = d => d.notes.filter(n => /^No /.test(n)).length, blocks = d => BLOCKS.reduce((n, [k]) => n + (d[k]?.length || 0), 0);
 const fused = d => BLOCKS.some(([k]) => (d[k] || []).some(([, t]) => /[.!?)] [A-Z][\w'’ ()–-]{1,50}\. (?:Melee|Ranged|[A-Z]\w+ Saving Throw)\b/.test(t)));
-function mend(t) { // what copying out of a PDF does to words and lines
+export function mend(t) { // what copying out of a PDF does to words and lines
   t = t.replace(/\\([!+.#*_()[\]~>|-])/g, '$1').replace(/^\s*\|\s*\|\s*\n\|\s*:?-+:?\s*\|\s*\n\|\s*\[\*\*Page \d+\*\*\]\([^)]*\)\s*\|\s*$/gm, ''); // Google Drive's way of writing a PDF as text
   t = t.replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/ﬀ/g, 'ff').replace(/ﬃ/g, 'ffi').replace(/ﬄ/g, 'ffl').replace(/[\u00ad¬]\s*\n\s*|\u00ad/g, '');
   t = t.replace(/([A-Za-z]+)-[ \t]*\n\s*([a-z]+)/g, (m, a, b) => /^(?:non|half|one|two|three|four|five|six|eight|ten|self|well|long|short|high|low|once|semi|multi|ever|ill)$/i.test(a) || /^(?:foot|mile|level|inch|sided|like|headed|and|or)$/.test(b) ? `${a}-${b}` : a + b);
