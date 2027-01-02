@@ -536,3 +536,6 @@ test('zip: a backup past 4 GB keeps its list of files', async () => {
   const files = [{ name: 'a.txt', data: 'hello' }, { name: 'dir/b é.txt', data: 'x'.repeat(5000) }, { name: 'c.bin', data: new Blob([new Uint8Array(3000).fill(7)]) }, { name: 'd.txt', data: 'last' }];
   for (const big of [4000, 0]) { const m = await unzip(await zip(files, big)); assert.deepEqual([...m.keys()], files.map(x => x.name)); assert.equal(await (await m.get('d.txt')()).text(), 'last'); assert.equal((await m.get('c.bin')()).size, 3000); assert.equal(await (await m.get('a.txt')()).text(), 'hello'); } // `big` stands in for 4 GB
 });
+test('random tables: several rolls at once', () => {
+  const t = { title: 'T', rows: '1. a\n2. ' }, r = Tab.drawMany(t, 20); assert.equal(r.all.length, 20); assert.equal(r.text.split('\n').filter(l => l === '- a').length, r.all.filter(x => x.n === 1).length); assert.ok(new Set(r.all.map(x => x.n)).size === 2); assert.equal(Tab.drawMany({ rows: 'a' }, 1).text, 'a'); assert.ok(!Tab.drawMany({ rows: '' }, 3));
+});

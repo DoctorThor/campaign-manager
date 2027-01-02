@@ -53,6 +53,13 @@ export function draw(t, look = () => null, left = { n: 40 }, deep = 0) {
   return { n, text, how };
 }
 
+// Several rolls on the same table at once. One roll is as above; more come as { all: [each of them], text }, with text as a list
+export function drawMany(t, times, look) {
+  const all = Array.from({ length: times }, () => draw(t, look)); if (times < 2 || !all[0]) return all[0];
+  return { all, text: all.filter(r => r.text).map(r => '- ' + r.text).join('\n') };
+}
+export const TIMES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20];
+
 // Tables to start from
 export const STARTERS = [
   ['Names', 'People met without warning', 'Alda Fenwick\nBrannoc Tull\nCessaly Marsh\nDorrin Oake\nEdda Quill\nFarrow Kest\nGwenna Stroud\nHale Ironmonger\nIsolde Wren\nJorah Pike\nKestra Vane\nLudo Ambry\nMaren Holt\nNils Sedge\nOswin Thatcher\nPetra Lorn\nRook Hallow\nSunniva Dale\nTobin Carrow\nYsolt Brand'],
