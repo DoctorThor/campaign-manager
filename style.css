@@ -212,7 +212,7 @@ dialog{border:0;padding:18px;width:min(620px,calc(100vw - 20px));max-height:calc
 /* the Android app: the keyboard is up, so the room goes to the text */
 @media(max-width:699px) and (max-height:540px){.phone{--foot:0px}.phone #nav{display:none}}
 
-.sbs li{align-items:flex-start}.sbs li>div{flex:1;min-width:0}.sbs em{display:block;color:var(--red);font-style:normal}.sbs select{margin:2px 0 6px}#dlg .sbs details{margin:2px 0 8px 35px}#dlg .sbs select{width:auto;max-width:calc(100% - 35px);margin-left:35px}#dlg .sbs .brewp{margin-top:8px}.sbx{white-space:pre-wrap;background:var(--wash);padding:12px 14px;font-size:14px;overflow-wrap:anywhere}#sbt{font-size:15px}
+.sbs li{align-items:flex-start}.sbs li>div{flex:1;min-width:0}.sbg{margin:12px 0}.sbs em{display:block;color:var(--red);font-style:normal}.sbs select{margin:2px 0 6px}#dlg .sbs details{margin:2px 0 8px 35px}#dlg .sbs select{width:auto;max-width:calc(100% - 35px);margin-left:35px}#dlg .sbs .brewp{margin-top:8px}.sbx{white-space:pre-wrap;background:var(--wash);padding:12px 14px;font-size:14px;overflow-wrap:anywhere}#sbt{font-size:15px}
 
 /* the players' website */
 .pub{color:var(--blue);font-weight:600}.share fieldset{border:2px solid var(--line);border-radius:3px;margin:0 0 14px;padding:6px 14px;display:flex;flex-wrap:wrap;gap:0 20px}.share legend{font-weight:600;color:var(--mut);padding:0 6px}.share h3{margin:16px 0 8px}

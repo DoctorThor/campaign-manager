@@ -268,6 +268,41 @@ test('stat blocks: Fantasy Statblocks notes', async () => {
   const [x] = read('```statblock\nmonster: Ogre\nname: Ogre King\nhp: 120\n```', find); assert.deepEqual([x.title, x.hp, x.ab.str, x.a[0][0], x.notes.length], ['Ogre King', 120, 19, 'Club', 0]);
   assert.deepEqual(read('```statblock\nname: \nstats: \nactions:\n  - name: \n    desc: \n```'), []); // an empty template
 });
+test('import: every built-in spell, item and condition survives being written out and read back', async () => {
+  const { read, toText } = await import('../js/paste.js'), fs = await import('node:fs'), flat = s => String(s).replace(/\s+/g, ' ').trim();
+  for (const [tab, keys] of [['spells', ['lv', 'sc', 'ct', 'rg', 'du']], ['items', ['r']], ['conditions', []]]) {
+    const book = JSON.parse(fs.readFileSync(new URL(`../data/${tab}.json`, import.meta.url))), l = read(book.map(r => toText(tab, r)).join('\n')); assert.equal(l.length, book.length);
+    l.forEach((d, i) => { const r = book[i]; assert.deepEqual([d.tab, d.title], [tab, r.n]); if (/^Concentration/.test(r.du)) return; for (const k of keys) assert.equal(flat(d[k]).toLowerCase(), flat(r[k]).toLowerCase(), `${r.n} ${k}`); if (tab === 'spells') assert.deepEqual([!!d.ri, !!d.cn, d.cl], [r.ri, r.cn, r.cl], r.n); if (tab === 'items') assert.equal(!!d.at, r.at, r.n); assert.ok(d.d.length > 20, r.n); });
+  }
+});
+test('import: text with only monsters gives the same monsters as before', async () => {
+  const { read } = await import('../js/paste.js'), stat = await import('../js/stat.js'), fs = await import('node:fs'), S = await import('./stat-samples.mjs');
+  for (const t of [...Object.values(S).filter(x => typeof x === 'string'), ...JSON.parse(fs.readFileSync(new URL('../data/monsters.json', import.meta.url))).map(stat.toText)]) assert.deepEqual(read(t), stat.read(t).map(d => ({ tab: 'monsters', ...d })), t.slice(0, 60));
+});
+test('import: spells, items, conditions and tables as websites and books write them', async () => {
+  const { read, EXAMPLES } = await import('../js/paste.js'), S = await import('./paste-samples.mjs'), ST = await import('./stat-samples.mjs'), names = (t, o) => read(t, o).map(d => `${d.tab} ${d.title}`);
+  for (const [k, t] of Object.entries(EXAMPLES)) { const l = read(t); assert.equal(l.length, 1, k); assert.equal(l[0].tab, k); assert.deepEqual(l[0].notes, [], k); }
+  const [g] = read(S.DDB_SPELL); assert.deepEqual([g.title, g.lv, g.sc, g.cl, g.ct, g.ri, g.cn, g.rg, g.co, g.du, g.source], ['Gull Storm', '3', 'Conjuration', ['Druid', 'Sorcerer'], 'Action', '1', '1', '120 ft. (20 ft.)', 'V, S, M (a white feather and a crust of bread)', '1 minute', 'Tome of Tides']); assert.match(g.h, /^When you cast/); assert.ok(!/Comments|Tags|Higher/.test(g.d)); assert.match(g.notes[0], /Left out/);
+  const [w, t] = read(S.OLD_SPELLS); assert.deepEqual([w.title, w.lv, w.ri, w.ct, w.co, t.title, t.lv], ['Salt Ward', '1', '1', 'Reaction, which you take when a creature you can see moves', 'V, S, M (a pinch of salt that was left to dry on a grave)', 'Tide Spark', '0']); assert.equal(w.d.split('\n\n').length, 2); assert.match(t.d, /\| 2–3 \| The target takes 1d6 cold damage and its clothes are soaked\. \|[^]*This spell's damage/);
+  const f = read(S.FLAT); assert.deepEqual(f.map(d => [d.title, d.lv, d.du, d.d, d.notes.length]), [['Gull Storm', '3', 'up to 1 minute', 'A flock of gulls fills the air.', 0], ['Voice of the Deep', '2', 'Instantaneous', 'One creature hears the sea.', 0]]);
+  const [e, b] = read(S.ITEMS); assert.deepEqual([e.title, e.ty, e.r, e.at, b.title, b.r, b.at, b.source], ['Eelskin Gloves', 'Wondrous item, requires attunement by a sorcerer or warlock', 'Uncommon', '1', 'Bell of the Deep', 'Very Rare', '', 'Tome of Tides']); assert.match(e.d, /\n\n\*\*Curse\.\*\* Dogs bark/); assert.match(b.d, /\| d6 \| Effect \|/);
+  const c = read(S.CONDS); assert.deepEqual(c.map(d => d.title), ['Brined', 'Seasick']); assert.equal(c[0].d.split('\n- ').length, 2);
+  const l = read(S.TABLES); assert.deepEqual(l.map(d => [d.title, d.dice, d.rows.split('\n').length]), [['Harbor Encounters', undefined, 3], ['Night Sounds', '2d4', 4], ['Ship Names', undefined, 4]]); assert.match(l[0].rows, /91-100\. The Reeve$/); assert.match(l[1].rows, /and somebody counting/); assert.equal(l[2].rows.split('\n')[3], '4. Blind, Gull');
+  assert.deepEqual(Tab.parse(read(S.TWINS)[0].rows).rows.map(r => r.t), ['Rat', 'Owl', 'Dog', 'Cat', 'Goat', 'Boar', 'Lion', 'Bear']);
+  assert.deepEqual(names([S.ITEMS, ST.OLD, S.TABLES, S.OLD_SPELLS].join('\n\n')), ['items Eelskin Gloves', 'items Bell of the Deep', 'monsters Mire Drake', 'monsters Bog Witch', 'tables Harbor Encounters', 'tables Night Sounds', 'tables Ship Names', 'spells Salt Ward', 'spells Tide Spark']);
+  assert.deepEqual(names(S.ITEMS, { kind: 'tables' }), ['tables ']);
+});
+test('import: boxes from Obsidian, and plain text that is told what it is', async () => {
+  const { read } = await import('../js/paste.js');
+  const [o, n] = read('---\ntags: item\n---\n> [!item-rare] Tide Lamp\n> *Wondrous item, rare (requires attunement)*\n>\n> ---\n>\n> It glows at high tide.\n>\n> **Tags:** #Light\n\nThis is about something else.\n\n> [!spell-2nd] Foam Step\n> *2nd Transmutation*\n>\n> **Casting Time:** 1 Action\n> **Range:** Touch\n> **Components:** V,S\n> **Duration:** Concentration up to 1 Hour\n>\n> You walk on foam.\n>\n> **Available For:** Wizard, Cleric (Tide Domain)');
+  assert.deepEqual([o.title, o.r, o.at, o.d], ['Tide Lamp', 'Rare', '1', 'It glows at high tide.']); assert.deepEqual([n.title, n.lv, n.co, n.du, n.cn, n.cl, n.d], ['Foam Step', '2', 'V, S', 'up to 1 hour', '1', ['Wizard'], 'You walk on foam.']);
+  assert.equal(read('Dock names\nd4 Name\n1 Oda\n2 Bram\n3 Nell\n4 Sef')[0].title, 'Dock names'); assert.equal(read('Foam step\n2nd-level evocation\nCasting Time: 1 action\n\nYou walk.')[0].title, 'Foam step');
+  assert.deepEqual(read('Dock names\n\nOda\nBram\nNell', { hint: 'tables' }).map(d => [d.title, d.rows]), [['Dock names', 'Oda\nBram\nNell']]); assert.equal(read('Oda\nBram', { kind: 'tables', file: 'People' })[0].title, 'People'); assert.deepEqual(read('Rumors\n1. A ship sank in the\nharbor\n2. The mayor lies', { hint: 'tables' })[0].rows, '1. A ship sank in the harbor\n2. The mayor lies');
+  assert.deepEqual(read('Silver Hook\nA sharp hook.\n\nRope of Hair\nFifty feet of rope.', { kind: 'items' }).map(d => [d.title, d.d, d.notes.length]), [['Silver Hook', 'A sharp hook.', 1], ['Rope of Hair', 'Fifty feet of rope.', 1]]); assert.equal(read('Dazed\nYou can only move.', { hint: 'conditions' })[0].title, 'Dazed');
+  assert.equal(read('| d4 | Rumor |\n|---|---|\n| 1 | A [[Ship|ship]] sank |\n|2–4|2d4 bears|\n\nMore.')[0].rows, '1. A [[Ship|ship]] sank\n2-4. 2d4 bears');
+  for (const t of ['', null, 'Oda\nBram\nNell', 'The party rolls.\n2d6 wolves attack\n2 of them flee', 'A rare thing, rare and odd.\n\nIt lasts.', '# A page\n\nHello.']) assert.deepEqual(read(t), []);
+  const big = Date.now(); read('A line of a story about the sea, which goes on.\n'.repeat(20000)); assert.ok(Date.now() - big < 4000, 'a whole book is read in time');
+});
 test('every color scheme is complete and readable, light and dark', async () => {
   const { LOOKS, lookOf } = await import('../js/looks.js'), css = (await import('node:fs')).readFileSync(new URL('../style.css', import.meta.url), 'utf8');
   const lum = h => { const [r, g, b] = (h.length === 4 ? h.slice(1).replace(/./g, '$&$&') : h.slice(1)).match(/../g).map(x => parseInt(x, 16) / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };

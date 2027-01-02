@@ -1,6 +1,61 @@
-# The stat block format
+# Importing from text
 
-Rules > Monsters > **Import monsters** reads monsters from pasted text or from `.md`, `.txt` and `.yaml` files, one or many at a time. It shows what it understood before anything is saved.
+**Import from text**, under Rules and under World > Tables, reads monsters, spells, magic items, conditions and random tables from pasted text or from `.md`, `.txt` and `.yaml` files. They can be mixed in one text. It shows what it understood before anything is saved. The reader is `js/paste.js`, with `js/stat.js` for monsters.
+
+## Spells
+
+```
+# Lantern Moth
+Level 2 Evocation (Druid, Wizard)
+Casting Time: Bonus Action
+Range: 60 feet
+Components: V, S, M (a burnt wick)
+Duration: Concentration, up to 1 minute
+
+A glowing moth appears and circles a creature you can see.
+
+Using a Higher-Level Spell Slot. The damage increases by 1d6 for each spell slot level above 2.
+```
+
+"3rd-level evocation (ritual)" and "Evocation cantrip" work too, and so do "At Higher Levels", `Classes:` and `Available For:`. A spell page copied from D&D Beyond, with every label on its own line, is read as it is. A spell is found by its level or its casting time.
+
+## Magic items
+
+```
+# Ferryman's Coin
+Wondrous item, rare (requires attunement)
+
+While this coin is under your tongue, you can breathe water and can't speak.
+```
+
+The line with the kind and the rarity is what marks an item. Without one, choose "Only magic items" and each name with text under it is an item.
+
+## Conditions
+
+```
+# Moonstruck
+Condition
+
+- A moonstruck creature has Disadvantage on Wisdom saving throws.
+```
+
+The word Condition is not needed when the text itself says "A moonstruck creature" or "the Moonstruck condition".
+
+## Random tables
+
+```
+# Things in the Tide Pool
+d6 | What is there
+1-3 | Nothing but crabs
+4-5 | 2d6 silver pieces
+6 | A bell, ringing
+```
+
+A die above numbered lines marks a table, whether the cells are kept apart by spaces, tabs, bars or line breaks. Results that run over two lines are joined. A plain list, one result on each line, is a table when "Only tables" is chosen, or when the import was opened from Tables and nothing else was found. A table in the middle of a spell, an item or an ability stays there, unless "Only tables" is chosen. Tables go into the open campaign, everything else into Rules.
+
+`Source: Tome of Tides`, or a line such as `Tome of Tides, pg. 41`, says where a spell, an item or a condition is from. A page line also marks the end of it.
+
+## Monsters
 
 A monster looks like a stat block in a book:
 
@@ -40,9 +95,9 @@ Flare. When a creature hits the hound with a melee attack, that creature takes 3
 - Villain actions can be numbered: `Action 1: Kneel! Each enemy ...`
 - For several monsters, put one after the other. A line of `---` between them is fine but not needed.
 
-**Copy as text** under any monster in Rules writes it out in this format, which is a quick way to start a variation.
+**Copy as text** under anything in Rules writes it out in its format, which is a quick way to start a variation.
 
-## Also read
+### Also read
 
 - Stat blocks copied out of the 2014 and 2024 books or D&D Beyond, also when long lines were broken in two, when words were split with a hyphen, or when all line breaks were lost
 - A longer piece of text with one or more stat blocks somewhere in it. The story around them is left out. When nothing marks where the last ability ends and the story goes on, the text after it stays in that ability, so look it over
